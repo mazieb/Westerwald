@@ -3,6 +3,8 @@ package io.github.mazieb.westerwald.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -130,7 +132,8 @@ class GameScreenScreenshotTest {
     @Test
     fun introExplainsTheGoal() {
         show(GameEngine.start(level), null, null, intro = true)
-        capture("intro")
+        // Mit offenem Dialog gibt es zwei Wurzeln (Bildschirm und Dialog): der Dialog ist die letzte.
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/intro.png")
     }
 
     /** Ein Kraftwerk und ein Trafo sind kaputt: Berater und Reparatur-Buttons. */
