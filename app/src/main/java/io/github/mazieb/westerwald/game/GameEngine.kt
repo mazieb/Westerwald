@@ -154,7 +154,19 @@ object GameEngine {
             val st = state.station(order.stationId)
             if (st == null) null else order.addKw / 1000.0 * upgradeCostPerMw(st.kind)
         }
+        is BuildOrder.RepairPlant -> state.plants.firstOrNull { it.id == order.plantId && it.outageMonthsLeft > 0 }
+            ?.let { repairCost(it.type.buildCostPerMw * it.capacityKw / 1000.0) }
+        is BuildOrder.RepairLine -> state.lines.firstOrNull { it.id == order.lineId && it.outageMonthsLeft > 0 }
+            ?.let { repairCost(lineCostMio(it.voltage, it.lengthM, it.capacityKw)) }
+        is BuildOrder.RepairStation -> state.station(order.stationId)?.takeIf { it.outageMonthsLeft > 0 }
+            ?.let { repairCost(it.transformerKw / 1000.0 * upgradeCostPerMw(it.kind) * 5) }
     }
+
+    private fun repairCost(fullCostMio: Double) =
+        max(Rules.REPAIR_COST_MIN_MIO, fullCostMio * Rules.REPAIR_COST_FRACTION)
+
+    /** Läuft für dieses Ziel schon eine Reparatur? */
+    fun isBeingRepaired(state: GameState, order: BuildOrder): Boolean = state.projects.any { it.order == order }
 
     /** Bauzeit in Monaten für den gegebenen Auftrag und die Bauqualität. */
     fun buildMonths(state: GameState, order: BuildOrder, quality: Quality): Int? {
@@ -170,6 +182,7 @@ object GameEngine {
                 lineMonths(v, distanceM(a, b))
             }
             is BuildOrder.UpgradeTransformer -> upgradeMonths((state.station(order.stationId) ?: return null).kind)
+            is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation -> return Rules.REPAIR_MONTHS
         }
         return if (quality == Quality.SHODDY) max(1, ceil(base * Rules.SHODDY_TIME_FACTOR).toInt()) else base
     }
@@ -196,11 +209,15 @@ object GameEngine {
                 val range = Placement.upgradeRange(st.kind)
                 if (order.addKw !in range.min..range.max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
             }
+            is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation ->
+                if (isBeingRepaired(state, order)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
         }
         val cost = orderCost(state, order) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
         if (cost > state.budgetMio) return PlaceResult.Rejected(RejectReason.NOT_ENOUGH_MONEY)
-        val months = buildMonths(state, order, quality) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
-        val project = Project(state.nextId, order, quality, months, cost)
+        val isRepair = order is BuildOrder.RepairPlant || order is BuildOrder.RepairLine || order is BuildOrder.RepairStation
+        val q = if (isRepair) Quality.SOLID else quality
+        val months = buildMonths(state, order, q) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
+        val project = Project(state.nextId, order, q, months, cost)
         return PlaceResult.Placed(
             state.copy(
                 budgetMio = state.budgetMio - cost,
@@ -372,7 +389,7 @@ object GameEngine {
             when {
                 p.outageMonthsLeft > 0 -> p.copy(outageMonthsLeft = p.outageMonthsLeft - 1)
                 random.nextDouble() < failureRisk(true, p.quality) -> {
-                    val months = random.nextInt(1, 4)
+                    val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.PlantFailed(p.id, months)
                     p.copy(outageMonthsLeft = months)
                 }
@@ -383,7 +400,7 @@ object GameEngine {
             when {
                 l.outageMonthsLeft > 0 -> l.copy(outageMonthsLeft = l.outageMonthsLeft - 1)
                 random.nextDouble() < failureRisk(false, l.quality) -> {
-                    val months = random.nextInt(1, 3)
+                    val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.LineFailed(l.id, months)
                     l.copy(outageMonthsLeft = months)
                 }
@@ -394,7 +411,7 @@ object GameEngine {
             when {
                 st.outageMonthsLeft > 0 -> st.copy(outageMonthsLeft = st.outageMonthsLeft - 1)
                 st.kind != StationKind.INFEED && random.nextDouble() < transformerFailureRisk(st.quality) -> {
-                    val months = random.nextInt(1, 4)
+                    val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.TransformerFailed(st.id, months)
                     st.copy(outageMonthsLeft = months)
                 }
@@ -407,6 +424,9 @@ object GameEngine {
         val builtPlants = mutableListOf<Plant>()
         val builtLines = mutableListOf<Line>()
         val ongoing = mutableListOf<Project>()
+        val repairedPlants = mutableSetOf<Int>()
+        val repairedLines = mutableSetOf<Int>()
+        val repairedStations = mutableSetOf<String>()
         for (project in state.projects) {
             val left = project.monthsLeft - 1
             if (left > 0) {
@@ -436,6 +456,9 @@ object GameEngine {
                         doubleArrayOf(a.x, a.y, b.x, b.y), project.quality,
                     )
                 }
+                is BuildOrder.RepairPlant -> repairedPlants += o.plantId
+                is BuildOrder.RepairLine -> repairedLines += o.lineId
+                is BuildOrder.RepairStation -> repairedStations += o.stationId
                 is BuildOrder.UpgradeTransformer -> {
                     stations = stations.map {
                         if (it.id == o.stationId) it.copy(transformerKw = it.transformerKw + o.addKw, quality = project.quality) else it
@@ -456,9 +479,9 @@ object GameEngine {
         val newState = state.copy(
             month = newMonth,
             budgetMio = budgetAfter,
-            stations = stations,
-            lines = lines + builtLines,
-            plants = plants + builtPlants,
+            stations = stations.map { if (it.id in repairedStations) it.copy(outageMonthsLeft = 0) else it },
+            lines = (lines + builtLines).map { if (it.id in repairedLines) it.copy(outageMonthsLeft = 0) else it },
+            plants = (plants + builtPlants).map { if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it },
             projects = ongoing,
             mood = newMood,
             mayorTrust = trust,

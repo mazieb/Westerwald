@@ -28,6 +28,12 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         private set
     var selection by mutableStateOf<Selection?>(null)
         private set
+    var showIntro by mutableStateOf(true)
+        private set
+
+    fun dismissIntro() {
+        showIntro = false
+    }
 
     fun select(value: Selection?) {
         selection = value
@@ -57,6 +63,7 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         state = GameEngine.start(level)
         report = null
         selection = null
+        showIntro = true
     }
 
     companion object {

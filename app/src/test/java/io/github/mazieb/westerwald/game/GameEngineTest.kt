@@ -110,4 +110,94 @@ class GameEngineTest {
         println("Trafo-Auslastung: " + last.transformerUtilization.entries.joinToString { "${it.key}=%.2f".format(it.value) })
         println("Ergebnis (untätig): ${s.outcome}")
     }
+
+    // ---- Reparatur ----
+
+    private fun withBrokenSolar(): Pair<GameState, Plant> {
+        val base = fresh()
+        val plant = Plant(9001, PlantType.SOLAR, uw.id, 3000, uw.x + 40, uw.y, outageMonthsLeft = 6)
+        return base.copy(plants = base.plants + plant) to plant
+    }
+
+    @Test fun brokenPlantStaysBrokenUntilRepaired() {
+        val (s, p) = withBrokenSolar()
+        // Nach drei Monaten ist es immer noch defekt (heilt erst nach 6 von allein).
+        var cur = s
+        repeat(3) { cur = GameEngine.endMonth(cur, noFailures()).state }
+        assertEquals(3, cur.plants.first { it.id == p.id }.outageMonthsLeft)
+    }
+
+    @Test fun repairCostsMoneyAndFixesAfterOneMonth() {
+        val (s, p) = withBrokenSolar()
+        val order = BuildOrder.RepairPlant(p.id)
+        val cost = GameEngine.orderCost(s, order)!!
+        assertTrue(cost >= Rules.REPAIR_COST_MIN_MIO)
+        val placed = (GameEngine.place(s, order, Quality.SHODDY) as PlaceResult.Placed).state
+        assertEquals(s.budgetMio - cost, placed.budgetMio, 1e-9)
+        val after = GameEngine.endMonth(placed, noFailures()).state
+        assertEquals(0, after.plants.first { it.id == p.id }.outageMonthsLeft)
+        assertTrue(after.projects.isEmpty())
+    }
+
+    @Test fun cannotRepairWhatIsNotBrokenOrAlreadyBeingRepaired() {
+        val (s, p) = withBrokenSolar()
+        val healthy = fresh().plants.first()
+        assertEquals(RejectReason.NOT_ALLOWED, (GameEngine.place(fresh(), BuildOrder.RepairPlant(healthy.id), Quality.SOLID) as PlaceResult.Rejected).reason)
+        val placed = (GameEngine.place(s, BuildOrder.RepairPlant(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        assertEquals(RejectReason.NOT_ALLOWED, (GameEngine.place(placed, BuildOrder.RepairPlant(p.id), Quality.SOLID) as PlaceResult.Rejected).reason)
+    }
+
+    @Test fun repairsLinesAndTransformers() {
+        val base = fresh()
+        val line = base.lines.first { it.voltage == Voltage.MV }
+        val broken = base.copy(
+            lines = base.lines.map { if (it.id == line.id) it.copy(outageMonthsLeft = 6) else it },
+            stations = base.stations.map { if (it.id == ons.id) it.copy(outageMonthsLeft = 6) else it },
+        )
+        var s = (GameEngine.place(broken, BuildOrder.RepairLine(line.id), Quality.SOLID) as PlaceResult.Placed).state
+        s = (GameEngine.place(s, BuildOrder.RepairStation(ons.id), Quality.SOLID) as PlaceResult.Placed).state
+        s = GameEngine.endMonth(s, noFailures()).state
+        assertEquals(0, s.lines.first { it.id == line.id }.outageMonthsLeft)
+        assertEquals(0, s.station(ons.id)!!.outageMonthsLeft)
+    }
+
+    @Test fun failuresNowLastSixMonths() {
+        val alwaysFail = object : Random() {
+            override fun nextBits(bitCount: Int) = 0
+            override fun nextDouble() = 0.0
+            override fun nextInt(from: Int, until: Int) = from
+        }
+        val (s, _) = withBrokenSolar()
+        val r = GameEngine.endMonth(fresh(), alwaysFail)
+        assertTrue(r.state.plants.all { it.outageMonthsLeft == Rules.OUTAGE_MONTHS })
+        assertTrue(r.state.lines.all { it.outageMonthsLeft == Rules.OUTAGE_MONTHS })
+        assertNotEquals(0, s.plants.size)
+    }
+
+    // ---- Berater ----
+
+    @Test fun advisorTellsToRepairFirst() {
+        val (s, p) = withBrokenSolar()
+        val advice = Advisor.advise(s, null)
+        assertEquals(AdviceKind.REPAIR, advice.first().kind)
+        assertEquals(uw.id, advice.first().stationId)
+        // Läuft die Reparatur schon, verschwindet der Hinweis.
+        val placed = (GameEngine.place(s, BuildOrder.RepairPlant(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        assertTrue(Advisor.advise(placed, null).none { it.kind == AdviceKind.REPAIR })
+    }
+
+    @Test fun advisorExplainsTheCauseOfABlackout() {
+        val base = fresh()
+        val small = base.copy(stations = base.stations.map { if (it.id == ons.id) it.copy(transformerKw = 10) else it })
+        val r = GameEngine.endMonth(small, noFailures())
+        val advice = Advisor.advise(r.state, r.report)
+        val a = advice.first { it.kind == AdviceKind.BLACKOUT }
+        assertEquals(ons.id, a.stationId)
+        assertTrue(a.text.contains("Trafo"))
+    }
+
+    @Test fun advisorSaysAllGoodWhenNothingToDo() {
+        val advice = Advisor.advise(fresh(), null)
+        assertEquals(listOf(AdviceKind.OK), advice.map { it.kind })
+    }
 }

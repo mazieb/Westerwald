@@ -13,6 +13,7 @@ import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.LevelConfig
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.PlaceResult
+import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.StationKind
@@ -40,7 +41,7 @@ class GameScreenScreenshotTest {
     private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
     private val secondary = level.stations.filter { it.kind == StationKind.SECONDARY }
 
-    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null) {
+    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false) {
         composeRule.setContent {
             WesterwaldTheme {
                 GameScreen(
@@ -54,6 +55,7 @@ class GameScreenScreenshotTest {
                     onPlace = { _, _ -> null },
                     onRestart = {},
                     focus = focus,
+                    showIntro = intro,
                 )
             }
         }
@@ -126,8 +128,28 @@ class GameScreenScreenshotTest {
     }
 
     @Test
+    fun introExplainsTheGoal() {
+        show(GameEngine.start(level), null, null, intro = true)
+        capture("intro")
+    }
+
+    /** Ein Kraftwerk und ein Trafo sind kaputt: Berater und Reparatur-Buttons. */
+    @Test
+    fun repairAndAdvisor() {
+        val (played, report) = played(4)
+        val plant = Plant(9001, PlantType.SOLAR, uw.id, 3000, uw.x + 40, uw.y, outageMonthsLeft = 6)
+        val broken = played.copy(
+            plants = played.plants + plant,
+            stations = played.stations.map { if (it.id == secondary.first().id) it.copy(outageMonthsLeft = 6) else it },
+        )
+        show(broken, report, Selection.OfStation(uw.id))
+        capture("repair_advisor")
+    }
+
+    @Test
     fun nextMonthButtonAdvancesTheGame() {
         val vm = GameViewModel(level)
+        vm.dismissIntro()
         composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
         composeRule.onNodeWithText("Jan · Jahr 1").assertIsDisplayed()
         composeRule.onNodeWithText("Nächster Monat").performClick()

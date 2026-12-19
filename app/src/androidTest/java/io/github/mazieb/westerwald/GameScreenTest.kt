@@ -14,6 +14,7 @@ class GameScreenTest {
 
     @Test
     fun nextMonthAdvancesTheDate() {
+        composeRule.onNodeWithText("Los geht's").performClick()
         composeRule.onNodeWithText("Jan · Jahr 1").assertIsDisplayed()
         composeRule.onNodeWithText("Nächster Monat").performClick()
         composeRule.onNodeWithText("Feb · Jahr 1").assertIsDisplayed()

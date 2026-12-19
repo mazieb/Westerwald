@@ -66,6 +66,20 @@ object Texts {
         Outcome.RUNNING -> ""
     }
 
+    const val INTRO_TITLE = "Willkommen in Goldhausen"
+
+    fun intro(termMonths: Int, reelectionTrust: Int) = """
+ZIEL: Sorge $termMonths Monate lang dafür, dass der Strom immer reicht. Hat der Bürgermeister am Ende mindestens $reelectionTrust % Vertrauen in dich, wirst du wiedergewählt.
+
+SO GEHT'S
+• Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
+• Roter Ring = Stromausfall. Der Berater unten sagt dir, was zu tun ist.
+• Der Bedarf wächst: baue Trafos, Leitungen und Solaranlagen aus, bevor sie voll sind.
+• Geht etwas kaputt, tippe es an und repariere es.
+• Das Geld kommt aus der Gebühr. Ist sie zu hoch, ärgern sich die Bewohner.
+• Dann tippst du auf „Nächster Monat“.
+""".trimIndent()
+
     fun describe(event: GameEvent, state: GameState): String {
         fun st(id: String) = state.station(id)?.name ?: id
         fun line(id: Int) = state.lines.firstOrNull { it.id == id }?.let { "${st(it.from)} – ${st(it.to)}" }
@@ -75,14 +89,17 @@ object Texts {
             is GameEvent.CongestedTransformer -> "Trafo ${st(event.stationId)} ist überlastet"
             is GameEvent.PlantFailed -> {
                 val p = state.plants.firstOrNull { it.id == event.plantId }
-                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} bei ${st(p.stationId)} ist ausgefallen (${event.months} Mon.)"
+                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} bei ${st(p.stationId)} ist kaputt. Bitte reparieren!"
             }
-            is GameEvent.LineFailed -> "Leitung ${line(event.lineId) ?: ""} ist ausgefallen (${event.months} Mon.)"
-            is GameEvent.TransformerFailed -> "Trafo ${st(event.stationId)} ist ausgefallen (${event.months} Mon.)"
+            is GameEvent.LineFailed -> "Leitung ${line(event.lineId) ?: ""} ist kaputt. Bitte reparieren!"
+            is GameEvent.TransformerFailed -> "Trafo ${st(event.stationId)} ist kaputt. Bitte reparieren!"
             is GameEvent.ProjectFinished -> when (val o = event.order) {
                 is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
                 is BuildOrder.BuildLine -> "Fertig: Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
                 is BuildOrder.UpgradeTransformer -> "Fertig: Trafo ${st(o.stationId)} +${power(o.addKw)}"
+                is BuildOrder.RepairPlant -> "Repariert: ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}"
+                is BuildOrder.RepairLine -> "Repariert: Leitung ${line(o.lineId) ?: ""}"
+                is BuildOrder.RepairStation -> "Repariert: Trafo ${st(o.stationId)}"
             }
             is GameEvent.FeeProtest -> "Protest bei ${st(event.stationId)}: Die Gebühren sind zu hoch"
             is GameEvent.PollutionProtest -> "Protest bei ${st(event.stationId)}: Zu viel Dreck von den Kraftwerken"

@@ -1,6 +1,12 @@
 package io.github.mazieb.westerwald.ui
 
 import androidx.compose.foundation.background
+import io.github.mazieb.westerwald.game.GameEngine
+import io.github.mazieb.westerwald.game.Advisor
+import io.github.mazieb.westerwald.game.AdviceKind
+import io.github.mazieb.westerwald.game.Advice
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -64,6 +70,8 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onPlace = viewModel::place,
         onRestart = viewModel::restart,
         modifier = modifier,
+        showIntro = viewModel.showIntro,
+        onDismissIntro = viewModel::dismissIntro,
     )
 }
 
@@ -80,6 +88,8 @@ fun GameScreen(
     onRestart: () -> Unit,
     modifier: Modifier = Modifier,
     focus: MapFocus? = null,
+    showIntro: Boolean = false,
+    onDismissIntro: () -> Unit = {},
 ) {
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
@@ -99,6 +109,8 @@ fun GameScreen(
                 onBuildPlant = { dialog = DialogKind.PLANT },
                 onBuildLine = { dialog = DialogKind.LINE },
                 onUpgrade = { dialog = DialogKind.UPGRADE },
+                onPlace = onPlace,
+                onSelect = onSelect,
                 onEndMonth = onEndMonth,
             )
         }
@@ -137,6 +149,21 @@ fun GameScreen(
         }
     }
 
+    if (showIntro && state.outcome == Outcome.RUNNING) {
+        AlertDialog(
+            onDismissRequest = onDismissIntro,
+            title = { Text(Texts.INTRO_TITLE) },
+            text = {
+                Text(
+                    Texts.intro(state.termMonths, Rules.REELECTION_TRUST.roundToInt()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = { TextButton(onClick = onDismissIntro) { Text("Los geht's") } },
+        )
+    }
+
     if (state.outcome != Outcome.RUNNING) {
         AlertDialog(
             onDismissRequest = {},
@@ -160,16 +187,25 @@ private fun StatusBar(state: GameState) {
                 )
             }
             Spacer(Modifier.padding(top = 4.dp))
-            Meter("Stimmung", state.averageMood, moodColor(state.averageMood))
-            Meter("Bürgermeister", state.mayorTrust, moodColor(state.mayorTrust))
             val left = (state.termMonths - state.month).coerceAtLeast(0)
-            Text("Wahl in $left Monaten", style = MaterialTheme.typography.bodySmall)
+            Meter("Vertrauen", state.mayorTrust, trustColor(state.mayorTrust), "/${Rules.REELECTION_TRUST.roundToInt()}")
+            Text(
+                "ZIEL: Wiederwahl mit mind. ${Rules.REELECTION_TRUST.roundToInt()} % Vertrauen. Noch $left Monate.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Bp.Accent,
+            )
         }
     }
 }
 
+private fun trustColor(trust: Double): Color = when {
+    trust >= Rules.REELECTION_TRUST -> Bp.Ok
+    trust >= Rules.REELECTION_TRUST - 15 -> Bp.Warn
+    else -> Bp.Bad
+}
+
 @Composable
-private fun Meter(label: String, value: Double, color: Color) {
+private fun Meter(label: String, value: Double, color: Color, suffix: String = "") {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(end = 0.dp).heightIn(min = 20.dp))
         LinearProgressIndicator(
@@ -177,7 +213,7 @@ private fun Meter(label: String, value: Double, color: Color) {
             color = color,
             modifier = Modifier.weight(1f),
         )
-        Text("${value.roundToInt()}", style = MaterialTheme.typography.bodySmall)
+        Text("${value.roundToInt()}$suffix", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -190,6 +226,8 @@ private fun BottomPanel(
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
     onUpgrade: () -> Unit,
+    onPlace: (BuildOrder, Quality) -> RejectReason?,
+    onSelect: (Selection?) -> Unit,
     onEndMonth: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
@@ -197,11 +235,12 @@ private fun BottomPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 230.dp)
+                    .heightIn(max = 270.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade)
+                AdviceList(Advisor.advise(state, report), onSelect)
+                SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
 
                 Text("Gebühr: ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.bodyMedium)
                 Slider(
@@ -271,6 +310,7 @@ private fun SelectionInfo(
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
     onUpgrade: () -> Unit,
+    onPlace: (BuildOrder, Quality) -> RejectReason?,
 ) {
     when (selection) {
         is Selection.OfStation -> {
@@ -298,6 +338,12 @@ private fun SelectionInfo(
                 )
             }
             if (st.estimated) Text("Lage und Daten geschätzt", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            if (st.outageMonthsLeft > 0) {
+                RepairButton(state, BuildOrder.RepairStation(st.id), "Trafo reparieren", onPlace)
+            }
+            state.plants.filter { it.stationId == st.id && it.outageMonthsLeft > 0 }.forEach { p ->
+                RepairButton(state, BuildOrder.RepairPlant(p.id), "${p.type.label} reparieren", onPlace)
+            }
             val plants = state.plants.filter { it.stationId == st.id }
             if (plants.isNotEmpty()) {
                 Text(
@@ -329,11 +375,61 @@ private fun SelectionInfo(
                     (if (line.quality == Quality.SHODDY) " · Pfusch" else ""),
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (line.outageMonthsLeft > 0) RepairButton(state, BuildOrder.RepairLine(line.id), "Leitung reparieren", onPlace)
         }
         null -> Text(
             "Tippe auf eine Station oder Leitung. Zoome mit zwei Fingern: weit weg siehst du das 110-kV-Netz, nah dran Straßen und Häuser.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+@Composable
+private fun RepairButton(state: GameState, order: BuildOrder, label: String, onPlace: (BuildOrder, Quality) -> RejectReason?) {
+    val cost = GameEngine.orderCost(state, order) ?: return
+    val running = GameEngine.isBeingRepaired(state, order)
+    val affordable = cost <= state.budgetMio
+    Button(
+        onClick = { onPlace(order, Quality.SOLID) },
+        enabled = !running && affordable,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(containerColor = Bp.Warn, contentColor = Color(0xFF1A1200)),
+    ) {
+        Text(
+            when {
+                running -> "$label: wird repariert …"
+                !affordable -> "$label (${Texts.mio(cost)}): Geld fehlt"
+                else -> "$label (${Texts.mio(cost)}, 1 Monat)"
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun AdviceList(advice: List<Advice>, onSelect: (Selection?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("BERATER", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        advice.forEach { a ->
+            val color = when (a.kind) {
+                AdviceKind.REPAIR, AdviceKind.BLACKOUT -> Bp.Bad
+                AdviceKind.OVERLOAD, AdviceKind.FEE, AdviceKind.MONEY -> Bp.Warn
+                AdviceKind.OK -> Bp.Ok
+            }
+            val target = a.stationId?.let { Selection.OfStation(it) } ?: a.lineId?.let { Selection.OfLine(it) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
+                    .let { if (target != null) it.clickable { onSelect(target) } else it }
+                    .padding(8.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.padding(top = 4.dp).size(8.dp).background(color, RoundedCornerShape(4.dp)))
+                Text(a.text, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
@@ -351,10 +447,10 @@ private fun MonthSummary(state: GameState, report: MonthReport) {
         color = Bp.TextDim,
     )
     val events = report.events.sortedBy { priority(it) }
-    events.take(5).forEach {
+    events.take(3).forEach {
         Text("• " + Texts.describe(it, state), style = MaterialTheme.typography.bodySmall)
     }
-    if (events.size > 5) Text("… und ${events.size - 5} weitere", style = MaterialTheme.typography.bodySmall)
+    if (events.size > 3) Text("… und ${events.size - 3} weitere", style = MaterialTheme.typography.bodySmall)
 }
 
 private fun priority(e: GameEvent): Int = when (e) {

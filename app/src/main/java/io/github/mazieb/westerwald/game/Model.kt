@@ -46,6 +46,14 @@ object Rules {
     const val LINE_FAILURE_RISK = 0.003
     const val TRANSFORMER_FAILURE_RISK = 0.002
 
+    /** Ein Defekt heilt von allein erst nach so vielen Monaten. Eine Reparatur dauert einen Monat. */
+    const val OUTAGE_MONTHS = 6
+    const val REPAIR_MONTHS = 1
+
+    /** Reparaturkosten als Anteil der Baukosten, mindestens aber: */
+    const val REPAIR_COST_FRACTION = 0.1
+    const val REPAIR_COST_MIN_MIO = 0.02
+
     /** Der Bedarf schwankt um diesen Anteil mit den Jahreszeiten (Winter höher). */
     const val DEMAND_SEASON_AMPLITUDE = 0.12
 
@@ -238,6 +246,9 @@ sealed interface BuildOrder {
     data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
     data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int) : BuildOrder
     data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
+    data class RepairPlant(val plantId: Int) : BuildOrder
+    data class RepairLine(val lineId: Int) : BuildOrder
+    data class RepairStation(val stationId: String) : BuildOrder
 }
 
 data class Project(

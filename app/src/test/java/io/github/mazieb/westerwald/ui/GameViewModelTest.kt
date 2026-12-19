@@ -62,4 +62,14 @@ class GameViewModelTest {
         assertNull(vm.report)
         assertNull(vm.selection)
     }
+
+    @Test
+    fun introShowsAtStartAndAfterRestart() {
+        val vm = GameViewModel(level)
+        assertTrue(vm.showIntro)
+        vm.dismissIntro()
+        assertTrue(!vm.showIntro)
+        vm.restart()
+        assertTrue(vm.showIntro)
+    }
 }
