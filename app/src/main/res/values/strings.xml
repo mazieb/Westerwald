@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Starter</string>
+    <string name="home_title">Hallo Android</string>
+    <string name="home_count">Zähler: %1$d</string>
+    <string name="home_increment">Hochzählen</string>
+</resources>

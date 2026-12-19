@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, Unit-Tests, Screenshots
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Debug-APK bauen, Lint und Unit-Tests
+        run: ./gradlew assembleDebug lintDebug testDebugUnitTest --stacktrace
+
+      - name: Screenshots rendern (Robolectric/Roborazzi)
+        run: ./gradlew recordRoborazziDebug --stacktrace
+
+      - name: Artifacts hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-outputs
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/roborazzi/
+            app/build/reports/
+            app/build/test-results/
+
+  emulator:
+    name: Emulator-Test (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: KVM aktivieren
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Instrumented Tests und Smoke-Test im Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-animations: true
+          script: bash scripts/emulator-smoke.sh
+
+      - name: Artifacts hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-outputs
+          if-no-files-found: warn
+          path: |
+            emulator-out/
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+
+  publish-screenshots:
+    name: Screenshots auf Branch ci-screenshots veröffentlichen
+    needs: [build, emulator]
+    if: always() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: in
+        continue-on-error: true
+
+      - name: Orphan-Branch aktualisieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          find in -name '*.png' -exec cp --backup=numbered {} out/ \; || true
+          {
+            echo "Quelle: ${GITHUB_REPOSITORY}@${GITHUB_SHA}"
+            echo "Branch: ${GITHUB_REF_NAME}"
+            echo "Lauf:   ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > out/INFO.txt
+          cp in/emulator-outputs/emulator-out/logcat.txt out/logcat.txt 2>/dev/null || true
+          cd out
+          git init -q -b ci-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots für ${GITHUB_SHA}"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -f origin ci-screenshots
