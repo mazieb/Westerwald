@@ -2,6 +2,7 @@ package org.example.starter.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -88,7 +89,7 @@ fun GameScreen(
             StatusBar(state)
             Box(modifier = Modifier.weight(1f)) {
                 MapView(state, map, report, selection, onSelect, focus = focus)
-                MapLegend(Modifier.align(Alignment.BottomStart).padding(8.dp))
+                MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
             }
             BottomPanel(
                 state = state,
@@ -306,13 +307,13 @@ private fun SelectionInfo(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val canPlant = PlantType.entries.any { Placement.plantRange(it, st.kind) != null }
-                if (canPlant) OutlinedButton(onClick = onBuildPlant) {
-                    Text(if (st.kind == StationKind.SECONDARY) "Solardach" else "Kraftwerk")
+                if (canPlant) OutlinedButton(onClick = onBuildPlant, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(if (st.kind == StationKind.SECONDARY) "Solardach" else "Kraftwerk", maxLines = 1, softWrap = false)
                 }
-                if (st.kind != StationKind.INFEED) OutlinedButton(onClick = onBuildLine) { Text("Leitung") }
-                OutlinedButton(onClick = onUpgrade) { Text("Trafo") }
+                if (st.kind != StationKind.INFEED) OutlinedButton(onClick = onBuildLine, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Leitung", maxLines = 1, softWrap = false) }
+                OutlinedButton(onClick = onUpgrade, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Trafo", maxLines = 1, softWrap = false) }
             }
         }
         is Selection.OfLine -> {

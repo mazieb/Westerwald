@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,7 +54,7 @@ import org.example.starter.game.Voltage
 object MapLod {
     const val MV_VISIBLE = 14f
     const val STREETS_MINOR = 10f
-    const val BUILDINGS_VISIBLE = 6.5f
+    const val BUILDINGS_VISIBLE = 4.5f
     const val PATHS = 4f
     const val LV_LINKS = 3f
     const val ROOFTOP_PLANTS = 10f
@@ -138,6 +139,7 @@ fun MapView(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .onSizeChanged {
                 size = it
                 if (it.width > 0 && it.height > 0) {
@@ -319,7 +321,7 @@ fun MapView(
                 StationKind.SECONDARY -> mPerDp <= 7f
             }
             if (!show) continue
-            val short = if (st.kind == StationKind.SECONDARY) st.name.removePrefix("Trafostation ") else st.name
+            val short = if (st.kind == StationKind.SECONDARY) "${st.id.removePrefix("ons")} ${st.name.removePrefix("Trafostation ")}" else st.name
             drawLabel(textMeasurer, short, Offset(t.screenX(st.x), t.screenY(st.y)), 13 * dp, Bp.Text)
         }
         for (p in state.plants.filter { it.name != null }) {
@@ -417,7 +419,7 @@ private fun DrawScope.drawOverlay(measurer: TextMeasurer, t: MapTransform, mPerD
     val len = (nice * t.pxPerM).toFloat()
     val x1 = size.width - 8 * dp
     val x0 = x1 - len
-    val y = size.height - 26 * dp
+    val y = size.height - 40 * dp
     drawLine(Bp.Text, Offset(x0, y), Offset(x1, y), 1.5f * dp)
     drawLine(Bp.Text, Offset(x0, y - 4 * dp), Offset(x0, y + 4 * dp), 1.5f * dp)
     drawLine(Bp.Text, Offset(x1, y - 4 * dp), Offset(x1, y + 4 * dp), 1.5f * dp)
