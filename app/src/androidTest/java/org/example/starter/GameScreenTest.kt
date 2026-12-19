@@ -7,15 +7,15 @@ import androidx.compose.ui.test.performClick
 import org.junit.Rule
 import org.junit.Test
 
-class HomeScreenTest {
+class GameScreenTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun counterIncrements() {
-        composeRule.onNodeWithText("Zähler: 0").assertIsDisplayed()
-        composeRule.onNodeWithText("Hochzählen").performClick()
-        composeRule.onNodeWithText("Zähler: 1").assertIsDisplayed()
+    fun nextMonthAdvancesTheDate() {
+        composeRule.onNodeWithText("Jan · Jahr 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Nächster Monat").performClick()
+        composeRule.onNodeWithText("Feb · Jahr 1").assertIsDisplayed()
     }
 }
