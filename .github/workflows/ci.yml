@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Debug-APK bauen, Lint und Unit-Tests
-        run: ./gradlew assembleDebug lintDebug testDebugUnitTest --stacktrace
+        run: ./gradlew assembleDebug assembleRelease lintDebug testDebugUnitTest --stacktrace
 
       - name: Screenshots rendern (Robolectric/Roborazzi)
         run: ./gradlew recordRoborazziDebug --stacktrace
@@ -39,6 +39,7 @@ jobs:
           if-no-files-found: warn
           path: |
             app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
             app/build/outputs/roborazzi/
             app/build/reports/
             app/build/test-results/

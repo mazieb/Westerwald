@@ -1,0 +1,92 @@
+package io.github.mazieb.westerwald.ui
+
+import java.util.Locale
+import io.github.mazieb.westerwald.game.BuildOrder
+import io.github.mazieb.westerwald.game.GameEvent
+import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.Outcome
+import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.RejectReason
+import io.github.mazieb.westerwald.game.Voltage
+
+/** Alle deutschen Spieltexte, die aus Spielzuständen entstehen. */
+object Texts {
+    private val monthNames = listOf("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+
+    fun date(month: Int): String = "${monthNames[month % 12]} · Jahr ${month / 12 + 1}"
+
+    fun mio(value: Double): String = String.format(Locale.GERMANY, "%.2f Mio. €", value)
+
+    fun percent(fraction: Double): String = "${(fraction * 100).toInt()} %"
+
+    /** Leistung in kW oder MW, je nach Größe. */
+    fun power(kw: Number): String {
+        val v = kw.toDouble()
+        return if (kotlin.math.abs(v) >= 1000) String.format(Locale.GERMANY, "%.1f MW", v / 1000.0)
+        else String.format(Locale.GERMANY, "%.0f kW", v)
+    }
+
+    fun distance(m: Double): String =
+        if (m >= 1000) String.format(Locale.GERMANY, "%.1f km", m / 1000.0) else String.format(Locale.GERMANY, "%.0f m", m)
+
+    /** Name der Detailstufe, die bei diesem Maßstab (Meter pro dp) angezeigt wird. */
+    fun levelName(metersPerDp: Float): String = when {
+        metersPerDp > MapLod.MV_VISIBLE -> "EBENE ${Voltage.HV.label} · Überlandnetz, Kraftwerke"
+        metersPerDp > MapLod.BUILDINGS_VISIBLE -> "EBENE ${Voltage.MV.label} · Orte, Ortsnetzstationen"
+        else -> "EBENE ${Voltage.LV.label} · Straßen, Häuser"
+    }
+
+    fun hint(type: PlantType): String = when (type) {
+        PlantType.COAL -> "Billig und zuverlässig, aber viel Dreck"
+        PlantType.GAS -> "Zuverlässig, sauberer, teurer Brennstoff"
+        PlantType.WIND -> "Sauber, im Winter stärker, schwankt"
+        PlantType.SOLAR -> "Sauber und schnell gebaut, im Sommer stärker"
+    }
+
+    fun reason(reason: RejectReason): String = when (reason) {
+        RejectReason.GAME_OVER -> "Das Spiel ist vorbei."
+        RejectReason.UNKNOWN_STATION -> "Unbekannte Station."
+        RejectReason.SAME_STATION -> "Start und Ziel müssen verschieden sein."
+        RejectReason.NOT_ALLOWED -> "Das ist hier technisch nicht möglich."
+        RejectReason.INVALID_CAPACITY -> "Ungültige Leistung."
+        RejectReason.NOT_ENOUGH_MONEY -> "Dafür fehlt das Geld."
+    }
+
+    fun outcomeTitle(outcome: Outcome): String = when (outcome) {
+        Outcome.REELECTED -> "Wiedergewählt!"
+        Outcome.VOTED_OUT -> "Abgewählt"
+        Outcome.BANKRUPT -> "Pleite"
+        Outcome.RUNNING -> ""
+    }
+
+    fun outcomeText(outcome: Outcome): String = when (outcome) {
+        Outcome.REELECTED -> "Die Bürger und der Bürgermeister vertrauen dir. Das Netz hat die Amtszeit überstanden."
+        Outcome.VOTED_OUT -> "Das Vertrauen war am Ende der Amtszeit zu gering. Zu viele Ausfälle oder zu hohe Gebühren?"
+        Outcome.BANKRUPT -> "Die Gemeinde hat zu viele Schulden und kann nichts mehr bezahlen."
+        Outcome.RUNNING -> ""
+    }
+
+    fun describe(event: GameEvent, state: GameState): String {
+        fun st(id: String) = state.station(id)?.name ?: id
+        fun line(id: Int) = state.lines.firstOrNull { it.id == id }?.let { "${st(it.from)} – ${st(it.to)}" }
+        return when (event) {
+            is GameEvent.Blackout -> "Stromausfall bei ${st(event.stationId)}: ${power(event.unservedKw)} fehlen"
+            is GameEvent.CongestedLine -> "Leitung ${line(event.lineId) ?: ""} ist überlastet"
+            is GameEvent.CongestedTransformer -> "Trafo ${st(event.stationId)} ist überlastet"
+            is GameEvent.PlantFailed -> {
+                val p = state.plants.firstOrNull { it.id == event.plantId }
+                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} bei ${st(p.stationId)} ist ausgefallen (${event.months} Mon.)"
+            }
+            is GameEvent.LineFailed -> "Leitung ${line(event.lineId) ?: ""} ist ausgefallen (${event.months} Mon.)"
+            is GameEvent.TransformerFailed -> "Trafo ${st(event.stationId)} ist ausgefallen (${event.months} Mon.)"
+            is GameEvent.ProjectFinished -> when (val o = event.order) {
+                is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
+                is BuildOrder.BuildLine -> "Fertig: Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
+                is BuildOrder.UpgradeTransformer -> "Fertig: Trafo ${st(o.stationId)} +${power(o.addKw)}"
+            }
+            is GameEvent.FeeProtest -> "Protest bei ${st(event.stationId)}: Die Gebühren sind zu hoch"
+            is GameEvent.PollutionProtest -> "Protest bei ${st(event.stationId)}: Zu viel Dreck von den Kraftwerken"
+            GameEvent.MayorWarning -> "Der Bürgermeister ist sauer und will mit dir reden!"
+        }
+    }
+}

@@ -1,0 +1,335 @@
+package io.github.mazieb.westerwald.game
+
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.hypot
+
+/** Feste Spielregeln und Startwerte. Alles hier ist zum Ausprobieren gedacht und wird noch justiert. */
+object Rules {
+    const val HOURS_PER_MONTH = 720
+
+    /** Mittlere Auslastung gegenüber der Spitzenlast. Damit wird aus Leistung die Energie für Umsatz und Kosten. */
+    const val LOAD_FACTOR = 0.6
+
+    /** Gebühr in Euro pro MWh, bei der Bewohner neutral sind. */
+    const val REFERENCE_FEE = 120
+    const val MIN_FEE = 0
+    const val MAX_FEE = 300
+
+    /** Preis für Strom aus dem Überlandnetz in Euro pro MWh. */
+    const val IMPORT_COST_PER_MWH = 70
+
+    const val FEE_PENALTY_MAX = 40.0
+    const val POLLUTION_PENALTY_MAX = 40.0
+
+    /** Stimmungsabzug pro Anteil nicht gelieferten Stroms (0.15 unversorgt ergibt 30 Punkte), höchstens: */
+    const val BLACKOUT_PENALTY_PER_FRACTION = 200.0
+    const val BLACKOUT_PENALTY_MAX = 70.0
+
+    /** Wie schnell sich Stimmung und Vertrauen dem Zielwert nähern (Anteil pro Monat). */
+    const val MOOD_RATE = 0.25
+    const val MAYOR_RATE = 0.10
+    const val DEBT_TRUST_PENALTY = 15.0
+
+    const val START_MOOD = 70.0
+    const val START_MAYOR_TRUST = 70.0
+    const val REELECTION_TRUST = 75.0
+    const val BANKRUPTCY_LIMIT_MIO = -5.0
+
+    /** Pfusch: Bauzeit wird mit diesem Faktor multipliziert, das Ausfallrisiko mit dem anderen. */
+    const val SHODDY_TIME_FACTOR = 0.5
+    const val SHODDY_RISK_FACTOR = 6.0
+
+    /** Monatliche Grundwahrscheinlichkeit eines Ausfalls bei solider Bauweise. */
+    const val PLANT_FAILURE_RISK = 0.004
+    const val LINE_FAILURE_RISK = 0.003
+    const val TRANSFORMER_FAILURE_RISK = 0.002
+
+    /** Der Bedarf schwankt um diesen Anteil mit den Jahreszeiten (Winter höher). */
+    const val DEMAND_SEASON_AMPLITUDE = 0.12
+
+    /** Jahreszeit: +1 im Januar, -1 im Juli. */
+    fun seasonFactor(monthOfYear: Int): Double = cos(2 * PI * monthOfYear / 12.0)
+}
+
+/** Spannungsebenen. Sie bestimmen, wie die Karte beim Zoomen aufgebaut wird. */
+enum class Voltage(val label: String) {
+    /** Hochspannung, Überlandnetz. */
+    HV("110 kV"),
+
+    /** Mittelspannung, Ortsverteilnetz. */
+    MV("20 kV"),
+
+    /** Niederspannung, Hausanschlüsse. */
+    LV("0,4 kV"),
+}
+
+enum class StationKind(val label: String) {
+    /** Übergabe aus dem Überlandnetz. */
+    INFEED("Netzeinspeisung"),
+
+    /** Umspannwerk 110/20 kV. */
+    SUBSTATION("Umspannwerk"),
+
+    /** Ortsnetzstation 20/0,4 kV. */
+    SECONDARY("Ortsnetzstation"),
+}
+
+enum class PlantType(
+    val label: String,
+    val letter: String,
+    /** Baukosten in Mio. Euro pro MW. */
+    val buildCostPerMw: Double,
+    /** Fixkosten in Mio. Euro pro MW und Monat. */
+    val upkeepPerMwMonth: Double,
+    /** Brennstoffkosten in Euro pro MWh. */
+    val marginalCostPerMwh: Int,
+    val buildMonths: Int,
+    /** Belästigung der Anwohner pro erzeugtem MW im Nahbereich. */
+    val pollutionPerMw: Double,
+    /** Bis zu dieser Entfernung (Meter) stört das Kraftwerk, die Wirkung nimmt mit der Entfernung ab. */
+    val pollutionRadiusM: Double,
+) {
+    COAL("Kohlekraftwerk", "K", 1.5, 0.004, 40, 36, 3.0, 2500.0),
+    GAS("Gaskraftwerk", "G", 0.9, 0.003, 60, 18, 1.0, 1500.0),
+    WIND("Windpark", "W", 1.6, 0.002, 0, 12, 0.6, 1000.0),
+    SOLAR("Solaranlage", "S", 0.9, 0.001, 0, 6, 0.0, 0.0);
+
+    /** Anteil der Nennleistung, der im Durchschnitt des jeweiligen Monats nutzbar ist. */
+    fun availability(monthOfYear: Int): Double {
+        val season = Rules.seasonFactor(monthOfYear)
+        return when (this) {
+            COAL, GAS -> 0.90
+            WIND -> 0.30 + 0.08 * season
+            SOLAR -> 0.12 - 0.08 * season
+        }
+    }
+}
+
+enum class Quality { SOLID, SHODDY }
+
+data class KwRange(val min: Int, val max: Int, val step: Int)
+
+/** Wo welche Anlagen gebaut werden dürfen und mit welchen Größen. */
+object Placement {
+    /** Zulässige Leistungen, oder null, wenn diese Anlage dort nicht gebaut werden darf. */
+    fun plantRange(type: PlantType, kind: StationKind): KwRange? = when (kind) {
+        StationKind.SUBSTATION -> when (type) {
+            PlantType.COAL -> KwRange(5_000, 50_000, 5_000)
+            PlantType.GAS -> KwRange(2_000, 30_000, 1_000)
+            PlantType.WIND -> KwRange(1_500, 24_000, 1_500)
+            PlantType.SOLAR -> KwRange(500, 10_000, 500)
+        }
+        StationKind.SECONDARY -> if (type == PlantType.SOLAR) KwRange(20, 400, 20) else null
+        StationKind.INFEED -> null
+    }
+
+    /** An welche Sammelschiene die Anlage angeschlossen wird. */
+    fun voltage(type: PlantType, kind: StationKind): Voltage = when (kind) {
+        StationKind.SECONDARY -> Voltage.LV
+        StationKind.SUBSTATION -> if (type == PlantType.COAL || type == PlantType.GAS) Voltage.HV else Voltage.MV
+        StationKind.INFEED -> Voltage.HV
+    }
+
+    fun isRooftop(type: PlantType, kind: StationKind) = type == PlantType.SOLAR && kind == StationKind.SECONDARY
+
+    /** Spannungsebene einer Leitung zwischen zwei Stationen, oder null, wenn sie sich nicht verbinden lassen. */
+    fun lineVoltage(a: StationKind, b: StationKind): Voltage? {
+        val kinds = setOf(a, b)
+        return when {
+            a == StationKind.INFEED && b == StationKind.INFEED -> null
+            kinds == setOf(StationKind.INFEED, StationKind.SUBSTATION) -> Voltage.HV
+            a == StationKind.SUBSTATION && b == StationKind.SUBSTATION -> Voltage.HV
+            StationKind.INFEED in kinds -> null
+            else -> Voltage.MV
+        }
+    }
+
+    fun lineRange(voltage: Voltage): KwRange = when (voltage) {
+        Voltage.HV -> KwRange(10_000, 80_000, 10_000)
+        Voltage.MV -> KwRange(1_000, 12_000, 1_000)
+        Voltage.LV -> KwRange(100, 500, 100)
+    }
+
+    fun upgradeRange(kind: StationKind): KwRange = when (kind) {
+        StationKind.INFEED -> KwRange(10_000, 50_000, 10_000)
+        StationKind.SUBSTATION -> KwRange(5_000, 25_000, 5_000)
+        StationKind.SECONDARY -> KwRange(100, 800, 100)
+    }
+}
+
+enum class BuildingType(
+    val label: String,
+    /** Wachstum der Spitzenlast pro Monat (Wärmepumpen, Elektroautos, Produktion). */
+    val growthPerMonth: Double,
+) {
+    HOUSE("Wohnhaus", 0.012),
+    APARTMENTS("Mehrfamilienhaus", 0.008),
+    COMMERCIAL("Gewerbe", 0.004),
+    INDUSTRIAL("Industrie", 0.003),
+    FARM("Landwirtschaft", 0.004),
+    OTHER("Nebengebäude", 0.0),
+}
+
+data class Building(
+    val type: BuildingType,
+    val x: Double,
+    val y: Double,
+    val width: Float,
+    val height: Float,
+    val angleDeg: Float,
+    val peakKw: Double,
+    val stationId: String?,
+    val residents: Double = 0.0,
+)
+
+data class Station(
+    val id: String,
+    val kind: StationKind,
+    val name: String,
+    /** Position in Metern relativ zum Ursprung der Karte (x nach Osten, y nach Norden). */
+    val x: Double,
+    val y: Double,
+    /** Trafo-Leistung in kW. Bei der Einspeisung die Anschlussleistung ans Überlandnetz. */
+    val transformerKw: Int,
+    /** Last benachbarter Orte, die über dieses Umspannwerk versorgt werden (an der 20-kV-Schiene). */
+    val externalLoadKw: Int = 0,
+    val quality: Quality = Quality.SOLID,
+    val outageMonthsLeft: Int = 0,
+    /** Position oder Aufbau stammt nicht direkt aus Kartendaten, sondern ist geschätzt. */
+    val estimated: Boolean = false,
+)
+
+data class Line(
+    val id: Int,
+    val voltage: Voltage,
+    val from: String,
+    val to: String,
+    val capacityKw: Int,
+    val lengthM: Double,
+    /** Verlauf als x0,y0,x1,y1,... in Metern. */
+    val path: DoubleArray,
+    val quality: Quality = Quality.SOLID,
+    val outageMonthsLeft: Int = 0,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is Line && id == other.id && voltage == other.voltage && from == other.from && to == other.to &&
+            capacityKw == other.capacityKw && lengthM == other.lengthM && path.contentEquals(other.path) &&
+            quality == other.quality && outageMonthsLeft == other.outageMonthsLeft
+
+    override fun hashCode(): Int = id * 31 + capacityKw
+}
+
+data class Plant(
+    val id: Int,
+    val type: PlantType,
+    val stationId: String,
+    val capacityKw: Int,
+    val x: Double,
+    val y: Double,
+    val name: String? = null,
+    val quality: Quality = Quality.SOLID,
+    val outageMonthsLeft: Int = 0,
+    val estimated: Boolean = false,
+)
+
+sealed interface BuildOrder {
+    data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
+    data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int) : BuildOrder
+    data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
+}
+
+data class Project(
+    val id: Int,
+    val order: BuildOrder,
+    val quality: Quality,
+    val monthsLeft: Int,
+    val costMio: Double,
+)
+
+enum class Outcome { RUNNING, REELECTED, VOTED_OUT, BANKRUPT }
+
+enum class LanduseKind { RESIDENTIAL, COMMERCIAL, INDUSTRIAL, FARM, GREEN, OTHER }
+
+data class LanduseArea(val kind: LanduseKind, val xy: DoubleArray)
+
+/** Straßenkategorie: 0 Hauptstraße, 1 Straße, 2 Weg, 3 Bahn. */
+data class Street(val category: Int, val name: String?, val xy: DoubleArray)
+
+data class Bounds(val west: Double, val east: Double, val south: Double, val north: Double) {
+    val centerX: Double get() = (west + east) / 2
+    val centerY: Double get() = (south + north) / 2
+    val width: Double get() = east - west
+    val height: Double get() = north - south
+}
+
+/** Statische Kartendaten. Sie ändern sich im Spiel nicht. */
+class MapData(
+    val overview: Bounds,
+    val core: Bounds,
+    val landuse: List<LanduseArea>,
+    val streets: List<Street>,
+    /** Weitere Hochspannungsleitungen als Hintergrund der Überlandansicht. */
+    val hvBackdrop: List<DoubleArray>,
+    val buildings: List<Building>,
+    val attribution: String,
+)
+
+data class LevelConfig(
+    val name: String,
+    val map: MapData,
+    val stations: List<Station>,
+    val lines: List<Line>,
+    val plants: List<Plant>,
+    val startBudgetMio: Double,
+    val startFeePerMwh: Int,
+    /** Länge der Amtszeit in Monaten, danach ist Wahl. */
+    val termMonths: Int,
+    /** Wachstum der Last im Umland pro Monat. */
+    val externalGrowthPerMonth: Double = 0.008,
+)
+
+data class GameState(
+    val levelName: String,
+    /** Anzahl bereits gespielter Monate. 0 entspricht dem Januar. */
+    val month: Int,
+    val budgetMio: Double,
+    val feePerMwh: Int,
+    val stations: List<Station>,
+    val lines: List<Line>,
+    val plants: List<Plant>,
+    val projects: List<Project>,
+    /** Spitzenlast heute je Ortsnetzstation und Gebäudeart (kW). Das Wachstum wird aus dem Monat berechnet. */
+    val baseLoadKw: Map<String, Map<BuildingType, Double>>,
+    /** Einwohner je Ortsnetzstation. */
+    val residents: Map<String, Double>,
+    /** Stimmung (0..100) je Ortsnetzstation. */
+    val mood: Map<String, Double>,
+    val mayorTrust: Double,
+    val nextId: Int,
+    val termMonths: Int,
+    val externalGrowthPerMonth: Double,
+    val outcome: Outcome = Outcome.RUNNING,
+) {
+    val monthOfYear: Int get() = month % 12
+
+    fun station(id: String): Station? = stations.firstOrNull { it.id == id }
+
+    /** Mit der Einwohnerzahl gewichtete Durchschnittsstimmung. */
+    val averageMood: Double
+        get() {
+            val weights = mood.keys.associateWith { (residents[it] ?: 1.0).coerceAtLeast(1.0) }
+            val total = weights.values.sum()
+            if (total == 0.0) return 0.0
+            return mood.entries.sumOf { it.value * weights.getValue(it.key) } / total
+        }
+
+    /** Ärger des Bürgermeisters: das Gegenstück zum Vertrauen. */
+    val mayorAnger: Double get() = 100.0 - mayorTrust
+}
+
+fun distanceM(a: Station, b: Station): Double = hypot(a.x - b.x, a.y - b.y)
+
+/** Aufrunden auf ganze Monate, mindestens 1. */
+internal fun monthsCeil(value: Double): Int = ceil(value).toInt().coerceAtLeast(1)

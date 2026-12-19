@@ -6,15 +6,16 @@ plugins {
 }
 
 android {
-    namespace = "org.example.starter"
+    namespace = "io.github.mazieb.westerwald"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.example.starter"
+        applicationId = "io.github.mazieb.westerwald"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Die Release-Pipeline setzt Version und Build-Nummer aus dem Git-Tag (z. B. v0.2.0).
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
