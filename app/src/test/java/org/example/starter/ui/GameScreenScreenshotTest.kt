@@ -88,7 +88,7 @@ class GameScreenScreenshotTest {
             val orders = listOf(
                 BuildOrder.BuildPlant(PlantType.SOLAR, "dietental", 40) to Quality.SOLID,
                 BuildOrder.BuildLine("altdorf", "dietental", 40) to Quality.SHODDY,
-                BuildOrder.BuildPlant(PlantType.WIND, "cronau", 60) to Quality.SOLID,
+                BuildOrder.BuildPlant(PlantType.WIND, "cronau", 40) to Quality.SOLID,
             )
             for ((order, quality) in orders) {
                 s = (GameEngine.place(s, order, quality) as PlaceResult.Placed).state
