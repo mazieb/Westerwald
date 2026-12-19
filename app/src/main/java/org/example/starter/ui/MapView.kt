@@ -31,6 +31,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.cos
@@ -278,7 +279,7 @@ fun MapView(
                     drawCircle(Bp.Mv, 3.2f * dp, Offset(c.x + 2.6f * dp, c.y), style = Stroke(1.4f * dp))
                 }
                 StationKind.SECONDARY -> {
-                    val h = (if (mPerDp < 6) 6 else 4.5f) * dp
+                    val h = (if (mPerDp < 6) 6f else 4.5f) * dp
                     val mood = state.mood[st.id] ?: 70.0
                     drawRect(moodColor(mood).copy(alpha = 0.85f), Offset(c.x - h, c.y - h), Size(2 * h, 2 * h))
                     drawRect(outline, Offset(c.x - h, c.y - h), Size(2 * h, 2 * h), style = Stroke(1.8f * dp))
