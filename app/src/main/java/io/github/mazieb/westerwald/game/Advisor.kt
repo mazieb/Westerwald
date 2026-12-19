@@ -26,7 +26,7 @@ object Advisor {
         }
         for (p in state.plants.filter { it.outageMonthsLeft > 0 }) {
             if (GameEngine.isBeingRepaired(state, BuildOrder.RepairPlant(p.id))) continue
-            out += Advice(AdviceKind.REPAIR, "${p.type.label} defekt bei ${name(p.stationId)}. Reparieren!", stationId = p.stationId)
+            out += Advice(AdviceKind.REPAIR, "${p.type.label} (${kw(p.capacityKw)}) defekt bei ${name(p.stationId)}. Reparieren!", stationId = p.stationId)
         }
         for (l in state.lines.filter { it.outageMonthsLeft > 0 }) {
             if (GameEngine.isBeingRepaired(state, BuildOrder.RepairLine(l.id))) continue

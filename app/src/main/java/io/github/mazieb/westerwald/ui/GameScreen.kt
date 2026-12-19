@@ -157,6 +157,7 @@ fun GameScreen(
                 Text(
                     Texts.intro(state.termMonths, Rules.REELECTION_TRUST.roundToInt()),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = Bp.Text,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             },
@@ -239,7 +240,7 @@ private fun BottomPanel(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                AdviceList(Advisor.advise(state, report), onSelect)
+                AdviceList(Advisor.advise(state, report, max = 2), onSelect)
                 SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
 
                 Text("Gebühr: ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.bodyMedium)
@@ -422,7 +423,7 @@ private fun AdviceList(advice: List<Advice>, onSelect: (Selection?) -> Unit) {
                     .fillMaxWidth()
                     .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
                     .let { if (target != null) it.clickable { onSelect(target) } else it }
-                    .padding(8.dp),
+                    .padding(6.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
