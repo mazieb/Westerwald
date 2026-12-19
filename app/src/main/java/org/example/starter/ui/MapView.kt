@@ -189,7 +189,7 @@ fun MapView(
                 style = Stroke(if (selection == Selection.OfTown(town.id)) 4.dp.toPx() else 1.5f.dp.toPx()),
             )
             drawPlantMarkers(state, town, center, r)
-            drawLabel(textMeasurer, town.name, center, r + 16.dp.toPx(), labelColor)
+            drawLabel(textMeasurer, town.name, center, r + 16.dp.toPx(), labelColor, background)
         }
     }
 }
@@ -222,7 +222,15 @@ private fun DrawScope.drawPlant(p: Plant, pos: Offset, half: Float) {
     }
 }
 
-private fun DrawScope.drawLabel(measurer: TextMeasurer, text: String, center: Offset, below: Float, color: Color) {
+private fun DrawScope.drawLabel(measurer: TextMeasurer, text: String, center: Offset, below: Float, color: Color, background: Color) {
     val layout = measurer.measure(text, TextStyle(fontSize = 12.sp, color = color))
-    drawText(layout, topLeft = Offset(center.x - layout.size.width / 2f, center.y + below))
+    val topLeft = Offset(center.x - layout.size.width / 2f, center.y + below)
+    val pad = 2.dp.toPx()
+    drawRoundRect(
+        color = background.copy(alpha = 0.8f),
+        topLeft = Offset(topLeft.x - pad, topLeft.y - pad / 2),
+        size = Size(layout.size.width + 2 * pad, layout.size.height + pad),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+    )
+    drawText(layout, topLeft = topLeft)
 }
