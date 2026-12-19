@@ -1,95 +1,56 @@
 package org.example.starter.ui
 
 import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.min
+import org.example.starter.game.Bounds
 import org.example.starter.game.Line
-import org.example.starter.game.Town
+import org.example.starter.game.Plant
+import org.example.starter.game.Station
 
-/** Ausschnitt der Weltkoordinaten (km), der alle Orte enthält. */
-data class MapBounds(val minX: Double, val maxX: Double, val minY: Double, val maxY: Double) {
-    val centerX: Double get() = (minX + maxX) / 2
-    val centerY: Double get() = (minY + maxY) / 2
-    val spanX: Double get() = max(maxX - minX, 1.0)
-    val spanY: Double get() = max(maxY - minY, 1.0)
-
-    companion object {
-        fun of(towns: List<Town>): MapBounds {
-            if (towns.isEmpty()) return MapBounds(0.0, 1.0, 0.0, 1.0)
-            return MapBounds(
-                towns.minOf { it.xKm }, towns.maxOf { it.xKm },
-                towns.minOf { it.yKm }, towns.maxOf { it.yKm },
-            )
-        }
-    }
-}
-
-/** Umrechnung zwischen Weltkoordinaten (km) und Bildschirmpixeln mit Zoom und Verschiebung. */
+/**
+ * Umrechnung zwischen Weltkoordinaten in Metern (x nach Osten, y nach Norden) und Bildschirmpixeln.
+ * Der Bildschirmmittelpunkt zeigt auf ([centerX], [centerY]), [pxPerM] ist der Maßstab.
+ */
 data class MapTransform(
     val widthPx: Float,
     val heightPx: Float,
-    val bounds: MapBounds,
-    val paddingPx: Float,
-    val zoom: Float = 1f,
-    val panX: Float = 0f,
-    val panY: Float = 0f,
+    val centerX: Double,
+    val centerY: Double,
+    val pxPerM: Float,
 ) {
-    /** Pixel pro km, so dass bei Zoom 1 alle Orte ins Bild passen. */
-    private val baseScale: Float
-        get() = min(
-            (widthPx - 2 * paddingPx) / bounds.spanX.toFloat(),
-            (heightPx - 2 * paddingPx) / bounds.spanY.toFloat(),
-        ).coerceAtLeast(0.0001f)
+    fun screenX(x: Double): Float = ((x - centerX) * pxPerM + widthPx / 2f).toFloat()
+    fun screenY(y: Double): Float = ((centerY - y) * pxPerM + heightPx / 2f).toFloat()
+    fun worldX(sx: Float): Double = (sx - widthPx / 2f) / pxPerM + centerX
+    fun worldY(sy: Float): Double = centerY - (sy - heightPx / 2f) / pxPerM
 
-    fun screenX(x: Double): Float = ((x - bounds.centerX) * baseScale * zoom + widthPx / 2f + panX).toFloat()
-    fun screenY(y: Double): Float = ((y - bounds.centerY) * baseScale * zoom + heightPx / 2f + panY).toFloat()
-    fun worldX(sx: Float): Double = (sx - widthPx / 2f - panX).toDouble() / (baseScale * zoom) + bounds.centerX
-    fun worldY(sy: Float): Double = (sy - heightPx / 2f - panY).toDouble() / (baseScale * zoom) + bounds.centerY
+    /** Meter pro dp: der Maßstab für die Detailstufen, unabhängig von der Bildschirmdichte. */
+    fun metersPerDp(density: Float): Float = density / pxPerM
 
-    /**
-     * Wendet eine Pinch-/Zieh-Geste an. Der Punkt unter dem Schwerpunkt der Finger bleibt dabei
-     * unter dem Finger.
-     */
-    fun gesture(centroidX: Float, centroidY: Float, panDx: Float, panDy: Float, zoomChange: Float): MapTransform {
-        val newZoom = (zoom * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+    /** Pinch-/Zieh-Geste: der Punkt unter dem Schwerpunkt der Finger bleibt unter dem Finger. */
+    fun gesture(
+        centroidX: Float, centroidY: Float, panDx: Float, panDy: Float, zoomChange: Float,
+        minPxPerM: Float, maxPxPerM: Float,
+    ): MapTransform {
+        val newScale = (pxPerM * zoomChange).coerceIn(minPxPerM, maxPxPerM)
         val wx = worldX(centroidX)
         val wy = worldY(centroidY)
-        val k = baseScale * newZoom
-        val newPanX = centroidX - widthPx / 2f - ((wx - bounds.centerX) * k).toFloat() + panDx
-        val newPanY = centroidY - heightPx / 2f - ((wy - bounds.centerY) * k).toFloat() + panDy
-        return copy(zoom = newZoom, panX = newPanX, panY = newPanY)
+        return copy(
+            pxPerM = newScale,
+            centerX = wx - (centroidX + panDx - widthPx / 2f) / newScale,
+            centerY = wy + (centroidY + panDy - heightPx / 2f) / newScale,
+        )
     }
 
     companion object {
-        const val MIN_ZOOM = 0.6f
-        const val MAX_ZOOM = 6f
-    }
-}
-
-/** Nächster Ort, dessen Trefferfläche den Punkt enthält. */
-fun hitTown(towns: List<Town>, t: MapTransform, sx: Float, sy: Float, radiusPx: (Town) -> Float): Town? =
-    towns
-        .map { it to hypot(t.screenX(it.xKm) - sx, t.screenY(it.yKm) - sy) }
-        .filter { (town, d) -> d <= radiusPx(town) }
-        .minByOrNull { it.second }
-        ?.first
-
-/** Nächste Leitung innerhalb von [touchPx] Pixeln. */
-fun hitLine(lines: List<Line>, towns: List<Town>, t: MapTransform, sx: Float, sy: Float, touchPx: Float): Line? {
-    val byId = towns.associateBy { it.id }
-    return lines
-        .mapNotNull { l ->
-            val a = byId[l.from] ?: return@mapNotNull null
-            val b = byId[l.to] ?: return@mapNotNull null
-            l to distanceToSegment(
-                sx, sy,
-                t.screenX(a.xKm), t.screenY(a.yKm),
-                t.screenX(b.xKm), t.screenY(b.yKm),
-            )
+        /** Ansicht, die [bounds] mit etwas Rand vollständig zeigt. */
+        fun fit(bounds: Bounds, widthPx: Float, heightPx: Float, paddingPx: Float): MapTransform {
+            val scale = min(
+                (widthPx - 2 * paddingPx) / bounds.width.toFloat(),
+                (heightPx - 2 * paddingPx) / bounds.height.toFloat(),
+            ).coerceAtLeast(1e-4f)
+            return MapTransform(widthPx, heightPx, bounds.centerX, bounds.centerY, scale)
         }
-        .filter { it.second <= touchPx }
-        .minByOrNull { it.second }
-        ?.first
+    }
 }
 
 fun distanceToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
@@ -100,3 +61,43 @@ fun distanceToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by:
     val u = (((px - ax) * dx + (py - ay) * dy) / lenSq).coerceIn(0f, 1f)
     return hypot(px - (ax + u * dx), py - (ay + u * dy))
 }
+
+/** Abstand eines Punktes zu einem Linienzug (x0,y0,x1,y1,… in Weltkoordinaten) in Pixeln. */
+fun distanceToPath(path: DoubleArray, t: MapTransform, sx: Float, sy: Float): Float {
+    var best = Float.MAX_VALUE
+    var i = 0
+    while (i + 3 < path.size) {
+        val d = distanceToSegment(
+            sx, sy,
+            t.screenX(path[i]), t.screenY(path[i + 1]),
+            t.screenX(path[i + 2]), t.screenY(path[i + 3]),
+        )
+        if (d < best) best = d
+        i += 2
+    }
+    return best
+}
+
+/** Nächste Station innerhalb von [radiusPx]. */
+fun hitStation(stations: List<Station>, t: MapTransform, sx: Float, sy: Float, radiusPx: Float): Station? =
+    stations
+        .map { it to hypot(t.screenX(it.x) - sx, t.screenY(it.y) - sy) }
+        .filter { it.second <= radiusPx }
+        .minByOrNull { it.second }
+        ?.first
+
+fun hitPlant(plants: List<Plant>, t: MapTransform, sx: Float, sy: Float, radiusPx: Float): Plant? =
+    plants
+        .map { it to hypot(t.screenX(it.x) - sx, t.screenY(it.y) - sy) }
+        .filter { it.second <= radiusPx }
+        .minByOrNull { it.second }
+        ?.first
+
+/** Nächste Leitung innerhalb von [touchPx] Pixeln. Es zählen nur Leitungen, die [visible] sind. */
+fun hitLine(lines: List<Line>, t: MapTransform, sx: Float, sy: Float, touchPx: Float, visible: (Line) -> Boolean = { true }): Line? =
+    lines
+        .filter(visible)
+        .map { it to distanceToPath(it.path, t, sx, sy) }
+        .filter { it.second <= touchPx }
+        .minByOrNull { it.second }
+        ?.first

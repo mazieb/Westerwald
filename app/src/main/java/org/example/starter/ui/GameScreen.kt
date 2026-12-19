@@ -37,6 +37,10 @@ import kotlin.math.roundToInt
 import org.example.starter.game.BuildOrder
 import org.example.starter.game.GameEvent
 import org.example.starter.game.GameState
+import org.example.starter.game.MapData
+import org.example.starter.game.Placement
+import org.example.starter.game.StationKind
+import org.example.starter.game.Voltage
 import org.example.starter.game.MonthReport
 import org.example.starter.game.Outcome
 import org.example.starter.game.PlantType
@@ -44,12 +48,13 @@ import org.example.starter.game.Quality
 import org.example.starter.game.RejectReason
 import org.example.starter.game.Rules
 
-private enum class DialogKind { PLANT, LINE }
+private enum class DialogKind { PLANT, LINE, UPGRADE }
 
 @Composable
 fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
     GameScreen(
         state = viewModel.state,
+        map = viewModel.level.map,
         report = viewModel.report,
         selection = viewModel.selection,
         onSelect = viewModel::select,
@@ -64,6 +69,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
 @Composable
 fun GameScreen(
     state: GameState,
+    map: MapData,
     report: MonthReport?,
     selection: Selection?,
     onSelect: (Selection?) -> Unit,
@@ -72,15 +78,16 @@ fun GameScreen(
     onPlace: (BuildOrder, Quality) -> RejectReason?,
     onRestart: () -> Unit,
     modifier: Modifier = Modifier,
+    focus: MapFocus? = null,
 ) {
     var dialog by remember { mutableStateOf<DialogKind?>(null) }
-    val selectedTown = (selection as? Selection.OfTown)?.let { state.town(it.id) }
+    val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {
             StatusBar(state)
             Box(modifier = Modifier.weight(1f)) {
-                MapView(state, report, selection, onSelect)
+                MapView(state, map, report, selection, onSelect, focus = focus)
                 MapLegend(Modifier.align(Alignment.BottomStart).padding(8.dp))
             }
             BottomPanel(
@@ -90,16 +97,17 @@ fun GameScreen(
                 onFeeChange = onFeeChange,
                 onBuildPlant = { dialog = DialogKind.PLANT },
                 onBuildLine = { dialog = DialogKind.LINE },
+                onUpgrade = { dialog = DialogKind.UPGRADE },
                 onEndMonth = onEndMonth,
             )
         }
     }
 
-    if (selectedTown != null) {
+    if (selectedStation != null) {
         when (dialog) {
             DialogKind.PLANT -> BuildPlantDialog(
                 state = state,
-                town = selectedTown,
+                station = selectedStation,
                 onDismiss = { dialog = null },
                 onConfirm = { order, quality ->
                     onPlace(order, quality)
@@ -108,7 +116,16 @@ fun GameScreen(
             )
             DialogKind.LINE -> BuildLineDialog(
                 state = state,
-                from = selectedTown,
+                from = selectedStation,
+                onDismiss = { dialog = null },
+                onConfirm = { order, quality ->
+                    onPlace(order, quality)
+                    dialog = null
+                },
+            )
+            DialogKind.UPGRADE -> UpgradeTransformerDialog(
+                state = state,
+                station = selectedStation,
                 onDismiss = { dialog = null },
                 onConfirm = { order, quality ->
                     onPlace(order, quality)
@@ -171,6 +188,7 @@ private fun BottomPanel(
     onFeeChange: (Int) -> Unit,
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
+    onUpgrade: () -> Unit,
     onEndMonth: () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
@@ -182,7 +200,7 @@ private fun BottomPanel(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SelectionInfo(state, report, selection, onBuildPlant, onBuildLine)
+                SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade)
 
                 Text("Gebühr: ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.bodyMedium)
                 Slider(
@@ -205,16 +223,21 @@ private fun MapLegend(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                LegendItem(utilizationColor(0.0), "Leitung frei", line = true)
+                LegendItem(Bp.Hv, Voltage.HV.label, line = true)
+                LegendItem(Bp.Mv, Voltage.MV.label, line = true)
+                LegendItem(Bp.Lv, Voltage.LV.label, line = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendItem(utilizationColor(0.0), "frei", line = true)
                 LegendItem(utilizationColor(0.8), "knapp", line = true)
                 LegendItem(utilizationColor(1.0), "voll", line = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlantType.entries.forEach { LegendItem(plantColor(it), shortName(it)) }
+                PlantType.entries.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
             }
         }
     }
@@ -232,10 +255,10 @@ private fun LegendItem(color: Color, label: String, line: Boolean = false) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(
             Modifier
-                .size(width = if (line) 16.dp else 9.dp, height = if (line) 4.dp else 9.dp)
+                .size(width = if (line) 14.dp else 8.dp, height = if (line) 3.dp else 8.dp)
                 .background(color),
         )
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
     }
 }
 
@@ -246,46 +269,70 @@ private fun SelectionInfo(
     selection: Selection?,
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
+    onUpgrade: () -> Unit,
 ) {
     when (selection) {
-        is Selection.OfTown -> {
-            val town = state.town(selection.id) ?: return
-            val tr = report?.towns?.firstOrNull { it.townId == town.id }
-            Text(town.name, style = MaterialTheme.typography.titleMedium)
+        is Selection.OfStation -> {
+            val st = state.station(selection.id) ?: return
+            val sr = report?.stations?.firstOrNull { it.stationId == st.id }
+            val trafoUtil = report?.transformerUtilization?.get(st.id)
+            val voltages = when (st.kind) {
+                StationKind.INFEED -> Voltage.HV.label
+                StationKind.SUBSTATION -> "${Voltage.HV.label} / ${Voltage.MV.label}"
+                StationKind.SECONDARY -> "${Voltage.MV.label} / ${Voltage.LV.label}"
+            }
+            Text(st.name, style = MaterialTheme.typography.titleMedium)
             Text(
-                "${town.population} Einwohner · Stimmung ${(state.mood[town.id] ?: 0.0).roundToInt()}" +
-                    (tr?.let { " · Bedarf ${it.demandMw} MW, geliefert ${it.servedMw} MW" } ?: ""),
+                "${st.kind.label} $voltages · Trafo ${Texts.power(st.transformerKw)}" +
+                    (trafoUtil?.let { " (${Texts.percent(it)} ausgelastet)" } ?: "") +
+                    if (st.outageMonthsLeft > 0) " · defekt" else "",
                 style = MaterialTheme.typography.bodySmall,
             )
-            val plants = state.plants.filter { it.townId == town.id }
+            if (st.kind == StationKind.SECONDARY) {
+                val residents = (state.residents[st.id] ?: 0.0).roundToInt()
+                Text(
+                    "ca. $residents Einwohner · Stimmung ${(state.mood[st.id] ?: 0.0).roundToInt()}" +
+                        (sr?.let { " · Bedarf ${Texts.power(it.demandKw)}, geliefert ${Texts.power(it.servedKw)}" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (st.estimated) Text("Lage und Daten geschätzt", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            val plants = state.plants.filter { it.stationId == st.id }
             if (plants.isNotEmpty()) {
                 Text(
                     plants.joinToString(" · ") { p ->
-                        "${p.type.label} ${p.capacityMw} MW" + if (p.outageMonthsLeft > 0) " (defekt)" else ""
+                        "${p.type.label} ${Texts.power(p.capacityKw)}" + if (p.outageMonthsLeft > 0) " (defekt)" else ""
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onBuildPlant) { Text("Kraftwerk bauen") }
-                OutlinedButton(onClick = onBuildLine) { Text("Leitung bauen") }
+                val canPlant = PlantType.entries.any { Placement.plantRange(it, st.kind) != null }
+                if (canPlant) OutlinedButton(onClick = onBuildPlant) {
+                    Text(if (st.kind == StationKind.SECONDARY) "Solardach" else "Kraftwerk")
+                }
+                if (st.kind != StationKind.INFEED) OutlinedButton(onClick = onBuildLine) { Text("Leitung") }
+                OutlinedButton(onClick = onUpgrade) { Text("Trafo") }
             }
         }
         is Selection.OfLine -> {
             val line = state.lines.firstOrNull { it.id == selection.id } ?: return
-            val from = state.town(line.from)?.name ?: line.from
-            val to = state.town(line.to)?.name ?: line.to
+            val from = state.station(line.from)?.name ?: line.from
+            val to = state.station(line.to)?.name ?: line.to
             val util = report?.lineUtilization?.get(line.id)
             Text("Leitung $from – $to", style = MaterialTheme.typography.titleMedium)
             Text(
-                "${line.capacityMw} MW · ${line.lengthKm.roundToInt()} km" +
+                "${line.voltage.label} · ${Texts.power(line.capacityKw)} · ${Texts.distance(line.lengthM)}" +
                     (util?.let { " · Auslastung ${Texts.percent(it)}" } ?: "") +
                     (if (line.outageMonthsLeft > 0) " · defekt" else "") +
                     (if (line.quality == Quality.SHODDY) " · Pfusch" else ""),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        null -> Text("Tippe auf einen Ort oder eine Leitung.", style = MaterialTheme.typography.bodySmall)
+        null -> Text(
+            "Tippe auf eine Station oder Leitung. Zoome mit zwei Fingern: weit weg siehst du das 110-kV-Netz, nah dran Straßen und Häuser.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
@@ -293,9 +340,14 @@ private fun SelectionInfo(
 private fun MonthSummary(state: GameState, report: MonthReport) {
     val net = report.netMio
     Text(
-        "Letzter Monat: ${Texts.mio(net)} · geliefert ${report.servedMw} von ${report.demandMw} MW",
+        "Letzter Monat: ${Texts.mio(net)} · geliefert ${Texts.power(report.servedKw)} von ${Texts.power(report.demandKw)}",
         style = MaterialTheme.typography.bodySmall,
         color = if (net < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+    )
+    Text(
+        "davon Zukauf Überlandnetz ${Texts.power(report.importKw)}, eigene Kraftwerke ${Texts.power(report.localKw)}",
+        style = MaterialTheme.typography.bodySmall,
+        color = Bp.TextDim,
     )
     val events = report.events.sortedBy { priority(it) }
     events.take(5).forEach {
@@ -307,8 +359,8 @@ private fun MonthSummary(state: GameState, report: MonthReport) {
 private fun priority(e: GameEvent): Int = when (e) {
     GameEvent.MayorWarning -> 0
     is GameEvent.Blackout -> 1
-    is GameEvent.PlantFailed, is GameEvent.LineFailed -> 2
+    is GameEvent.PlantFailed, is GameEvent.LineFailed, is GameEvent.TransformerFailed -> 2
     is GameEvent.FeeProtest, is GameEvent.PollutionProtest -> 3
-    is GameEvent.CongestedLine -> 4
+    is GameEvent.CongestedLine, is GameEvent.CongestedTransformer -> 4
     is GameEvent.ProjectFinished -> 5
 }

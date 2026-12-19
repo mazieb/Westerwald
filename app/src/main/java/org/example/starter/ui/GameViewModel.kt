@@ -4,23 +4,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
 import org.example.starter.game.BuildOrder
 import org.example.starter.game.GameEngine
 import org.example.starter.game.GameState
+import org.example.starter.game.LevelConfig
 import org.example.starter.game.MonthReport
 import org.example.starter.game.PlaceResult
 import org.example.starter.game.Quality
 import org.example.starter.game.RejectReason
-import org.example.starter.game.SampleLevel
 
 /** Was auf der Karte gerade ausgewählt ist. */
 sealed interface Selection {
-    data class OfTown(val id: String) : Selection
+    data class OfStation(val id: String) : Selection
     data class OfLine(val id: Int) : Selection
 }
 
-class GameViewModel : ViewModel() {
-    var state by mutableStateOf(newGame())
+class GameViewModel(val level: LevelConfig) : ViewModel() {
+    var state by mutableStateOf(GameEngine.start(level))
         private set
     var report by mutableStateOf<MonthReport?>(null)
         private set
@@ -52,10 +54,16 @@ class GameViewModel : ViewModel() {
         }
 
     fun restart() {
-        state = newGame()
+        state = GameEngine.start(level)
         report = null
         selection = null
     }
 
-    private fun newGame(): GameState = GameEngine.start(SampleLevel.create())
+    companion object {
+        fun factory(loadLevel: () -> LevelConfig): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T =
+                GameViewModel(loadLevel()) as T
+        }
+    }
 }

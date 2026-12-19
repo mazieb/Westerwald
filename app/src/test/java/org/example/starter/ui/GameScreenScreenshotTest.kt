@@ -10,11 +10,13 @@ import kotlin.random.Random
 import org.example.starter.game.BuildOrder
 import org.example.starter.game.GameEngine
 import org.example.starter.game.GameState
+import org.example.starter.game.LevelConfig
 import org.example.starter.game.MonthReport
 import org.example.starter.game.PlaceResult
 import org.example.starter.game.PlantType
 import org.example.starter.game.Quality
-import org.example.starter.game.SampleLevel
+import org.example.starter.game.StationKind
+import org.example.starter.game.TestLevels
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,11 +36,16 @@ class GameScreenScreenshotTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun show(state: GameState, report: MonthReport?, selection: Selection?) {
+    private val level: LevelConfig = TestLevels.goldhausen()
+    private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
+    private val secondary = level.stations.filter { it.kind == StationKind.SECONDARY }
+
+    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null) {
         composeRule.setContent {
-            StarterTheme(darkTheme = false) {
+            StarterTheme {
                 GameScreen(
                     state = state,
+                    map = level.map,
                     report = report,
                     selection = selection,
                     onSelect = {},
@@ -46,6 +53,7 @@ class GameScreenScreenshotTest {
                     onFeeChange = {},
                     onPlace = { _, _ -> null },
                     onRestart = {},
+                    focus = focus,
                 )
             }
         }
@@ -56,7 +64,7 @@ class GameScreenScreenshotTest {
     }
 
     private fun played(months: Int, prepare: (GameState) -> GameState = { it }): Pair<GameState, MonthReport?> {
-        var state = prepare(GameEngine.start(SampleLevel.create()))
+        var state = prepare(GameEngine.start(level))
         var report: MonthReport? = null
         val random = Random(3)
         repeat(months) {
@@ -69,40 +77,58 @@ class GameScreenScreenshotTest {
 
     @Test
     fun gameStart() {
-        show(GameEngine.start(SampleLevel.create()), null, null)
+        show(GameEngine.start(level), null, null)
         capture("game_start")
     }
 
+    /** Ebene 110 kV: Überlandnetz, Umspannwerk und Solarparks. */
     @Test
-    fun afterAWinterWithTownSelected() {
-        // 12 Monate nichts tun: Engpässe im Winter, Stimmung sinkt
-        val (state, report) = played(11)
-        show(state, report, Selection.OfTown("cronau"))
-        capture("game_town_selected")
+    fun levelHighVoltage() {
+        val (state, report) = played(12)
+        show(state, report, Selection.OfStation(uw.id), MapFocus(-2200.0, 0.0, 22f))
+        capture("lod_110kv")
+    }
+
+    /** Ebene 20 kV: Ortsnetzstationen mit Stimmung und Trafo-Auslastung. */
+    @Test
+    fun levelMediumVoltageAfterAWinter() {
+        val (state, report) = played(14)
+        show(state, report, Selection.OfStation(secondary.first().id))
+        capture("lod_20kv")
+    }
+
+    /** Ebene 0,4 kV: Straßen, Häuser und Hausanschlüsse. */
+    @Test
+    fun levelLowVoltage() {
+        val st = secondary.first()
+        val (state, report) = played(2)
+        show(state, report, Selection.OfStation(st.id), MapFocus(st.x, st.y, 1.6f))
+        capture("lod_04kv")
     }
 
     @Test
-    fun lineSelectedWithConstructionSites() {
+    fun constructionSites() {
+        val st = secondary.first()
         val (state, report) = played(3) { s0 ->
             var s = s0
             val orders = listOf(
-                BuildOrder.BuildPlant(PlantType.SOLAR, "dietental", 40) to Quality.SOLID,
-                BuildOrder.BuildLine("altdorf", "dietental", 40) to Quality.SHODDY,
-                BuildOrder.BuildPlant(PlantType.WIND, "cronau", 40) to Quality.SOLID,
+                BuildOrder.BuildPlant(PlantType.SOLAR, st.id, 100) to Quality.SOLID,
+                BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000) to Quality.SOLID,
+                BuildOrder.UpgradeTransformer(uw.id, 5000) to Quality.SHODDY,
             )
             for ((order, quality) in orders) {
                 s = (GameEngine.place(s, order, quality) as PlaceResult.Placed).state
             }
             s
         }
-        show(state, report, Selection.OfLine(2))
+        show(state, report, Selection.OfStation(uw.id), MapFocus(uw.x + 300, uw.y, 6f))
         capture("game_construction")
     }
 
     @Test
     fun nextMonthButtonAdvancesTheGame() {
-        val vm = GameViewModel()
-        composeRule.setContent { StarterTheme(darkTheme = false) { GameRoute(vm) } }
+        val vm = GameViewModel(level)
+        composeRule.setContent { StarterTheme { GameRoute(vm) } }
         composeRule.onNodeWithText("Jan · Jahr 1").assertIsDisplayed()
         composeRule.onNodeWithText("Nächster Monat").performClick()
         composeRule.onNodeWithText("Feb · Jahr 1").assertIsDisplayed()
