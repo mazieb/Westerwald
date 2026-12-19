@@ -6,31 +6,31 @@ package org.example.starter.game
  * Min-Cost-Max-Flow. Dadurch wird möglichst viel Bedarf gedeckt, und dabei werden die
  * Kraftwerke mit den niedrigsten Grenzkosten bevorzugt (Merit-Order).
  *
- * Alle Leistungen sind ganze MW, damit das Ergebnis exakt und reproduzierbar ist.
+ * Alle Leistungen sind ganze kW, damit das Ergebnis exakt und reproduzierbar ist.
  */
 object PowerFlow {
 
-    data class Supply(val plantId: Int, val nodeId: String, val mw: Int, val costPerMwh: Int)
+    data class Supply(val id: Int, val nodeId: String, val kw: Int, val costPerMwh: Int)
 
-    data class LineCap(val lineId: Int, val a: String, val b: String, val capMw: Int)
+    data class LineCap(val lineId: Int, val a: String, val b: String, val capKw: Int)
 
     data class Result(
-        /** Gelieferte Leistung je Ort. */
-        val servedMw: Map<String, Int>,
-        /** Nicht gedeckter Bedarf je Ort. */
-        val unservedMw: Map<String, Int>,
-        /** Eingespeiste Leistung je Kraftwerk. */
-        val producedMw: Map<Int, Int>,
+        /** Gelieferte Leistung je Knoten. */
+        val servedKw: Map<String, Int>,
+        /** Nicht gedeckter Bedarf je Knoten. */
+        val unservedKw: Map<String, Int>,
+        /** Eingespeiste Leistung je Einspeiser (Kraftwerk oder Netzeinspeisung). */
+        val producedKw: Map<Int, Int>,
         /** Betrag der Leistung, die über die Leitung fließt. */
-        val lineLoadMw: Map<Int, Int>,
+        val lineLoadKw: Map<Int, Int>,
     )
 
     fun solve(
-        demandMw: Map<String, Int>,
+        demandKw: Map<String, Int>,
         supplies: List<Supply>,
         lines: List<LineCap>,
     ): Result {
-        val nodeIds = demandMw.keys.toList()
+        val nodeIds = demandKw.keys.toList()
         val index = nodeIds.withIndex().associate { it.value to it.index + 2 }
         val source = 0
         val sink = 1
@@ -39,22 +39,22 @@ object PowerFlow {
         fun nodeOf(id: String): Int = requireNotNull(index[id]) { "Unbekannter Ort: $id" }
 
         val supplyEdges = supplies.map { s ->
-            s to graph.addEdge(source, nodeOf(s.nodeId), s.mw.coerceAtLeast(0), s.costPerMwh)
+            s to graph.addEdge(source, nodeOf(s.nodeId), s.kw.coerceAtLeast(0), s.costPerMwh)
         }
         val demandEdges = nodeIds.map { id ->
-            id to graph.addEdge(nodeOf(id), sink, demandMw.getValue(id).coerceAtLeast(0), 0)
+            id to graph.addEdge(nodeOf(id), sink, demandKw.getValue(id).coerceAtLeast(0), 0)
         }
         // Jede Leitung kann in beide Richtungen transportieren. Kosten 1 verhindert sinnlose Umwege.
         val lineEdges = lines.map { l ->
-            val cap = l.capMw.coerceAtLeast(0)
+            val cap = l.capKw.coerceAtLeast(0)
             Triple(l, graph.addEdge(nodeOf(l.a), nodeOf(l.b), cap, 1), graph.addEdge(nodeOf(l.b), nodeOf(l.a), cap, 1))
         }
 
         graph.run(source, sink)
 
         val served = demandEdges.associate { (id, e) -> id to graph.flowOn(e) }
-        val unserved = nodeIds.associateWith { id -> (demandMw.getValue(id).coerceAtLeast(0) - served.getValue(id)) }
-        val produced = supplyEdges.groupingBy { it.first.plantId }
+        val unserved = nodeIds.associateWith { id -> (demandKw.getValue(id).coerceAtLeast(0) - served.getValue(id)) }
+        val produced = supplyEdges.groupingBy { it.first.id }
             .fold(0) { acc, (_, e) -> acc + graph.flowOn(e) }
         val load = lineEdges.associate { (l, ab, ba) ->
             l.lineId to kotlin.math.abs(graph.flowOn(ab) - graph.flowOn(ba))
