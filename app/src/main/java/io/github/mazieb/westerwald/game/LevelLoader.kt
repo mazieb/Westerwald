@@ -18,15 +18,21 @@ object LevelLoader {
         val stationsJson = root.getJSONArray("stations")
         val stations = (0 until stationsJson.length()).map { i ->
             val s = stationsJson.getJSONObject(i)
+            val id = s.getString("id")
+            val kind = when (s.getString("k")) {
+                "infeed" -> StationKind.INFEED
+                "substation" -> StationKind.SUBSTATION
+                "secondary" -> StationKind.SECONDARY
+                else -> error("Unbekannte Stationsart: ${s.getString("k")}")
+            }
+            // Straßennamen kommen mehrfach vor: die Nummer macht jede Ortsnetzstation eindeutig.
+            val name = if (kind == StationKind.SECONDARY) {
+                "ONS ${id.removePrefix("ons")} ${s.getString("n").removePrefix("Trafostation ")}"
+            } else s.getString("n")
             Station(
-                id = s.getString("id"),
-                kind = when (s.getString("k")) {
-                    "infeed" -> StationKind.INFEED
-                    "substation" -> StationKind.SUBSTATION
-                    "secondary" -> StationKind.SECONDARY
-                    else -> error("Unbekannte Stationsart: ${s.getString("k")}")
-                },
-                name = s.getString("n"),
+                id = id,
+                kind = kind,
+                name = name,
                 x = s.getDouble("x"),
                 y = s.getDouble("y"),
                 transformerKw = s.getInt("kw"),

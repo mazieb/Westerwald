@@ -330,7 +330,7 @@ fun MapView(
                 StationKind.SECONDARY -> mPerDp <= 7f
             }
             if (!show) continue
-            val short = if (st.kind == StationKind.SECONDARY) "${st.id.removePrefix("ons")} ${st.name.removePrefix("Trafostation ")}" else st.name
+            val short = st.name.removePrefix("ONS ")
             drawLabel(textMeasurer, short, Offset(t.screenX(st.x), t.screenY(st.y)), 13 * dp, Bp.Text)
         }
         for (p in state.plants.filter { it.name != null }) {

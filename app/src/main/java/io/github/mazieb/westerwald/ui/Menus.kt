@@ -332,7 +332,7 @@ fun NetworkMenu(
         SectionTitle("Umspannwerke und Einspeisung")
         big.forEach { st ->
             val u = stationUtil[st.id]
-            StatusRow(st.name, "${st.kind.label} · Trafo ${Texts.power(st.transformerKw)}" + (u?.let { " · ${Texts.percent(it)}" } ?: ""), u?.toFloat(), healthOf(u, st.outageMonthsLeft > 0)) { onSelectStation(st.id) }
+            StatusRow(st.name, "${st.kind.label} · Trafo ${Texts.power(st.transformerKw)}" + (u?.let { " · ${Texts.percent(it)}" } ?: ""), u?.toFloat()?.takeIf { st.outageMonthsLeft == 0 }, healthOf(u, st.outageMonthsLeft > 0)) { onSelectStation(st.id) }
         }
 
         SectionTitle("Leitungen (schlechteste zuerst)")
@@ -341,7 +341,7 @@ fun NetworkMenu(
             StatusRow(
                 "${state.station(l.from)?.name} – ${state.station(l.to)?.name}",
                 "${l.voltage.label} · ${Texts.power(l.capacityKw)} · ${Texts.distance(l.lengthM)}" + (u?.let { " · ${Texts.percent(it)}" } ?: ""),
-                u?.toFloat(), healthOf(u, l.outageMonthsLeft > 0),
+                u?.toFloat()?.takeIf { l.outageMonthsLeft == 0 }, healthOf(u, l.outageMonthsLeft > 0),
             ) { onSelectLine(l.id) }
         }
 
@@ -369,7 +369,7 @@ fun NetworkMenu(
                 st.name,
                 "Trafo ${Texts.power(st.transformerKw)}" + (u?.let { " · ${Texts.percent(it)}" } ?: "") +
                     (sr?.let { " · versorgt ${Texts.power(it.servedKw)} von ${Texts.power(it.demandKw)}" } ?: ""),
-                u?.toFloat(), healthOf(u, st.outageMonthsLeft > 0),
+                u?.toFloat()?.takeIf { st.outageMonthsLeft == 0 }, healthOf(u, st.outageMonthsLeft > 0),
             ) { onSelectStation(st.id) }
         }
     }
@@ -447,6 +447,7 @@ fun CostMenu(state: GameState, report: MonthReport?, history: List<MonthReport>,
 
 @Composable
 private fun CostLine(label: String, mio: Double, income: Boolean = false, bold: Boolean = false) {
+    if (!income && !bold && kotlin.math.abs(mio) < 0.0005) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
         Text(
