@@ -47,8 +47,18 @@ data class MonthReport(
     /** Auslastung 0..1 des Transformators je Station. */
     val transformerUtilization: Map<String, Double>,
     val events: List<GameEvent>,
+    /** Erzeugung je Kraftwerk in kW im Monat. */
+    val plantProductionKw: Map<Int, Int> = emptyMap(),
+    /** Erzeugung der Dach-PV in kW. */
+    val pvKw: Int = 0,
+    val importCostMio: Double = 0.0,
+    val localFuelMio: Double = 0.0,
+    val upkeepPlantsMio: Double = 0.0,
+    val upkeepLinesMio: Double = 0.0,
+    val upkeepStationsMio: Double = 0.0,
+    val policyCostMio: Double = 0.0,
 ) {
-    val netMio: Double get() = revenueMio - fuelCostMio - upkeepMio
+    val netMio: Double get() = revenueMio - fuelCostMio - upkeepMio - policyCostMio
     val unservedKw: Int get() = demandKw - servedKw
 }
 
@@ -221,6 +231,7 @@ object GameEngine {
         return PlaceResult.Placed(
             state.copy(
                 budgetMio = state.budgetMio - cost,
+                spentOnBuildingMio = state.spentOnBuildingMio + cost,
                 projects = state.projects + project,
                 nextId = state.nextId + 1,
             ),
@@ -240,19 +251,59 @@ object GameEngine {
 
     private fun bus(stationId: String, v: Voltage) = "$stationId:${v.name}"
 
-    /** Spitzenlast einer Ortsnetzstation im laufenden Monat in kW. */
+    private fun trendKw(state: GameState, trend: Trend, stationId: String): Double =
+        state.trendKw[trend]?.get(stationId) ?: 0.0
+
+    /** Spitzenlast einer Ortsnetzstation im laufenden Monat in kW (Grundlast, Wallboxen, Wärmepumpen, Neubau, Sparen). */
     fun stationLoadKw(state: GameState, stationId: String): Double {
         val season = 1 + Rules.DEMAND_SEASON_AMPLITUDE * Rules.seasonFactor(state.monthOfYear)
-        val base = state.baseLoadKw[stationId].orEmpty().entries.sumOf { (type, kw) ->
+        val organic = state.baseLoadKw[stationId].orEmpty().entries.sumOf { (type, kw) ->
             kw * (1 + type.growthPerMonth).pow(state.month)
-        }
-        return base * season
+        } * season
+        // Wärmepumpen laufen im Winter voll und im Sommer kaum.
+        val heat = trendKw(state, Trend.HEAT_PUMP, stationId) * (0.5 + 0.5 * Rules.seasonFactor(state.monthOfYear))
+        val extra = trendKw(state, Trend.WALLBOX, stationId) + trendKw(state, Trend.HOUSING, stationId)
+        return (organic + heat + extra) * (1 - state.savingFraction)
     }
 
-    private fun externalLoadKw(state: GameState, st: Station): Double {
+    /** Erzeugung der Dach-PV an einer Ortsnetzstation im laufenden Monat in kW. */
+    fun stationPvKw(state: GameState, stationId: String): Double =
+        trendKw(state, Trend.PV, stationId) * PlantType.SOLAR.availability(state.monthOfYear)
+
+    fun externalLoadKw(state: GameState, st: Station): Double {
         val season = 1 + Rules.DEMAND_SEASON_AMPLITUDE * Rules.seasonFactor(state.monthOfYear)
-        return st.externalLoadKw * (1 + state.externalGrowthPerMonth).pow(state.month) * season
+        val organic = st.externalLoadKw * (1 + state.externalGrowthPerMonth).pow(state.month)
+        return (organic + state.commerceKw) * season * (1 - state.savingFraction)
     }
+
+    fun setPolicy(state: GameState, trend: Trend, level: Int): GameState =
+        state.copy(policy = state.policy + (trend to level.coerceIn(0, Policy.MAX_LEVEL)))
+
+    /** Ein Monat Entwicklung bei der gewählten Politik: mehr PV, Wallboxen, Wärmepumpen, Neubau, Gewerbe, Sparen. */
+    fun advanceTrends(state: GameState): GameState {
+        fun mult(t: Trend) = Policy.multiplier(state.policy[t] ?: Policy.DEFAULT_LEVEL)
+        val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
+        val perStation = listOf(Trend.PV, Trend.WALLBOX, Trend.HEAT_PUMP, Trend.HOUSING)
+        val trends = HashMap<Trend, Map<String, Double>>()
+        for (t in perStation) {
+            val old = state.trendKw[t].orEmpty()
+            trends[t] = secondary.associate { st ->
+                val peak0 = state.baseLoadKw[st.id].orEmpty().values.sum()
+                st.id to ((old[st.id] ?: 0.0) + peak0 * t.monthlyRate * mult(t)).coerceAtMost(peak0 * t.cap)
+            }
+        }
+        val ext0 = state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { it.externalLoadKw }
+        val commerce = (state.commerceKw + ext0 * Trend.COMMERCE.monthlyRate * mult(Trend.COMMERCE))
+            .coerceAtMost(ext0 * Trend.COMMERCE.cap)
+        val saving = (state.savingFraction + Trend.SAVING.monthlyRate * mult(Trend.SAVING)).coerceAtMost(Trend.SAVING.cap)
+        return state.copy(trendKw = trends, commerceKw = commerce, savingFraction = saving)
+    }
+
+    private fun policyCostMio(state: GameState) =
+        Trend.entries.sumOf { Policy.costMioPerMonth(it, state.policy[it] ?: Policy.DEFAULT_LEVEL) }
+
+    private fun policyTrust(state: GameState) =
+        Trend.entries.sumOf { Policy.trustPerMonth(it, state.policy[it] ?: Policy.DEFAULT_LEVEL) }
 
     private fun energyMwh(kw: Double) = kw / 1000.0 * Rules.HOURS_PER_MONTH * Rules.LOAD_FACTOR
 
@@ -294,6 +345,16 @@ object GameEngine {
             }
         }
 
+        // Dach-PV der Haushalte speist in die Niederspannung ein
+        val pvSupplyIds = HashMap<String, Int>()
+        state.stations.filter { it.kind == StationKind.SECONDARY }.forEachIndexed { i, st ->
+            val kw = stationPvKw(state, st.id).roundToInt()
+            if (kw > 0) {
+                pvSupplyIds[st.id] = -(1000 + i)
+                supplies += PowerFlow.Supply(-(1000 + i), bus(st.id, Voltage.LV), kw, 0)
+            }
+        }
+
         // 3. Leitungen und Transformatoren in Betrieb
         val edges = mutableListOf<PowerFlow.LineCap>()
         val activeLines = state.lines.filter { it.outageMonthsLeft == 0 }
@@ -318,12 +379,16 @@ object GameEngine {
         val importKw = infeedSupplyId.values.sumOf { flow.producedKw[it] ?: 0 }
         val localKw = state.plants.sumOf { flow.producedKw[it.id] ?: 0 }
         val revenue = energyMwh(servedTotal.toDouble()) * state.feePerMwh / 1e6
-        val fuel = (energyMwh(importKw.toDouble()) * Rules.IMPORT_COST_PER_MWH +
-            state.plants.sumOf { energyMwh((flow.producedKw[it.id] ?: 0).toDouble()) * it.type.marginalCostPerMwh }) / 1e6
-        val upkeep = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth } +
-            state.lines.sumOf { it.capacityKw / 1000.0 * it.lengthM / 1000.0 * (if (it.voltage == Voltage.HV) 0.0002 else 0.0005) } +
-            state.stations.sumOf { it.transformerKw / 1000.0 * 0.0004 }
-        val budgetAfter = state.budgetMio + revenue - fuel - upkeep
+        val importCost = energyMwh(importKw.toDouble()) * Rules.IMPORT_COST_PER_MWH / 1e6
+        val localFuel = state.plants.sumOf { energyMwh((flow.producedKw[it.id] ?: 0).toDouble()) * it.type.marginalCostPerMwh } / 1e6
+        val fuel = importCost + localFuel
+        val upkeepPlants = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth }
+        val upkeepLines = state.lines.sumOf { it.capacityKw / 1000.0 * it.lengthM / 1000.0 * (if (it.voltage == Voltage.HV) 0.0002 else 0.0005) }
+        val upkeepStations = state.stations.sumOf { it.transformerKw / 1000.0 * 0.0004 }
+        val upkeep = upkeepPlants + upkeepLines + upkeepStations
+        val policyCost = policyCostMio(state)
+        val pvProducedKw = pvSupplyIds.values.sumOf { flow.producedKw[it] ?: 0 }
+        val budgetAfter = state.budgetMio + revenue - fuel - upkeep - policyCost
 
         // 5. Stimmung der Ortsnetzgebiete
         val feePenalty = (((state.feePerMwh - Rules.REFERENCE_FEE).toDouble() / Rules.REFERENCE_FEE)
@@ -363,7 +428,7 @@ object GameEngine {
         val extUnservedFraction = if (extDemand <= 0) 0.0 else
             extBuses.sumOf { demand.getValue(it) - (flow.servedKw[it] ?: 0) }.toDouble() / extDemand
         val extPenalty = min(Rules.BLACKOUT_PENALTY_MAX, extUnservedFraction * Rules.BLACKOUT_PENALTY_PER_FRACTION)
-        val trustTarget = avgMood - extPenalty - if (budgetAfter < 0) Rules.DEBT_TRUST_PENALTY else 0.0
+        val trustTarget = (avgMood - extPenalty + policyTrust(state) - if (budgetAfter < 0) Rules.DEBT_TRUST_PENALTY else 0.0).coerceIn(0.0, 100.0)
         val trust = (state.mayorTrust + (trustTarget - state.mayorTrust) * Rules.MAYOR_RATE).coerceIn(0.0, 100.0)
         if (trust < 40.0) events += GameEvent.MayorWarning
 
@@ -476,7 +541,7 @@ object GameEngine {
             else -> Outcome.RUNNING
         }
 
-        val newState = state.copy(
+        val newState = advanceTrends(state).copy(
             month = newMonth,
             budgetMio = budgetAfter,
             stations = stations.map { if (it.id in repairedStations) it.copy(outageMonthsLeft = 0) else it },
@@ -501,6 +566,14 @@ object GameEngine {
             lineUtilization = lineUtil,
             transformerUtilization = trafoUtil,
             events = events,
+            plantProductionKw = state.plants.associate { it.id to (flow.producedKw[it.id] ?: 0) },
+            pvKw = pvProducedKw,
+            importCostMio = importCost,
+            localFuelMio = localFuel,
+            upkeepPlantsMio = upkeepPlants,
+            upkeepLinesMio = upkeepLines,
+            upkeepStationsMio = upkeepStations,
+            policyCostMio = policyCost,
         )
         return MonthResult(newState, report)
     }

@@ -172,11 +172,11 @@ enum class BuildingType(
     /** Wachstum der Spitzenlast pro Monat (Wärmepumpen, Elektroautos, Produktion). */
     val growthPerMonth: Double,
 ) {
-    HOUSE("Wohnhaus", 0.012),
-    APARTMENTS("Mehrfamilienhaus", 0.008),
-    COMMERCIAL("Gewerbe", 0.004),
-    INDUSTRIAL("Industrie", 0.003),
-    FARM("Landwirtschaft", 0.004),
+    HOUSE("Wohnhaus", 0.004),
+    APARTMENTS("Mehrfamilienhaus", 0.003),
+    COMMERCIAL("Gewerbe", 0.003),
+    INDUSTRIAL("Industrie", 0.002),
+    FARM("Landwirtschaft", 0.003),
     OTHER("Nebengebäude", 0.0),
 }
 
@@ -257,6 +257,7 @@ data class Project(
     val quality: Quality,
     val monthsLeft: Int,
     val costMio: Double,
+    val totalMonths: Int = monthsLeft,
 )
 
 enum class Outcome { RUNNING, REELECTED, VOTED_OUT, BANKRUPT }
@@ -298,7 +299,7 @@ data class LevelConfig(
     /** Länge der Amtszeit in Monaten, danach ist Wahl. */
     val termMonths: Int,
     /** Wachstum der Last im Umland pro Monat. */
-    val externalGrowthPerMonth: Double = 0.008,
+    val externalGrowthPerMonth: Double = 0.004,
 )
 
 data class GameState(
@@ -322,6 +323,16 @@ data class GameState(
     val termMonths: Int,
     val externalGrowthPerMonth: Double,
     val outcome: Outcome = Outcome.RUNNING,
+    /** Politische Stufe je Entwicklung (0 bremsen … 3 stark fördern). */
+    val policy: Map<Trend, Int> = Trend.entries.associateWith { Policy.DEFAULT_LEVEL },
+    /** Zugebaute Leistung je Entwicklung und Ortsnetzstation in kW (PV, Wallbox, Wärmepumpe, Wohngebiet). */
+    val trendKw: Map<Trend, Map<String, Double>> = emptyMap(),
+    /** Anteil der Last, der durch Stromsparen wegfällt (0 bis 0,25). */
+    val savingFraction: Double = 0.0,
+    /** Zusätzliche Last durch neue Gewerbegebiete im Umland in kW. */
+    val commerceKw: Double = 0.0,
+    /** Bisher ausgegebenes Geld für Bauaufträge in Mio. Euro. */
+    val spentOnBuildingMio: Double = 0.0,
 ) {
     val monthOfYear: Int get() = month % 12
 

@@ -1,0 +1,121 @@
+package io.github.mazieb.westerwald.game
+
+/**
+ * Entwicklungen, die das Netz verändern und die die Gemeinde politisch beeinflussen kann.
+ * [monthlyRate] ist der Zuwachs pro Monat bei „Laufen lassen“, bezogen auf die Spitzenlast
+ * der Station (bei [COMMERCE] auf die Umland-Last, bei [SAVING] auf die gesamte Last).
+ */
+enum class Trend(val label: String, val effect: String, val monthlyRate: Double, val cap: Double) {
+    PV(
+        "Photovoltaik auf Dächern",
+        "Erzeugt im Sommer Strom vor Ort und entlastet Trafos. Im Winter hilft sie kaum, und bei Mittagssonne fließt Strom zurück ins Netz.",
+        0.008, 1.0,
+    ),
+    WALLBOX(
+        "Wallboxen und E-Autos",
+        "Mehr Verbrauch, vor allem abends. Ohne größere Trafos werden Ortsnetze eng.",
+        0.011, 1.5,
+    ),
+    HEAT_PUMP(
+        "Wärmepumpen",
+        "Mehr Verbrauch, fast nur im Winter. Das ist genau dann, wenn die Solaranlagen nichts liefern.",
+        0.009, 1.5,
+    ),
+    HOUSING(
+        "Neue Wohngebiete",
+        "Mehr Haushalte in den Ortsnetzen: mehr Einnahmen, aber auch mehr Last.",
+        0.005, 1.5,
+    ),
+    COMMERCE(
+        "Neue Gewerbegebiete",
+        "Zusätzliche Last im Umland am Umspannwerk. Bringt Einnahmen, will aber ein starkes Netz.",
+        0.003, 1.0,
+    ),
+    SAVING(
+        "Stromsparen",
+        "Senkt die Last überall und damit Engpässe, aber auch deine Einnahmen.",
+        0.0025, 0.25,
+    ),
+}
+
+/** Politische Stufen von 0 bis 3. Stufe 1 ist der Normalverlauf. */
+object Policy {
+    val levelNames = listOf("Bremsen", "Laufen lassen", "Fördern", "Stark fördern")
+    const val DEFAULT_LEVEL = 1
+    const val MAX_LEVEL = 3
+
+    fun multiplier(level: Int): Double = level.coerceIn(0, MAX_LEVEL).toDouble()
+
+    /** Kosten für das Programm in Mio. Euro pro Monat. */
+    fun costMioPerMonth(trend: Trend, level: Int): Double = when (trend) {
+        Trend.PV -> listOf(0.0, 0.0, 0.03, 0.08)
+        Trend.WALLBOX -> listOf(0.0, 0.0, 0.02, 0.05)
+        Trend.HEAT_PUMP -> listOf(0.0, 0.0, 0.04, 0.10)
+        Trend.HOUSING -> listOf(0.0, 0.0, 0.01, 0.03)
+        Trend.COMMERCE -> listOf(0.0, 0.0, 0.02, 0.05)
+        Trend.SAVING -> listOf(0.0, 0.0, 0.02, 0.06)
+    }[level.coerceIn(0, MAX_LEVEL)]
+
+    /** Wirkung aufs Vertrauen des Bürgermeisters (Punkte auf den Zielwert pro Monat). */
+    fun trustPerMonth(trend: Trend, level: Int): Double = when (trend) {
+        Trend.PV -> listOf(-3.0, 0.0, 3.0, 6.0)
+        Trend.WALLBOX -> listOf(-2.0, 0.0, 2.0, 4.0)
+        Trend.HEAT_PUMP -> listOf(2.0, 0.0, 2.0, -4.0) // Zwang kommt schlecht an
+        Trend.HOUSING -> listOf(-3.0, 0.0, 2.0, -4.0) // zu viel Bauland ärgert Anwohner
+        Trend.COMMERCE -> listOf(-2.0, 0.0, 2.0, -1.0)
+        Trend.SAVING -> listOf(0.0, 0.0, 2.0, 3.0)
+    }[level.coerceIn(0, MAX_LEVEL)]
+}
+
+data class ForecastPoint(
+    val month: Int,
+    /** Spitzenlast aller Verbraucher inklusive Umland. */
+    val demandKw: Int,
+    /** Erzeugung der Dach-PV in diesem Monat. */
+    val pvKw: Int,
+    /** Last abzüglich Dach-PV. */
+    val netKw: Int,
+    /** Gesamte Trafo-Leistung der Umspannwerke. */
+    val substationKw: Int,
+)
+
+data class StationOverload(val stationId: String, val firstMonth: Int)
+
+/** Vorausschau auf die Last bei der gerade gewählten Politik, ohne Zufall und ohne neue Bauten. */
+object Planner {
+    fun forecast(state: GameState, months: Int = 36): List<ForecastPoint> {
+        val out = mutableListOf<ForecastPoint>()
+        var s = state
+        repeat(months) {
+            val secondary = s.stations.filter { it.kind == StationKind.SECONDARY }
+            val ext = s.stations.filter { it.kind == StationKind.SUBSTATION }
+            val demand = secondary.sumOf { GameEngine.stationLoadKw(s, it.id) } + ext.sumOf { GameEngine.externalLoadKw(s, it) }
+            val pv = secondary.sumOf { GameEngine.stationPvKw(s, it.id) }
+            out += ForecastPoint(
+                s.month, demand.toInt(), pv.toInt(), (demand - pv).toInt(),
+                ext.sumOf { it.transformerKw },
+            )
+            s = GameEngine.advanceTrends(s).copy(month = s.month + 1)
+        }
+        return out
+    }
+
+    /** Erster Monat, in dem die Netto-Last die Umspannwerke übersteigt, oder null. */
+    fun firstSubstationOverload(points: List<ForecastPoint>): Int? =
+        points.firstOrNull { it.netKw > it.substationKw }?.month
+
+    /** Ortsnetzstationen, deren Trafo ohne Ausbau in den nächsten [months] Monaten zu klein wird. */
+    fun stationOverloads(state: GameState, months: Int = 36): List<StationOverload> {
+        val result = mutableMapOf<String, Int>()
+        var s = state
+        val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
+        repeat(months) {
+            for (st in secondary) {
+                if (st.id in result) continue
+                if (GameEngine.stationLoadKw(s, st.id) - GameEngine.stationPvKw(s, st.id) > st.transformerKw) result[st.id] = s.month
+            }
+            s = GameEngine.advanceTrends(s).copy(month = s.month + 1)
+        }
+        return result.map { StationOverload(it.key, it.value) }.sortedBy { it.firstMonth }
+    }
+}
