@@ -19,6 +19,7 @@ import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.StationKind
+import io.github.mazieb.westerwald.game.Trend
 import io.github.mazieb.westerwald.game.TestLevels
 import org.junit.Rule
 import org.junit.Test
@@ -43,7 +44,7 @@ class GameScreenScreenshotTest {
     private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
     private val secondary = level.stations.filter { it.kind == StationKind.SECONDARY }
 
-    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false) {
+    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, history: List<MonthReport> = emptyList()) {
         composeRule.setContent {
             WesterwaldTheme {
                 GameScreen(
@@ -58,6 +59,8 @@ class GameScreenScreenshotTest {
                     onRestart = {},
                     focus = focus,
                     showIntro = intro,
+                    initialMenu = menu,
+                    history = history,
                 )
             }
         }
@@ -147,6 +150,73 @@ class GameScreenScreenshotTest {
         )
         show(broken, report, Selection.OfStation(uw.id))
         capture("repair_advisor")
+    }
+
+    private fun playedWithHistory(months: Int, prepare: (GameState) -> GameState = { it }): Triple<GameState, MonthReport?, List<MonthReport>> {
+        var state = prepare(GameEngine.start(level))
+        val reports = mutableListOf<MonthReport>()
+        val random = Random(3)
+        repeat(months) {
+            val r = GameEngine.endMonth(state, random)
+            state = r.state
+            reports += r.report
+        }
+        return Triple(state, reports.lastOrNull(), reports)
+    }
+
+    @Test
+    fun menuBuildTree() {
+        val st = secondary.first()
+        val (state, report, _) = playedWithHistory(3) { s0 ->
+            var s = s0
+            s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000), Quality.SOLID) as PlaceResult.Placed).state
+            s = (GameEngine.place(s, BuildOrder.UpgradeTransformer(st.id, 100), Quality.SHODDY) as PlaceResult.Placed).state
+            s
+        }
+        val broken = state.copy(plants = state.plants + Plant(9001, PlantType.SOLAR, uw.id, 3000, uw.x + 40, uw.y, outageMonthsLeft = 6))
+        show(broken, report, null, menu = Menu.BUILD)
+        capture("menu_build")
+    }
+
+    @Test
+    fun menuNetworkStatus() {
+        val (state, report, _) = playedWithHistory(20)
+        show(state, report, null, menu = Menu.NETWORK)
+        capture("menu_network")
+    }
+
+    @Test
+    fun menuCosts() {
+        val (state, report, history) = playedWithHistory(9) { s0 ->
+            GameEngine.setPolicy(s0, Trend.PV, 2)
+        }
+        show(state, report, null, menu = Menu.COSTS, history = history)
+        capture("menu_costs")
+    }
+
+    @Test
+    fun menuPlanning() {
+        val (state, report, _) = playedWithHistory(6) { s0 ->
+            GameEngine.setPolicy(GameEngine.setPolicy(s0, Trend.PV, 3), Trend.HEAT_PUMP, 2)
+        }
+        show(state, report, null, menu = Menu.PLAN)
+        capture("menu_plan")
+    }
+
+    @Test
+    fun menusSwitchAndShowTheirContent() {
+        val vm = GameViewModel(level)
+        vm.dismissIntro()
+        composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
+        composeRule.onNodeWithText("Planung").performClick()
+        composeRule.onNodeWithText("Photovoltaik auf Dächern").assertIsDisplayed()
+        composeRule.onNodeWithText("Kosten").performClick()
+        composeRule.onNodeWithText("Kontostand", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Netz").performClick()
+        composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
+        composeRule.onNodeWithText("Bauen").performClick()
+        composeRule.onNodeWithText("Reparaturen", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Karte").performClick()
     }
 
     @Test

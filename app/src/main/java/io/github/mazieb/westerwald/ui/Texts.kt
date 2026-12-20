@@ -66,6 +66,18 @@ object Texts {
         Outcome.RUNNING -> ""
     }
 
+    fun projectName(o: BuildOrder, state: GameState): String {
+        fun st(id: String) = state.station(id)?.name ?: id
+        return when (o) {
+            is BuildOrder.BuildPlant -> "${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
+            is BuildOrder.BuildLine -> "Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
+            is BuildOrder.UpgradeTransformer -> "Trafo ${st(o.stationId)} +${power(o.addKw)}"
+            is BuildOrder.RepairPlant -> "Reparatur ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}"
+            is BuildOrder.RepairLine -> "Reparatur Leitung"
+            is BuildOrder.RepairStation -> "Reparatur Trafo ${st(o.stationId)}"
+        }
+    }
+
     const val INTRO_TITLE = "Willkommen in Goldhausen"
 
     fun intro(termMonths: Int, reelectionTrust: Int) = """
@@ -73,6 +85,7 @@ ZIEL: Sorge $termMonths Monate lang dafür, dass der Strom immer reicht. Hat der
 
 SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
+• Oben findest du die Menüs: Bauen, Netz (Zustand), Kosten und Planung (PV, Wallboxen, Politik).
 • Roter Ring = Stromausfall. Der Berater unten sagt dir, was zu tun ist.
 • Der Bedarf wächst: baue Trafos, Leitungen und Solaranlagen aus, bevor sie voll sind.
 • Geht etwas kaputt, tippe es an und repariere es.

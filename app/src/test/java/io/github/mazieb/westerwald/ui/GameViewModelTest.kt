@@ -72,4 +72,16 @@ class GameViewModelTest {
         vm.restart()
         assertTrue(vm.showIntro)
     }
+
+    @Test
+    fun historyCollectsReportsAndPolicyCanBeChanged() {
+        val vm = GameViewModel(level)
+        vm.endMonth()
+        vm.setPolicy(io.github.mazieb.westerwald.game.Trend.PV, 3)
+        vm.endMonth()
+        assertEquals(2, vm.history.size)
+        assertEquals(3, vm.state.policy[io.github.mazieb.westerwald.game.Trend.PV])
+        vm.restart()
+        assertTrue(vm.history.isEmpty())
+    }
 }

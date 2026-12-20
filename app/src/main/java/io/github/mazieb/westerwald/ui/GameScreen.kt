@@ -1,6 +1,8 @@
 package io.github.mazieb.westerwald.ui
 
 import androidx.compose.foundation.background
+import io.github.mazieb.westerwald.game.Trend
+import androidx.compose.runtime.mutableIntStateOf
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.Advisor
 import io.github.mazieb.westerwald.game.AdviceKind
@@ -55,8 +57,6 @@ import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Rules
 
-private enum class DialogKind { PLANT, LINE, UPGRADE }
-
 @Composable
 fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
     GameScreen(
@@ -72,6 +72,8 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         modifier = modifier,
         showIntro = viewModel.showIntro,
         onDismissIntro = viewModel::dismissIntro,
+        history = viewModel.history,
+        onPolicy = viewModel::setPolicy,
     )
 }
 
@@ -90,62 +92,89 @@ fun GameScreen(
     focus: MapFocus? = null,
     showIntro: Boolean = false,
     onDismissIntro: () -> Unit = {},
+    history: List<MonthReport> = emptyList(),
+    onPolicy: (Trend, Int) -> Unit = { _, _ -> },
+    initialMenu: Menu? = null,
 ) {
-    var dialog by remember { mutableStateOf<DialogKind?>(null) }
+    var request by remember { mutableStateOf<BuildRequest?>(null) }
+    var menu by remember { mutableStateOf(initialMenu) }
+    var jump by remember { mutableStateOf<MapFocus?>(null) }
+    var jumpCount by remember { mutableIntStateOf(0) }
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
+
+    /** Wählt etwas aus, schließt das Menü und zeigt die Stelle auf der Karte. */
+    fun showOnMap(sel: Selection) {
+        onSelect(sel)
+        menu = null
+        when (sel) {
+            is Selection.OfStation -> state.station(sel.id)?.let { jump = MapFocus(it.x, it.y, 4f, ++jumpCount) }
+            is Selection.OfLine -> state.lines.firstOrNull { it.id == sel.id }?.let { l ->
+                val n = l.path.size / 2
+                jump = MapFocus(l.path[(n / 2) * 2], l.path[(n / 2) * 2 + 1], 12f, ++jumpCount)
+            }
+        }
+    }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {
             StatusBar(state)
+            MenuBar(menu) { menu = it }
             Box(modifier = Modifier.weight(1f)) {
-                MapView(state, map, report, selection, onSelect, focus = focus)
-                MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+                Column(Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump)
+                        MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+                    }
+                    InfoPanel(
+                        state = state,
+                        report = report,
+                        selection = selection,
+                        onBuildPlant = { selectedStation?.let { request = BuildRequest(DialogKind.PLANT, it.id) } },
+                        onBuildLine = { selectedStation?.let { request = BuildRequest(DialogKind.LINE, it.id) } },
+                        onUpgrade = { selectedStation?.let { request = BuildRequest(DialogKind.UPGRADE, it.id) } },
+                        onPlace = onPlace,
+                        onSelect = ::showOnMap,
+                    )
+                }
+                if (menu != null) {
+                    Surface(Modifier.fillMaxSize(), color = Bp.Background) {
+                        when (menu) {
+                            Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace)
+                            Menu.NETWORK -> NetworkMenu(
+                                state, report,
+                                onSelectStation = { showOnMap(Selection.OfStation(it)) },
+                                onSelectLine = { showOnMap(Selection.OfLine(it)) },
+                            )
+                            Menu.COSTS -> CostMenu(state, report, history, onFeeChange)
+                            Menu.PLAN -> PlanMenu(state, onPolicy)
+                            null -> Unit
+                        }
+                    }
+                }
             }
-            BottomPanel(
-                state = state,
-                report = report,
-                selection = selection,
-                onFeeChange = onFeeChange,
-                onBuildPlant = { dialog = DialogKind.PLANT },
-                onBuildLine = { dialog = DialogKind.LINE },
-                onUpgrade = { dialog = DialogKind.UPGRADE },
-                onPlace = onPlace,
-                onSelect = onSelect,
-                onEndMonth = onEndMonth,
-            )
+            Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
+                Button(
+                    onClick = onEndMonth,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                ) { Text("Nächster Monat") }
+            }
         }
     }
 
-    if (selectedStation != null) {
-        when (dialog) {
-            DialogKind.PLANT -> BuildPlantDialog(
-                state = state,
-                station = selectedStation,
-                onDismiss = { dialog = null },
-                onConfirm = { order, quality ->
-                    onPlace(order, quality)
-                    dialog = null
-                },
-            )
-            DialogKind.LINE -> BuildLineDialog(
-                state = state,
-                from = selectedStation,
-                onDismiss = { dialog = null },
-                onConfirm = { order, quality ->
-                    onPlace(order, quality)
-                    dialog = null
-                },
-            )
-            DialogKind.UPGRADE -> UpgradeTransformerDialog(
-                state = state,
-                station = selectedStation,
-                onDismiss = { dialog = null },
-                onConfirm = { order, quality ->
-                    onPlace(order, quality)
-                    dialog = null
-                },
-            )
-            null -> Unit
+    request?.let { r ->
+        val st = state.station(r.stationId)
+        if (st == null) {
+            request = null
+        } else {
+            val confirm: (BuildOrder, Quality) -> Unit = { order, quality ->
+                onPlace(order, quality)
+                request = null
+            }
+            when (r.kind) {
+                DialogKind.PLANT -> BuildPlantDialog(state, st, onDismiss = { request = null }, onConfirm = confirm, initialType = r.plantType)
+                DialogKind.LINE -> BuildLineDialog(state, st, onDismiss = { request = null }, onConfirm = confirm)
+                DialogKind.UPGRADE -> UpgradeTransformerDialog(state, st, onDismiss = { request = null }, onConfirm = confirm)
+            }
         }
     }
 
@@ -219,42 +248,28 @@ private fun Meter(label: String, value: Double, color: Color, suffix: String = "
 }
 
 @Composable
-private fun BottomPanel(
+private fun InfoPanel(
     state: GameState,
     report: MonthReport?,
     selection: Selection?,
-    onFeeChange: (Int) -> Unit,
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
     onUpgrade: () -> Unit,
     onPlace: (BuildOrder, Quality) -> RejectReason?,
-    onSelect: (Selection?) -> Unit,
-    onEndMonth: () -> Unit,
+    onSelect: (Selection) -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 270.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                AdviceList(Advisor.advise(state, report, max = 2), onSelect)
-                SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
-
-                Text("Gebühr: ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = state.feePerMwh.toFloat(),
-                    onValueChange = { onFeeChange((it / 10).roundToInt() * 10) },
-                    valueRange = Rules.MIN_FEE.toFloat()..Rules.MAX_FEE.toFloat(),
-                )
-                if (report != null) MonthSummary(state, report)
-            }
-            Button(
-                onClick = onEndMonth,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            ) { Text("Nächster Monat") }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 250.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AdviceList(Advisor.advise(state, report, max = 2), onSelect)
+            SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
+            if (report != null) MonthSummary(state, report)
         }
     }
 }
@@ -408,7 +423,7 @@ private fun RepairButton(state: GameState, order: BuildOrder, label: String, onP
 }
 
 @Composable
-private fun AdviceList(advice: List<Advice>, onSelect: (Selection?) -> Unit) {
+private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("BERATER", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         advice.forEach { a ->

@@ -1,0 +1,546 @@
+package io.github.mazieb.westerwald.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.mazieb.westerwald.game.BuildOrder
+import io.github.mazieb.westerwald.game.GameEngine
+import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.MonthReport
+import io.github.mazieb.westerwald.game.Placement
+import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.Planner
+import io.github.mazieb.westerwald.game.Policy
+import io.github.mazieb.westerwald.game.Quality
+import io.github.mazieb.westerwald.game.RejectReason
+import io.github.mazieb.westerwald.game.Rules
+import io.github.mazieb.westerwald.game.Station
+import io.github.mazieb.westerwald.game.StationKind
+import io.github.mazieb.westerwald.game.Trend
+import java.util.Locale
+import kotlin.math.roundToInt
+
+enum class Menu(val label: String) {
+    BUILD("Bauen"),
+    NETWORK("Netz"),
+    COSTS("Kosten"),
+    PLAN("Planung"),
+}
+
+enum class DialogKind { PLANT, LINE, UPGRADE }
+
+/** Wunsch, einen Bau-Dialog für eine Station zu öffnen. */
+data class BuildRequest(val kind: DialogKind, val stationId: String, val plantType: PlantType? = null)
+
+/** Zustand eines Netzbauteils für die Statusanzeige. */
+enum class Health(val label: String, val color: Color) {
+    GOOD("gut", Bp.Ok),
+    TIGHT("knapp", Bp.Warn),
+    FULL("voll", Bp.Bad),
+    BROKEN("defekt", Bp.Disabled),
+    UNKNOWN("–", Bp.TextDim),
+}
+
+fun healthOf(utilization: Double?, broken: Boolean): Health = when {
+    broken -> Health.BROKEN
+    utilization == null -> Health.UNKNOWN
+    utilization >= 0.999 -> Health.FULL
+    utilization >= 0.7 -> Health.TIGHT
+    else -> Health.GOOD
+}
+
+// ---- Gemeinsame Bausteine ---------------------------------------------------------------
+
+@Composable
+fun MenuBar(selected: Menu?, onSelect: (Menu?) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Bp.Surface)) {
+        val tabs: List<Menu?> = listOf(null) + Menu.entries
+        tabs.forEach { m ->
+            val active = m == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clickable { onSelect(m) }
+                    .background(if (active) Bp.SurfaceHigh else Color.Transparent)
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    m?.label ?: "Karte",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) Bp.Accent else Bp.TextDim,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                )
+                if (active) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Bp.Accent))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text.uppercase(Locale.GERMANY), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+}
+
+@Composable
+private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) { content() }
+}
+
+@Composable
+private fun StatusRow(title: String, detail: String, fraction: Float?, health: Health, onClick: (() -> Unit)?) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text(health.label, style = MaterialTheme.typography.labelSmall, color = health.color, fontWeight = FontWeight.Bold)
+        }
+        if (fraction != null) {
+            LinearProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                color = health.color,
+                trackColor = Bp.Background,
+                modifier = Modifier.fillMaxWidth().height(5.dp),
+            )
+        }
+        Text(detail, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    }
+}
+
+// ---- Bauen: Baummenü --------------------------------------------------------------------
+
+@Composable
+private fun TreeNode(title: String, subtitle: String? = null, startOpen: Boolean = false, content: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(startOpen) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .background(Bp.Surface, RoundedCornerShape(6.dp))
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(if (open) "▾" else "▸", color = Bp.Accent)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            }
+        }
+        if (open) {
+            Column(Modifier.padding(start = 14.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun TreeLeaf(title: String, subtitle: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodySmall)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        }
+        Text("+", color = Bp.Accent, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+private fun stationDetail(st: Station, report: MonthReport?): String {
+    val u = report?.transformerUtilization?.get(st.id)
+    return "Trafo ${Texts.power(st.transformerKw)}" + (u?.let { ", ${Texts.percent(it)} ausgelastet" } ?: "") +
+        if (st.outageMonthsLeft > 0) ", defekt" else ""
+}
+
+/** Baummenü: Reparaturen, Baustellen mit Fortschritt und alles, was sich neu bauen lässt. */
+@Composable
+fun BuildMenu(
+    state: GameState,
+    report: MonthReport?,
+    onRequest: (BuildRequest) -> Unit,
+    onPlace: (BuildOrder, Quality) -> RejectReason?,
+) {
+    val substations = state.stations.filter { it.kind == StationKind.SUBSTATION }
+    val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
+        .sortedByDescending { report?.transformerUtilization?.get(it.id) ?: 0.0 }
+    val broken = buildList<Pair<String, BuildOrder>> {
+        state.stations.filter { it.outageMonthsLeft > 0 }.forEach { add("Trafo ${it.name}" to BuildOrder.RepairStation(it.id)) }
+        state.plants.filter { it.outageMonthsLeft > 0 }.forEach { p ->
+            add("${p.type.label} (${Texts.power(p.capacityKw)}) bei ${state.station(p.stationId)?.name}" to BuildOrder.RepairPlant(p.id))
+        }
+        state.lines.filter { it.outageMonthsLeft > 0 }.forEach { l ->
+            add("Leitung ${state.station(l.from)?.name} – ${state.station(l.to)?.name}" to BuildOrder.RepairLine(l.id))
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TreeNode(
+            "Reparaturen (${broken.size})",
+            if (broken.isEmpty()) "Alles heil" else "Defektes kostet wenig und ist in 1 Monat wieder da",
+            startOpen = broken.isNotEmpty(),
+        ) {
+            if (broken.isEmpty()) Text("Nichts defekt.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            broken.forEach { (name, order) ->
+                val cost = GameEngine.orderCost(state, order)
+                val running = GameEngine.isBeingRepaired(state, order)
+                Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(name, style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = { onPlace(order, Quality.SOLID) },
+                        enabled = !running && cost != null && cost <= state.budgetMio,
+                        colors = ButtonDefaults.buttonColors(containerColor = Bp.Warn, contentColor = Color(0xFF1A1200)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (running) "wird repariert …" else "Reparieren (${Texts.mio(cost ?: 0.0)})", maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        TreeNode("In Bau (${state.projects.size})", if (state.projects.isEmpty()) "Keine Baustellen" else "Fortschritt der Aufträge", startOpen = state.projects.isNotEmpty()) {
+            if (state.projects.isEmpty()) Text("Es wird gerade nichts gebaut.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            state.projects.forEach { p ->
+                val done = (p.totalMonths - p.monthsLeft).coerceAtLeast(0)
+                Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(Texts.projectName(p.order, state), style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(
+                        progress = { done.toFloat() / p.totalMonths.coerceAtLeast(1) },
+                        color = if (p.quality == Quality.SHODDY) Bp.Warn else Bp.Accent,
+                        trackColor = Bp.Background,
+                        modifier = Modifier.fillMaxWidth().height(5.dp),
+                    )
+                    Text(
+                        "noch ${p.monthsLeft} von ${p.totalMonths} Monaten · ${Texts.mio(p.costMio)}" + if (p.quality == Quality.SHODDY) " · Pfusch" else "",
+                        style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+                    )
+                }
+            }
+        }
+
+        SectionTitle("Neu bauen")
+        TreeNode("Kraftwerke", "am Umspannwerk, speisen ins Netz ein", startOpen = true) {
+            substations.forEach { uw ->
+                PlantType.entries.filter { Placement.plantRange(it, uw.kind) != null }.forEach { type ->
+                    val range = Placement.plantRange(type, uw.kind)!!
+                    val minCost = type.buildCostPerMw * range.min / 1000.0
+                    TreeLeaf(type.label, "${Texts.hint(type)}. Ab ${Texts.mio(minCost)}, ${type.buildMonths} Monate.") {
+                        onRequest(BuildRequest(DialogKind.PLANT, uw.id, type))
+                    }
+                }
+            }
+        }
+        TreeNode("Solardächer", "kleine Anlagen in den Ortsnetzen") {
+            secondary.forEach { st ->
+                TreeLeaf(st.name, stationDetail(st, report)) { onRequest(BuildRequest(DialogKind.PLANT, st.id, PlantType.SOLAR)) }
+            }
+        }
+        TreeNode("Leitungen", "von welcher Station soll sie ausgehen?") {
+            (substations + secondary).forEach { st ->
+                val v = if (st.kind == StationKind.SUBSTATION) "110 kV und 20 kV" else "20 kV"
+                TreeLeaf("ab ${st.name}", v) { onRequest(BuildRequest(DialogKind.LINE, st.id)) }
+            }
+        }
+        TreeNode("Trafos ausbauen", "sortiert nach Auslastung") {
+            state.stations.filter { it.kind == StationKind.INFEED }.forEach { st ->
+                TreeLeaf(st.name, "Anschluss ans Überlandnetz: ${Texts.power(st.transformerKw)}") { onRequest(BuildRequest(DialogKind.UPGRADE, st.id)) }
+            }
+            substations.forEach { st -> TreeLeaf(st.name, stationDetail(st, report)) { onRequest(BuildRequest(DialogKind.UPGRADE, st.id)) } }
+            secondary.forEach { st -> TreeLeaf(st.name, stationDetail(st, report)) { onRequest(BuildRequest(DialogKind.UPGRADE, st.id)) } }
+        }
+    }
+}
+
+// ---- Netz: Status -----------------------------------------------------------------------
+
+@Composable
+fun NetworkMenu(
+    state: GameState,
+    report: MonthReport?,
+    onSelectStation: (String) -> Unit,
+    onSelectLine: (Int) -> Unit,
+) {
+    val stationUtil = report?.transformerUtilization.orEmpty()
+    val lineUtil = report?.lineUtilization.orEmpty()
+    val big = state.stations.filter { it.kind != StationKind.SECONDARY }
+    val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
+        .sortedByDescending { stationUtil[it.id] ?: 0.0 }
+    val lines = state.lines.sortedByDescending { if (it.outageMonthsLeft > 0) 2.0 else lineUtil[it.id] ?: 0.0 }
+
+    val all = big.map { healthOf(stationUtil[it.id], it.outageMonthsLeft > 0) } +
+        secondary.map { healthOf(stationUtil[it.id], it.outageMonthsLeft > 0) } +
+        lines.map { healthOf(lineUtil[it.id], it.outageMonthsLeft > 0) } +
+        state.plants.map { if (it.outageMonthsLeft > 0) Health.BROKEN else Health.GOOD }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Card {
+            Text("Zustand des Netzes", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(Health.GOOD, Health.TIGHT, Health.FULL, Health.BROKEN).forEach { h ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(9.dp).background(h.color, RoundedCornerShape(5.dp)))
+                        Text("${all.count { it == h }} ${h.label}", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            if (report == null) Text("Noch keine Messwerte. Spiele einen Monat, dann siehst du die Auslastung.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        }
+
+        SectionTitle("Umspannwerke und Einspeisung")
+        big.forEach { st ->
+            val u = stationUtil[st.id]
+            StatusRow(st.name, "${st.kind.label} · Trafo ${Texts.power(st.transformerKw)}" + (u?.let { " · ${Texts.percent(it)}" } ?: ""), u?.toFloat(), healthOf(u, st.outageMonthsLeft > 0)) { onSelectStation(st.id) }
+        }
+
+        SectionTitle("Leitungen (schlechteste zuerst)")
+        lines.forEach { l ->
+            val u = lineUtil[l.id]
+            StatusRow(
+                "${state.station(l.from)?.name} – ${state.station(l.to)?.name}",
+                "${l.voltage.label} · ${Texts.power(l.capacityKw)} · ${Texts.distance(l.lengthM)}" + (u?.let { " · ${Texts.percent(it)}" } ?: ""),
+                u?.toFloat(), healthOf(u, l.outageMonthsLeft > 0),
+            ) { onSelectLine(l.id) }
+        }
+
+        SectionTitle("Kraftwerke")
+        if (state.plants.isEmpty()) Text("Keine eigenen Kraftwerke.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        state.plants.forEach { p ->
+            val prod = report?.plantProductionKw?.get(p.id)
+            val share = prod?.let { it.toFloat() / p.capacityKw }
+            StatusRow(
+                "${p.type.label}${p.name?.let { " · $it" } ?: ""}",
+                "bei ${state.station(p.stationId)?.name} · ${Texts.power(p.capacityKw)}" + (prod?.let { " · liefert ${Texts.power(it)}" } ?: ""),
+                share, if (p.outageMonthsLeft > 0) Health.BROKEN else Health.GOOD,
+            ) { onSelectStation(p.stationId) }
+        }
+        val pvKw = state.trendKw[Trend.PV].orEmpty().values.sum()
+        if (pvKw > 0) {
+            Text("Dach-PV der Haushalte: ${Texts.power(pvKw)} installiert" + (report?.let { ", liefert ${Texts.power(it.pvKw)}" } ?: ""), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        }
+
+        SectionTitle("Ortsnetzstationen (am vollsten zuerst)")
+        secondary.forEach { st ->
+            val u = stationUtil[st.id]
+            val sr = report?.stations?.firstOrNull { it.stationId == st.id }
+            StatusRow(
+                st.name,
+                "Trafo ${Texts.power(st.transformerKw)}" + (u?.let { " · ${Texts.percent(it)}" } ?: "") +
+                    (sr?.let { " · versorgt ${Texts.power(it.servedKw)} von ${Texts.power(it.demandKw)}" } ?: ""),
+                u?.toFloat(), healthOf(u, st.outageMonthsLeft > 0),
+            ) { onSelectStation(st.id) }
+        }
+    }
+}
+
+// ---- Kosten -----------------------------------------------------------------------------
+
+@Composable
+fun CostMenu(state: GameState, report: MonthReport?, history: List<MonthReport>, onFeeChange: (Int) -> Unit) {
+    fun m(v: Double) = Texts.mio(v)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Card {
+            Text("Kontostand ${m(state.budgetMio)}", style = MaterialTheme.typography.titleSmall)
+            Text("Gebühr: ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = state.feePerMwh.toFloat(),
+                onValueChange = { onFeeChange((it / 10).roundToInt() * 10) },
+                valueRange = Rules.MIN_FEE.toFloat()..Rules.MAX_FEE.toFloat(),
+            )
+            Text(
+                "Ab ${Rules.REFERENCE_FEE} € ärgern sich die Bewohner. Die Gebühr zahlt alle Kosten.",
+                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+            )
+        }
+
+        SectionTitle(if (report == null) "Letzter Monat" else "Letzter Monat (${Texts.date(report.month)})")
+        if (report == null) {
+            Text("Noch kein Monat gespielt.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        } else {
+            Card {
+                CostLine("Einnahmen aus Gebühren", report.revenueMio, income = true)
+                CostLine("Strom aus dem Überlandnetz", -report.importCostMio)
+                CostLine("Brennstoff eigener Kraftwerke", -report.localFuelMio)
+                CostLine("Unterhalt Kraftwerke", -report.upkeepPlantsMio)
+                CostLine("Unterhalt Leitungen", -report.upkeepLinesMio)
+                CostLine("Unterhalt Trafos", -report.upkeepStationsMio)
+                CostLine("Förderprogramme", -report.policyCostMio)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Bp.GridMajor))
+                CostLine("Ergebnis", report.netMio, bold = true)
+            }
+        }
+
+        if (history.isNotEmpty()) {
+            SectionTitle("Verlauf (grün Einnahmen, rot Ausgaben, in Mio. €)")
+            val last = history.takeLast(12)
+            IncomeExpenseChart(
+                income = last.map { it.revenueMio.toFloat() },
+                expenses = last.map { (it.fuelCostMio + it.upkeepMio + it.policyCostMio).toFloat() },
+            )
+            Text(
+                "Seit Spielbeginn: Einnahmen ${m(history.sumOf { it.revenueMio })}, laufende Kosten ${m(history.sumOf { it.fuelCostMio + it.upkeepMio + it.policyCostMio })}",
+                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+            )
+        }
+
+        SectionTitle("Bauen")
+        Card {
+            CostLine("Bisher für Aufträge ausgegeben", -state.spentOnBuildingMio)
+            val committed = state.projects.sumOf { it.costMio }
+            Text("${state.projects.size} Baustellen laufen, Wert ${m(committed)} (schon bezahlt).", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        }
+
+        val programs = Trend.entries.filter { Policy.costMioPerMonth(it, state.policy[it] ?: 1) > 0 }
+        if (programs.isNotEmpty()) {
+            SectionTitle("Laufende Förderprogramme")
+            Card {
+                programs.forEach { t ->
+                    val lvl = state.policy[t] ?: 1
+                    CostLine("${t.label}: ${Policy.levelNames[lvl]}", -Policy.costMioPerMonth(t, lvl))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CostLine(label: String, mio: Double, income: Boolean = false, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+        Text(
+            (if (mio > 0.0005) "+" else "") + Texts.mio(mio),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = when { income || mio > 0.0005 -> Bp.Ok; mio < -0.0005 -> Bp.Text; else -> Bp.TextDim },
+        )
+    }
+}
+
+// ---- Planung ----------------------------------------------------------------------------
+
+@Composable
+fun PlanMenu(state: GameState, onPolicy: (Trend, Int) -> Unit) {
+    val forecast = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.forecast(state, 36) }
+    val overload = Planner.firstSubstationOverload(forecast)
+    val stationOver = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.stationOverloads(state, 36) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Hier bestimmst du, wie schnell sich die Gemeinde verändert. Jede Entscheidung wirkt auf die Last im Netz, auf deine Kosten und auf die Beliebtheit beim Bürgermeister.",
+            style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
+        )
+        Card {
+            Text("Vorausschau: Last in den nächsten 36 Monaten", style = MaterialTheme.typography.titleSmall)
+            LineChart(
+                lines = listOf(
+                    ChartLine(forecast.map { it.netKw / 1000f }, Bp.Accent),
+                    ChartLine(forecast.map { it.demandKw / 1000f }, Bp.TextDim, dashed = true),
+                    ChartLine(forecast.map { it.substationKw / 1000f }, Bp.Bad, dashed = true),
+                ),
+                yLabel = { String.format(Locale.GERMANY, "%.0f MW", it) },
+                xLabel = { Texts.date(forecast[it].month) },
+            )
+            Text("blau: Last nach Abzug der Dach-PV · grau: Last ohne PV · rot: Leistung der Umspannwerke", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            Text(
+                if (overload == null) "Die Umspannwerke reichen in der ganzen Vorschau."
+                else "Ab ${Texts.date(overload)} reichen die Umspannwerke nicht mehr. Dann bauen oder Politik ändern.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (overload == null) Bp.Ok else Bp.Bad,
+            )
+            if (stationOver.isNotEmpty()) {
+                val first = stationOver.first()
+                Text(
+                    "${stationOver.size} Ortsnetz-Trafos werden zu klein, zuerst ${state.station(first.stationId)?.name} (${Texts.date(first.firstMonth)}).",
+                    style = MaterialTheme.typography.bodySmall, color = Bp.Warn,
+                )
+            }
+        }
+
+        Trend.entries.forEach { trend ->
+            val level = state.policy[trend] ?: Policy.DEFAULT_LEVEL
+            Card {
+                Text(trend.label, style = MaterialTheme.typography.titleSmall)
+                Text(trend.effect, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Policy.levelNames.forEachIndexed { i, name ->
+                        val active = i == level
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clickable { onPolicy(trend, i) }
+                                .background(if (active) Bp.Accent else Bp.Surface, RoundedCornerShape(6.dp))
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (active) Color(0xFF00212F) else Bp.Text,
+                                maxLines = 2,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                val cost = Policy.costMioPerMonth(trend, level)
+                val trust = Policy.trustPerMonth(trend, level)
+                Text(
+                    "Programm: ${if (cost > 0) Texts.mio(cost) + " pro Monat" else "kostenlos"} · Beliebtheit ${if (trust > 0) "+" else ""}${trust.roundToInt()}" +
+                        " · Tempo ${Policy.multiplier(level).roundToInt()}×",
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                val now = when (trend) {
+                    Trend.PV -> "Dach-PV: ${Texts.power(state.trendKw[Trend.PV].orEmpty().values.sum())} installiert"
+                    Trend.WALLBOX -> "Wallboxen: +${Texts.power(state.trendKw[Trend.WALLBOX].orEmpty().values.sum())} Spitzenlast"
+                    Trend.HEAT_PUMP -> "Wärmepumpen: +${Texts.power(state.trendKw[Trend.HEAT_PUMP].orEmpty().values.sum())} im Winter"
+                    Trend.HOUSING -> "Neubau: +${Texts.power(state.trendKw[Trend.HOUSING].orEmpty().values.sum())} Last"
+                    Trend.COMMERCE -> "Neues Gewerbe: +${Texts.power(state.commerceKw)} Last im Umland"
+                    Trend.SAVING -> "Eingespart: ${(state.savingFraction * 100).roundToInt()} % der Last"
+                }
+                Text("Stand: $now", style = MaterialTheme.typography.labelSmall, color = Bp.Accent)
+            }
+        }
+    }
+}

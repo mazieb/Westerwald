@@ -58,11 +58,12 @@ fun BuildPlantDialog(
     station: Station,
     onDismiss: () -> Unit,
     onConfirm: (BuildOrder, Quality) -> Unit,
+    initialType: PlantType? = null,
 ) {
     val options = PlantType.entries.filter { Placement.plantRange(it, station.kind) != null }
-    var type by remember { mutableStateOf(options.firstOrNull() ?: PlantType.SOLAR) }
+    var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
     val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
-    var kw by remember { mutableFloatStateOf(range.min.toFloat()) }
+    var kw by remember { mutableFloatStateOf(Placement.plantRange(type, station.kind)?.min?.toFloat() ?: 0f) }
     var shoddy by remember { mutableStateOf(false) }
     val quality = if (shoddy) Quality.SHODDY else Quality.SOLID
     val order = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))

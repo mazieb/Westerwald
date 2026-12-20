@@ -104,7 +104,7 @@ private fun landuseColor(kind: LanduseKind): Color = when (kind) {
 }
 
 /** Vorgegebener Startausschnitt der Karte (Mittelpunkt in Metern und Maßstab in Metern pro dp). */
-data class MapFocus(val x: Double, val y: Double, val metersPerDp: Float)
+data class MapFocus(val x: Double, val y: Double, val metersPerDp: Float, val nonce: Int = 0)
 
 /** Ist die Leitung bei diesem Maßstab sichtbar und antippbar? */
 private fun lineVisible(line: Line, mPerDp: Float) = line.voltage == Voltage.HV || mPerDp <= MapLod.MV_VISIBLE
@@ -123,6 +123,7 @@ fun MapView(
     onSelect: (Selection?) -> Unit,
     modifier: Modifier = Modifier,
     focus: MapFocus? = null,
+    jumpTo: MapFocus? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -132,6 +133,14 @@ fun MapView(
     val currentState by rememberUpdatedState(state)
     val currentSelect by rememberUpdatedState(onSelect)
     val currentView by rememberUpdatedState(view)
+
+    androidx.compose.runtime.LaunchedEffect(jumpTo) {
+        val j = jumpTo
+        val t = view
+        if (j != null && t != null) {
+            view = MapTransform(t.widthPx, t.heightPx, j.x, j.y, density.density / j.metersPerDp)
+        }
+    }
 
     val minPx = density.density / MapLod.MAX_M_PER_DP
     val maxPx = density.density / MapLod.MIN_M_PER_DP

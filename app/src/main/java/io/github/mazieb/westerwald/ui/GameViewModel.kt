@@ -1,6 +1,7 @@
 package io.github.mazieb.westerwald.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -14,6 +15,7 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
+import io.github.mazieb.westerwald.game.Trend
 
 /** Was auf der Karte gerade ausgewählt ist. */
 sealed interface Selection {
@@ -31,6 +33,9 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
     var showIntro by mutableStateOf(true)
         private set
 
+    /** Berichte aller bisher gespielten Monate für das Kostenmenü. */
+    val history = mutableStateListOf<MonthReport>()
+
     fun dismissIntro() {
         showIntro = false
     }
@@ -43,6 +48,11 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         val result = GameEngine.endMonth(state)
         state = result.state
         report = result.report
+        history += result.report
+    }
+
+    fun setPolicy(trend: Trend, level: Int) {
+        state = GameEngine.setPolicy(state, trend, level)
     }
 
     fun setFee(fee: Int) {
@@ -63,6 +73,7 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         state = GameEngine.start(level)
         report = null
         selection = null
+        history.clear()
         showIntro = true
     }
 
