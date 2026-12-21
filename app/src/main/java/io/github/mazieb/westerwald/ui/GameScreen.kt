@@ -255,10 +255,11 @@ private fun StatusBar(state: GameState) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(Texts.date(state.month), fontWeight = FontWeight.Bold)
+                Text(Texts.date(state.month), fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(
-                    "Budget: ${Texts.mio(state.budgetMio)}",
+                    "Kontostand: ${Texts.mio(state.budgetMio)}",
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     color = if (state.budgetMio < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 )
             }

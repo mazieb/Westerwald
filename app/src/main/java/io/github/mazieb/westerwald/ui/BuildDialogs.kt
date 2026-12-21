@@ -12,7 +12,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,8 +63,7 @@ fun BuildPlantDialog(
     var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
     val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
     var kw by remember { mutableFloatStateOf(Placement.plantRange(type, station.kind)?.min?.toFloat() ?: 0f) }
-    var shoddy by remember { mutableStateOf(false) }
-    val quality = if (shoddy) Quality.SHODDY else Quality.SOLID
+    val quality = Quality.SOLID
     val order = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
 
     BuildDialog(
@@ -89,7 +87,6 @@ fun BuildPlantDialog(
             }
         }
         KwSlider("Leistung", range, kw) { kw = it }
-        ShoddySwitch(shoddy, { shoddy = it }, state, order)
     }
 }
 
@@ -108,8 +105,7 @@ fun BuildLineDialog(
     val voltage = target?.let { Placement.lineVoltage(from.kind, it.kind) }
     val range = voltage?.let { Placement.lineRange(it) } ?: KwRange(1000, 1000, 1000)
     var kw by remember { mutableFloatStateOf(range.min.toFloat()) }
-    var shoddy by remember { mutableStateOf(false) }
-    val quality = if (shoddy) Quality.SHODDY else Quality.SOLID
+    val quality = Quality.SOLID
     val order = BuildOrder.BuildLine(from.id, targetId, kw.roundToInt().coerceIn(range.min, range.max))
 
     BuildDialog(
@@ -143,7 +139,6 @@ fun BuildLineDialog(
                 )
             }
         }
-        ShoddySwitch(shoddy, { shoddy = it }, state, order)
     }
 }
 
@@ -156,8 +151,7 @@ fun UpgradeTransformerDialog(
 ) {
     val range = Placement.upgradeRange(station.kind)
     var kw by remember { mutableFloatStateOf(range.min.toFloat()) }
-    var shoddy by remember { mutableStateOf(false) }
-    val quality = if (shoddy) Quality.SHODDY else Quality.SOLID
+    val quality = Quality.SOLID
     val order = BuildOrder.UpgradeTransformer(station.id, kw.roundToInt().coerceIn(range.min, range.max))
 
     BuildDialog(
@@ -173,7 +167,6 @@ fun UpgradeTransformerDialog(
             style = MaterialTheme.typography.bodySmall,
         )
         KwSlider("Zusätzliche Leistung", range, kw) { kw = it }
-        ShoddySwitch(shoddy, { shoddy = it }, state, order)
     }
 }
 
@@ -209,24 +202,4 @@ private fun BuildDialog(
         confirmButton = { TextButton(onClick = onConfirm, enabled = affordable) { Text("Bauen") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
-}
-
-@Composable
-private fun ShoddySwitch(shoddy: Boolean, onChange: (Boolean) -> Unit, state: GameState, order: BuildOrder) {
-    val solid = GameEngine.buildMonths(state, order, Quality.SOLID) ?: 0
-    val quick = GameEngine.buildMonths(state, order, Quality.SHODDY) ?: 0
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Switch(checked = shoddy, onCheckedChange = onChange)
-        Column {
-            Text("Pfusch am Bau", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Fertig in $quick statt $solid Monaten, aber viel häufiger kaputt.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
 }

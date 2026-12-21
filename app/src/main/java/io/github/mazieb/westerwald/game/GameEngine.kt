@@ -667,6 +667,7 @@ object GameEngine {
         // 9. Baustellen
         var nextId = state.nextId
         val builtPlants = mutableListOf<Plant>()
+        val mergedKw = mutableMapOf<Int, Int>()
         val builtLines = mutableListOf<Line>()
         val ongoing = mutableListOf<Project>()
         val repairedPlants = mutableSetOf<Int>()
@@ -688,11 +689,17 @@ object GameEngine {
                     val n = (state.plants.count { it.stationId == st.id } + builtPlants.count { it.stationId == st.id })
                     val angle = Math.toRadians(40.0 + 50.0 * n)
                     val off = if (st.kind == StationKind.SECONDARY) 18.0 else 60.0
-                    builtPlants += Plant(
-                        nextId++, o.type, st.id, o.capacityKw,
-                        st.x + off * kotlin.math.cos(angle), st.y + off * kotlin.math.sin(angle),
-                        quality = project.quality,
-                    )
+                    val existing = state.plants.firstOrNull { it.stationId == st.id && it.type == o.type }
+                    val fresh = builtPlants.indexOfFirst { it.stationId == st.id && it.type == o.type }
+                    when {
+                        existing != null -> mergedKw[existing.id] = (mergedKw[existing.id] ?: 0) + o.capacityKw
+                        fresh >= 0 -> builtPlants[fresh] = builtPlants[fresh].copy(capacityKw = builtPlants[fresh].capacityKw + o.capacityKw)
+                        else -> builtPlants += Plant(
+                            nextId++, o.type, st.id, o.capacityKw,
+                            st.x + off * kotlin.math.cos(angle), st.y + off * kotlin.math.sin(angle),
+                            quality = project.quality,
+                        )
+                    }
                 }
                 is BuildOrder.BuildLine -> {
                     val a = stationById.getValue(o.from)
@@ -763,7 +770,10 @@ object GameEngine {
                 val l = if (it.id in repairedLines) it.copy(outageMonthsLeft = 0) else it
                 upgradedLines[l.id]?.let { add -> l.copy(capacityKw = l.capacityKw + add) } ?: l
             },
-            plants = (plants + builtPlants).map { if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it },
+            plants = (plants + builtPlants).map {
+                val p = if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it
+                mergedKw[p.id]?.let { add -> p.copy(capacityKw = p.capacityKw + add) } ?: p
+            },
             projects = ongoingFinal,
             mood = newMood,
             mayorTrust = trust,

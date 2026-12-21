@@ -82,3 +82,20 @@ class TechTest {
         assertTrue(Placement.lineRange(Voltage.HV).max >= 400_000)
     }
 }
+
+class MergePlantsTest {
+    private val level = TestLevels.goldhausen()
+
+    @Test fun newPlantAtSameStationIsMerged() {
+        val s0 = GameEngine.start(level)
+        val st = level.stations.first { it.kind == StationKind.SECONDARY }
+        var s = s0.copy(budgetMio = 50.0)
+        repeat(2) { s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.SOLAR, st.id, 100), Quality.SOLID) as PlaceResult.Placed).state }
+        val before = s.plants.count { it.stationId == st.id && it.type == PlantType.SOLAR }
+        val kwBefore = s.plants.filter { it.stationId == st.id && it.type == PlantType.SOLAR }.sumOf { it.capacityKw }
+        repeat(12) { s = GameEngine.endMonth(s, kotlin.random.Random(1)).state }
+        val mine = s.plants.filter { it.stationId == st.id && it.type == PlantType.SOLAR }
+        assertTrue(mine.size <= maxOf(1, before))
+        assertEquals(kwBefore + 200, mine.sumOf { it.capacityKw })
+    }
+}

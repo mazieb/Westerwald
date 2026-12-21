@@ -103,7 +103,7 @@ fun MenuBar(selected: Menu?, onSelect: (Menu?) -> Unit) {
             ) {
                 Text(
                     m?.label ?: "Karte",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
                     color = if (active) Bp.Accent else Bp.TextDim,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
