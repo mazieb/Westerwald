@@ -99,3 +99,32 @@ class MergePlantsTest {
         assertEquals(kwBefore + 200, mine.sumOf { it.capacityKw })
     }
 }
+
+class ZoneTest {
+    private val level = TestLevels.goldhausen()
+
+    @Test fun zoneGrowsWhenDoingWell() {
+        val s0 = GameEngine.start(level).copy(month = 14, mayorTrust = 85.0, budgetMio = 20.0, reliability = 1.0, spentOnBuildingMio = 5.0)
+        val (s1, news) = Zone.maybeGrow(s0)
+        assertEquals(1, s1.zone)
+        assertTrue(news != null)
+        assertTrue(s1.stations.size > s0.stations.size)
+        val added = s1.stations.filter { it.id.startsWith("z1_") }
+        assertTrue(added.all { st -> s1.lines.any { it.to == st.id } })
+        assertTrue(added.all { s1.baseLoadKw[it.id]?.isNotEmpty() == true && it.id in s1.mood })
+        // zu früh für die nächste Erweiterung
+        assertEquals(1, Zone.maybeGrow(s1.copy(month = 20, spentOnBuildingMio = 50.0)).first.zone)
+    }
+
+    @Test fun zoneDoesNotGrowWhenTrustLow() {
+        val s0 = GameEngine.start(level).copy(month = 14, mayorTrust = 50.0, budgetMio = 20.0)
+        assertEquals(0, Zone.maybeGrow(s0).first.zone)
+    }
+
+    @Test fun gameKeepsRunningAfterGrowth() {
+        var s = GameEngine.start(level).copy(month = 14, mayorTrust = 90.0, budgetMio = 30.0, spentOnBuildingMio = 5.0)
+        s = Zone.maybeGrow(s).first
+        repeat(3) { s = GameEngine.endMonth(s, kotlin.random.Random(2)).state }
+        assertTrue(s.stations.any { it.id.startsWith("z1_") })
+    }
+}

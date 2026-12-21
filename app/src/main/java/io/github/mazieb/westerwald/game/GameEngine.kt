@@ -797,7 +797,9 @@ object GameEngine {
             taxMio = taxMio, premiumMio = premiumMio, dividendMio = dividendMio,
             satisfaction = satisfaction,
         )
-        val newState = newState1.copy(metrics = metrics)
+        val (grown, zoneNews) = Zone.maybeGrow(newState1.copy(metrics = metrics))
+        zoneNews?.let { news += it }
+        val newState = if (zoneNews != null) grown.copy(news = (grown.news + zoneNews).takeLast(Society.NEWS_LIMIT)) else grown
         val report = MonthReport(
             month = state.month,
             demandKw = demandTotal,

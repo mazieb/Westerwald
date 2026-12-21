@@ -368,6 +368,9 @@ data class GameState(
     val spentOnMeasuresMio: Double = 0.0,
     /** Amtszeit-Runde: nach Wiederwahl beginnt die nächste, mit schnellerem Wachstum. */
     val round: Int = 1,
+    /** Wie oft die verwaltete Zone schon gewachsen ist. */
+    val zone: Int = 0,
+    val lastZoneMonth: Int = 0,
     val techs: Set<Tech> = emptySet(),
     /** Laufende Forschung: Technik und verbleibende Monate. */
     val research: Map<Tech, Int> = emptyMap(),
