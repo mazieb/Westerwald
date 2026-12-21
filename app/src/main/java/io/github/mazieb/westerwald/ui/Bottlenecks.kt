@@ -344,7 +344,7 @@ fun TimePanel(state: GameState, defaultScope: String?) {
             Text(dayAdvice(d), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         } else {
             val y = remember(state, scope) { Profiles.season(state, scope) }
-            Text("$name · Spitze und Minimum je Monat bei heutigem Ausbau", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            Text("$name · Spitze und Minimum je Monat (unter 0 = Rückspeisung)", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             ProfileChart(
                 listOf(
                     Series(y.peakNet, Bp.Accent, width = 3f),
@@ -354,7 +354,7 @@ fun TimePanel(state: GameState, defaultScope: String?) {
                 xLabel = { Texts.monthNames[it] }, labelEvery = 2,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LegendDot(Bp.Accent, "Spitze"); LegendDot(Pop.Sun, "Minimum (unter 0 = Rückspeisung)"); LegendDot(Bp.Bad, "Trafo")
+                LegendDot(Bp.Accent, "Spitze"); LegendDot(Pop.Sun, "Minimum"); LegendDot(Bp.Bad, "Trafo")
             }
             val over = y.overloadMonths
             Text(
