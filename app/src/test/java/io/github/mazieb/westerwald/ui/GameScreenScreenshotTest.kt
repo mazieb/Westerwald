@@ -265,7 +265,7 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Netz").performClick()
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
         composeRule.onNodeWithText("Bürger").performClick()
-        composeRule.onNodeWithText("Gegenmaßnahmen", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Klima und Wirtschaft", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bauen").performClick()
         composeRule.onNodeWithText("Reparaturen", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Karte").performClick()
