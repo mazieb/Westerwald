@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onLast
@@ -307,7 +308,7 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Politik").performClick()
         composeRule.onNodeWithText("Photovoltaik auf Dächern").assertIsDisplayed()
         composeRule.onNodeWithText("Kosten").performClick()
-        composeRule.onNodeWithText("Kontostand", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Kontostand", substring = true)[0].assertIsDisplayed()
         composeRule.onNodeWithText("Netz").performClick()
         composeRule.onNodeWithText("Schaltplan", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Zustand").performClick()
