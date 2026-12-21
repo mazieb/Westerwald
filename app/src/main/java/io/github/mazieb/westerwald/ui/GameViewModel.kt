@@ -75,6 +75,10 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         is PlaceResult.Rejected -> r.reason
     }
 
+    fun zone(accept: Boolean) {
+        state = GameEngine.answerZone(state, accept)
+    }
+
     fun setAutomation(repair: Boolean, upgrade: Boolean, reserveMio: Double) {
         state = GameEngine.setAutomation(state, repair, upgrade, reserveMio)
     }

@@ -12,22 +12,36 @@ import kotlin.math.sin
  */
 object Zone {
     const val MAX_LEVEL = 8
-    const val MIN_MONTHS_BETWEEN = 12
+    const val MIN_MONTHS_BETWEEN = 24
     const val MIN_TRUST = 75.0
     const val MIN_RELIABILITY = 0.98
 
     private val names = listOf("Nordhang", "Am Bach", "Mühlenfeld", "Sonnenberg", "Kirchtal", "Heidehof", "Buchenau", "Wiesengrund")
 
     fun ready(state: GameState): Boolean =
-        state.outcome == Outcome.RUNNING && state.zone < MAX_LEVEL &&
+        state.outcome == Outcome.RUNNING && state.zone < MAX_LEVEL && !state.zoneOffer &&
+            state.starved.values.none { it >= 3 } &&
             state.month - state.lastZoneMonth >= MIN_MONTHS_BETWEEN &&
             state.mayorTrust >= MIN_TRUST && state.reliability >= MIN_RELIABILITY &&
             state.budgetMio >= 1.0 && state.spentOnBuildingMio >= 2.0 * (state.zone + 1) &&
             state.stations.none { it.outageMonthsLeft > 0 }
 
-    /** Erweitert die Zone, falls die Bedingungen erfüllt sind. Gibt die Meldung dazu zurück. */
-    fun maybeGrow(state: GameState): Pair<GameState, NewsItem?> {
+    /** Wenn die Bedingungen erfüllt sind, bittet ein Nachbarort um Anschluss. Du entscheidest (Politik › Planung). */
+    fun offer(state: GameState): Pair<GameState, NewsItem?> {
         if (!ready(state)) return state to null
+        val name = names[state.zone % names.size]
+        val news = NewsItem(
+            state.month, NewsIcon.HOUSE, NewsTone.INFO, "$name bittet um Anschluss",
+            "Gute Arbeit hat sich herumgesprochen. Unter Politik › Planung kannst du die Zone erweitern oder ablehnen. Mehr Gebiet heißt mehr Last, mehr Gebühren und mehr Arbeit.",
+        )
+        return state.copy(zoneOffer = true) to news
+    }
+
+    fun decline(state: GameState): GameState = state.copy(zoneOffer = false, lastZoneMonth = state.month)
+
+    /** Nimmt die Anfrage an: die Zone wächst um einen Nachbarort. */
+    fun accept(state: GameState): Pair<GameState, NewsItem?> {
+        if (!state.zoneOffer || state.zone >= MAX_LEVEL) return state to null
         val z = state.zone + 1
         val name = names[(z - 1) % names.size]
         val count = 2 + z
@@ -80,7 +94,7 @@ object Zone {
         }
         val grown = state.copy(
             stations = stations, lines = lines, baseLoadKw = baseLoad, residents = residents, mood = mood,
-            sites = sites, nextId = nextId, zone = z, lastZoneMonth = state.month,
+            sites = sites, nextId = nextId, zone = z, lastZoneMonth = state.month, zoneOffer = false,
         )
         // Der Vergleichswert für CO₂ wächst mit der Zone, sonst sähe jede Erweiterung wie ein Rückschritt aus.
         val grownBaseline = state.co2BaselineTons + (Society.baseline(grown) - Society.baseline(state))

@@ -82,6 +82,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         history = viewModel.history,
         onPolicy = viewModel::setPolicy,
         onMeasure = viewModel::measure,
+        onZone = viewModel::zone,
         onResearch = viewModel::research,
         onAutomation = viewModel::setAutomation,
     )
@@ -106,6 +107,7 @@ fun GameScreen(
     history: List<MonthReport> = emptyList(),
     onPolicy: (Trend, Int) -> Unit = { _, _ -> },
     onMeasure: (Measure) -> RejectReason? = { null },
+    onZone: (Boolean) -> Unit = {},
     onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
     onAutomation: (Boolean, Boolean, Double) -> Unit = { _, _, _ -> },
     initialMenu: Menu? = null,
@@ -183,7 +185,7 @@ fun GameScreen(
                             Menu.POLITICS -> Column(Modifier.fillMaxSize()) {
                                 SubTabs(listOf("Planung", "Bürger"), sub) { sub = it }
                                 Box(Modifier.weight(1f)) {
-                                    if (sub == 0) PlanMenu(state, onPolicy) else CitizensMenu(state, onMeasure)
+                                    if (sub == 0) PlanMenu(state, onPolicy, onZone) else CitizensMenu(state, onMeasure)
                                 }
                             }
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)

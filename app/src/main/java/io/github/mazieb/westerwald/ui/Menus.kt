@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
 import io.github.mazieb.westerwald.game.Tech
 import androidx.compose.material3.ButtonDefaults
@@ -250,6 +251,16 @@ fun BuildMenu(
             }
         }
 
+        val agingPlants = state.plants.sortedBy { it.remainingMonths }
+        TreeNode(
+            "Kraftwerke: Alter und Umbau (${agingPlants.size})",
+            if (agingPlants.any { it.remainingMonths <= 24 }) "Manche Anlagen sind am Lebensende" else "Erneuern, umbauen oder zurückbauen",
+            startOpen = agingPlants.any { it.remainingMonths <= 24 },
+        ) {
+            if (agingPlants.isEmpty()) Text("Keine Kraftwerke.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            agingPlants.forEach { p -> PlantLifeCard(state, p, onPlace) }
+        }
+
         TreeNode("In Bau (${state.projects.size})", if (state.projects.isEmpty()) "Keine Baustellen" else "Fortschritt der Aufträge", startOpen = state.projects.isNotEmpty()) {
             if (state.projects.isEmpty()) Text("Es wird gerade nichts gebaut.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
             state.projects.forEach { p ->
@@ -472,10 +483,65 @@ private fun CostLine(label: String, mio: Double, income: Boolean = false, bold: 
     }
 }
 
+@Composable
+private fun PlantLifeCard(state: GameState, p: io.github.mazieb.westerwald.game.Plant, onPlace: (BuildOrder, Quality) -> RejectReason?) {
+    val st = state.station(p.stationId)
+    val left = p.remainingMonths
+    val color = when {
+        left < 0 -> Bp.Bad
+        left <= 24 -> Bp.Warn
+        else -> Bp.TextDim
+    }
+    val status = when {
+        left < 0 -> "über der Lebensdauer: fällt oft aus, liefert 25 % weniger, wird bald stillgelegt"
+        left <= 24 -> "noch $left Monate Lebensdauer"
+        else -> "noch ${left / 12} Jahre Lebensdauer"
+    }
+    val busy = GameEngine.plantBusy(state, p.id)
+    Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${p.type.label} (${Texts.power(p.capacityKw)}) bei ${st?.name}", style = MaterialTheme.typography.bodySmall)
+        Text(status, style = MaterialTheme.typography.labelSmall, color = color)
+        if (busy) {
+            Text("Umbau oder Rückbau läuft", style = MaterialTheme.typography.labelSmall, color = Bp.Accent)
+        } else if (st != null) {
+            val sameCap = Placement.plantRange(p.type, st.kind)?.let { p.capacityKw.coerceIn(it.min, it.max) } ?: p.capacityKw
+            val renew = BuildOrder.Repower(p.id, p.type, sameCap)
+            val renewCost = GameEngine.orderCost(state, renew)
+            Button(
+                onClick = { onPlace(renew, Quality.SOLID) },
+                enabled = renewCost != null && renewCost <= state.budgetMio,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Erneuern (${Texts.mio(renewCost ?: 0.0)})", maxLines = 1) }
+            Text("Umbau auf andere Technik:", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PlantType.entries.filter { it != p.type }.forEach { t ->
+                    val r = Placement.plantRange(t, st.kind) ?: return@forEach
+                    val order = BuildOrder.Repower(p.id, t, p.capacityKw.coerceIn(r.min, r.max))
+                    val cost = GameEngine.orderCost(state, order) ?: return@forEach
+                    FilterChip(
+                        selected = false,
+                        onClick = { onPlace(order, Quality.SOLID) },
+                        enabled = cost <= state.budgetMio,
+                        label = { Text("${t.label} ${Texts.mio(cost)}", maxLines = 1) },
+                    )
+                }
+            }
+            val down = BuildOrder.Decommission(p.id)
+            val downCost = GameEngine.orderCost(state, down) ?: 0.0
+            Button(
+                onClick = { onPlace(down, Quality.SOLID) },
+                enabled = downCost <= state.budgetMio,
+                colors = ButtonDefaults.buttonColors(containerColor = Bp.SurfaceHigh, contentColor = Bp.Text),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Rückbau (${Texts.mio(downCost)})", maxLines = 1) }
+        }
+    }
+}
+
 // ---- Planung ----------------------------------------------------------------------------
 
 @Composable
-fun PlanMenu(state: GameState, onPolicy: (Trend, Int) -> Unit) {
+fun PlanMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Boolean) -> Unit = {}) {
     val forecast = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.forecast(state, 36) }
     val overload = Planner.firstSubstationOverload(forecast)
     val stationOver = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.stationOverloads(state, 36) }
@@ -485,6 +551,24 @@ fun PlanMenu(state: GameState, onPolicy: (Trend, Int) -> Unit) {
             "Hier bestimmst du, wie schnell sich die Gemeinde verändert. Jede Entscheidung wirkt auf die Last im Netz, auf deine Kosten und auf die Beliebtheit beim Bürgermeister.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
+        if (state.zoneOffer) {
+            Card {
+                Text("Nachbarort bittet um Anschluss", style = MaterialTheme.typography.titleSmall, color = Pop.Green)
+                Text(
+                    "Deine gute Arbeit überzeugt. Nimmst du an, wächst die Zone um neue Ortsnetzstationen mit Wohnungen und Gewerbe. " +
+                        "Die erste Leitung zahlt die Gemeinde, den Ausbau dahinter du. Lehnst du ab, kommt frühestens in 2 Jahren eine neue Anfrage.",
+                    style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onZone(true) }, modifier = Modifier.weight(1f)) { Text("Annehmen", maxLines = 1) }
+                    Button(
+                        onClick = { onZone(false) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Bp.SurfaceHigh, contentColor = Bp.Text),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Ablehnen", maxLines = 1) }
+                }
+            }
+        }
         Card {
             Text("Vorausschau: Last in den nächsten 36 Monaten", style = MaterialTheme.typography.titleSmall)
             LineChart(

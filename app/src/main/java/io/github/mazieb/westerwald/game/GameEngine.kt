@@ -146,7 +146,7 @@ object GameEngine {
             feePerMwh = level.startFeePerMwh.coerceIn(Rules.MIN_FEE, Rules.MAX_FEE),
             stations = level.stations,
             lines = level.lines,
-            plants = level.plants,
+            plants = level.plants.map { it.copy(ageMonths = (it.type.lifetimeMonths * (0.7 + 0.08 * (it.id % 4))).toInt()) },
             projects = emptyList(),
             baseLoadKw = loads,
             residents = residents,
@@ -234,6 +234,10 @@ object GameEngine {
         is BuildOrder.UpgradeLine -> state.lines.firstOrNull { it.id == order.lineId }?.let {
             lineCostMio(it.voltage, it.lengthM, order.addKw) * LINE_UPGRADE_COST_FACTOR
         }
+        is BuildOrder.Repower -> state.plants.firstOrNull { it.id == order.plantId }?.let {
+            orderCost(state, BuildOrder.BuildPlant(order.type, it.stationId, order.capacityKw))?.times(REPOWER_COST_FACTOR)
+        }
+        is BuildOrder.Decommission -> state.plants.firstOrNull { it.id == order.plantId }?.let { max(0.02, it.capacityKw / 1000.0 * 0.04) }
         is BuildOrder.RepairPlant -> state.plants.firstOrNull { it.id == order.plantId && it.outageMonthsLeft > 0 }
             ?.let { repairCost(it.type.buildCostPerMw * it.capacityKw / 1000.0) }
         is BuildOrder.RepairLine -> state.lines.firstOrNull { it.id == order.lineId && it.outageMonthsLeft > 0 }
@@ -261,6 +265,11 @@ object GameEngine {
     private fun repairCost(fullCostMio: Double) =
         max(Rules.REPAIR_COST_MIN_MIO, fullCostMio * Rules.REPAIR_COST_FRACTION)
 
+    /** Läuft für diese Anlage schon ein Umbau oder Rückbau? */
+    fun plantBusy(state: GameState, plantId: Int) = state.projects.any {
+        (it.order as? BuildOrder.Repower)?.plantId == plantId || (it.order as? BuildOrder.Decommission)?.plantId == plantId
+    }
+
     /** Läuft für dieses Ziel schon eine Reparatur? */
     fun isBeingRepaired(state: GameState, order: BuildOrder): Boolean = state.projects.any { it.order == order }
 
@@ -282,6 +291,12 @@ object GameEngine {
                 val l = state.lines.firstOrNull { it.id == order.lineId } ?: return null
                 max(1, lineMonths(l.voltage, l.lengthM) / 2)
             }
+            is BuildOrder.Repower -> {
+                val p = state.plants.firstOrNull { it.id == order.plantId } ?: return null
+                val b = buildMonths(state, BuildOrder.BuildPlant(order.type, p.stationId, order.capacityKw), Quality.SOLID) ?: return null
+                max(2, b * 2 / 3)
+            }
+            is BuildOrder.Decommission -> 1
             is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation -> return Rules.REPAIR_MONTHS
         }
         return if (quality == Quality.SHODDY) max(1, ceil(base * Rules.SHODDY_TIME_FACTOR).toInt()) else base
@@ -312,6 +327,17 @@ object GameEngine {
                 val st = state.station(order.stationId) ?: return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
                 val range = Placement.upgradeRange(st.kind)
                 if (order.addKw !in range.min..range.max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
+            }
+            is BuildOrder.Repower -> {
+                val p = state.plants.firstOrNull { it.id == order.plantId } ?: return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
+                val st = state.station(p.stationId) ?: return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
+                val range = Placement.plantRange(order.type, st.kind) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
+                if (order.capacityKw !in range.min..range.max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
+                if (plantBusy(state, p.id)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
+            }
+            is BuildOrder.Decommission -> {
+                if (state.plants.none { it.id == order.plantId }) return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
+                if (plantBusy(state, order.plantId)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
             }
             is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation ->
                 if (isBeingRepaired(state, order)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
@@ -406,6 +432,13 @@ object GameEngine {
 
     // ---- Forschung und Automatik --------------------------------------------------------------
 
+    fun answerZone(state: GameState, accept: Boolean): GameState {
+        if (!state.zoneOffer) return state
+        if (!accept) return Zone.decline(state)
+        val (s, news) = Zone.accept(state)
+        return if (news == null) s else s.copy(news = (s.news + news).takeLast(Society.NEWS_LIMIT))
+    }
+
     fun research(state: GameState, tech: Tech): PlaceResult {
         if (state.outcome != Outcome.RUNNING) return PlaceResult.Rejected(RejectReason.GAME_OVER)
         if (state.has(tech) || tech in state.research) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
@@ -418,6 +451,8 @@ object GameEngine {
         if (state.has(Tech.SMART_METER)) state.copy(autoRepair = repair, autoUpgrade = upgrade, reserveMio = reserveMio) else state
 
     private const val AUTO_UTIL = 0.9
+    const val REPOWER_COST_FACTOR = 0.7
+    const val PLANT_RETIRE_GRACE = 24
 
     /** Die Automatik repariert und baut vorausschauend aus, ohne die Geldreserve anzutasten. */
     fun autopilot(state: GameState): Pair<GameState, NewsItem?> {
@@ -437,12 +472,17 @@ object GameEngine {
         }
         if (state.autoUpgrade) {
             val soon = Planner.stationOverloads(state, 12).map { it.stationId }.toSet()
-            for (st in state.stations.filter { it.kind != StationKind.INFEED && it.outageMonthsLeft == 0 }) {
+            for (st in state.stations.filter { it.outageMonthsLeft == 0 }) {
                 if (s.projects.any { (it.order as? BuildOrder.UpgradeTransformer)?.stationId == st.id }) continue
                 if ((state.lastTrafoUtil[st.id] ?: 0.0) < AUTO_UTIL && st.id !in soon) continue
                 val r = Placement.upgradeRange(st.kind)
                 val add = ((st.transformerKw / 2) / r.step * r.step).coerceIn(r.min, r.max)
-                attempt(BuildOrder.UpgradeTransformer(st.id, add), "Trafo ${st.name} ausgebaut")
+                attempt(BuildOrder.UpgradeTransformer(st.id, add), if (st.kind == StationKind.INFEED) "Fernnetz-Anschluss ausgebaut" else "Trafo ${st.name} ausgebaut")
+            }
+            for (p in state.plants.filter { it.remainingMonths <= 12 && it.outageMonthsLeft == 0 }) {
+                val st = state.station(p.stationId) ?: continue
+                val r = Placement.plantRange(p.type, st.kind) ?: continue
+                attempt(BuildOrder.Repower(p.id, p.type, p.capacityKw.coerceIn(r.min, r.max)), "${p.type.label} erneuert")
             }
             for (l in state.lines.filter { it.outageMonthsLeft == 0 }) {
                 if (s.projects.any { (it.order as? BuildOrder.UpgradeLine)?.lineId == l.id }) continue
@@ -494,7 +534,7 @@ object GameEngine {
             val st = stationById.getValue(p.stationId)
             val charge = if (p.type == PlantType.SEASONAL) seasonalCharge(state) else 1.0
             val vpp = if (p.type == PlantType.BATTERY && state.has(Tech.VPP)) 1.5 else 1.0
-            val kw = (p.capacityKw * p.type.availability(monthOfYear) * charge * vpp).roundToInt()
+            val kw = (p.capacityKw * p.type.availability(monthOfYear) * charge * vpp * (if (p.remainingMonths < 0) 0.75 else 1.0)).roundToInt()
             if (kw > 0) {
                 supplies += PowerFlow.Supply(p.id, bus(st.id, Placement.voltage(p.type, st.kind)), kw, p.type.marginalCostPerMwh)
             }
@@ -624,10 +664,23 @@ object GameEngine {
         trafoUtil.filterValues { it >= 0.999 }.keys.forEach { events += GameEvent.CongestedTransformer(it) }
 
         // 8. Ausfälle: laufende Reparaturen zählen herunter, intakte Teile können neu ausfallen
-        val plants = state.plants.map { p ->
+        val plants = state.plants.mapNotNull { p0 ->
+            val p = p0.copy(ageMonths = p0.ageMonths + 1)
+            val name = p.type.label
+            when (p.remainingMonths) {
+                24, 6 -> news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.WARN, "$name wird alt",
+                    "Noch ${p.remainingMonths} Monate Lebensdauer. Erneuere oder baue um (Menü Bauen › Kraftwerke), sonst fällt die Anlage aus.")
+                0 -> news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.BAD, "$name am Lebensende",
+                    "Die Anlage fällt jetzt häufiger aus und liefert weniger. Erneuern oder umbauen!")
+            }
+            if (p.ageMonths >= p.type.lifetimeMonths + PLANT_RETIRE_GRACE) {
+                news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.BAD, "$name stillgelegt",
+                    "Nach dem Lebensende ohne Erneuerung wurde die Anlage (${p.capacityKw / 1000.0} MW) abgeschaltet.")
+                return@mapNotNull null
+            }
             when {
                 p.outageMonthsLeft > 0 -> p.copy(outageMonthsLeft = p.outageMonthsLeft - 1)
-                random.nextDouble() < failureRisk(true, p.quality) * riskFactor(state) -> {
+                random.nextDouble() < failureRisk(true, p.quality) * riskFactor(state) * (if (p.remainingMonths < 0) 3.0 else 1.0) -> {
                     val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.PlantFailed(p.id, months)
                     p.copy(outageMonthsLeft = months)
@@ -668,6 +721,8 @@ object GameEngine {
         var nextId = state.nextId
         val builtPlants = mutableListOf<Plant>()
         val mergedKw = mutableMapOf<Int, Int>()
+        val repowered = HashMap<Int, BuildOrder.Repower>()
+        val removedPlants = HashSet<Int>()
         val builtLines = mutableListOf<Line>()
         val ongoing = mutableListOf<Project>()
         val repairedPlants = mutableSetOf<Int>()
@@ -713,6 +768,8 @@ object GameEngine {
                 is BuildOrder.RepairPlant -> repairedPlants += o.plantId
                 is BuildOrder.RepairLine -> repairedLines += o.lineId
                 is BuildOrder.RepairStation -> repairedStations += o.stationId
+                is BuildOrder.Repower -> repowered[o.plantId] = o
+                is BuildOrder.Decommission -> removedPlants += o.plantId
                 is BuildOrder.UpgradeLine -> upgradedLines[o.lineId] = (upgradedLines[o.lineId] ?: 0) + o.addKw
                 is BuildOrder.UpgradeTransformer -> {
                     stations = stations.map {
@@ -770,8 +827,9 @@ object GameEngine {
                 val l = if (it.id in repairedLines) it.copy(outageMonthsLeft = 0) else it
                 upgradedLines[l.id]?.let { add -> l.copy(capacityKw = l.capacityKw + add) } ?: l
             },
-            plants = (plants + builtPlants).map {
-                val p = if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it
+            plants = (plants + builtPlants).filter { it.id !in removedPlants }.map {
+                var p = if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it
+                repowered[p.id]?.let { o -> p = p.copy(type = o.type, capacityKw = o.capacityKw, ageMonths = 0, outageMonthsLeft = 0) }
                 mergedKw[p.id]?.let { add -> p.copy(capacityKw = p.capacityKw + add) } ?: p
             },
             projects = ongoingFinal,
@@ -786,8 +844,14 @@ object GameEngine {
             milestones = gotMilestones,
             news = (state.news + news).takeLast(Society.NEWS_LIMIT),
         )
-        val (newState1, settleNews) = if (outcome == Outcome.RUNNING) Society.settle(newState0, attr, random) else newState0 to emptyList()
+        val (newState1a, settleNews) = if (outcome == Outcome.RUNNING) Society.settle(newState0, attr, random) else newState0 to emptyList()
         news += settleNews
+        val newStarved = reports.associate { r ->
+            val old = state.starved[r.stationId] ?: 0
+            r.stationId to if (r.demandKw > 0 && r.servedKw < 0.9 * r.demandKw) old + 1 else max(0, old - 1)
+        }
+        val (newState1, shrinkNews) = if (outcome == Outcome.RUNNING) Society.shrink(newState1a, newStarved) else newState1a to emptyList()
+        news += shrinkNews
         val metrics = Metrics(
             co2Tons = climate.co2Tons, co2ReductionPct = climate.reductionPct, intensityG = climate.intensityG,
             autarky = climate.autarky, renewableShare = climate.renewableShare,
@@ -797,9 +861,9 @@ object GameEngine {
             taxMio = taxMio, premiumMio = premiumMio, dividendMio = dividendMio,
             satisfaction = satisfaction,
         )
-        val (grown, zoneNews) = Zone.maybeGrow(newState1.copy(metrics = metrics))
+        val (offered, zoneNews) = Zone.offer(newState1.copy(metrics = metrics))
         zoneNews?.let { news += it }
-        val newState = if (zoneNews != null) grown.copy(news = (grown.news + zoneNews).takeLast(Society.NEWS_LIMIT)) else grown
+        val newState = if (zoneNews != null) offered.copy(news = (offered.news + zoneNews).takeLast(Society.NEWS_LIMIT)) else offered
         val report = MonthReport(
             month = state.month,
             demandKw = demandTotal,

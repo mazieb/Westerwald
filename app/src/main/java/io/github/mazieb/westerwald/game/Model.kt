@@ -108,6 +108,17 @@ enum class PlantType(
     /** Saisonspeicher (Wasserstoff): Sommerstrom für den Winter. Braucht Erzeugungsüberschuss zum Laden. */
     SEASONAL("Saisonspeicher", "H", 1.8, 0.003, 50, 18, 0.0, 0.0);
 
+    /** Lebensdauer in Spielmonaten (die Spielzeit ist gerafft). Danach fällt die Anlage öfter aus und liefert weniger. */
+    val lifetimeMonths: Int
+        get() = when (this) {
+            COAL -> 120
+            GAS -> 96
+            WIND -> 84
+            SOLAR -> 96
+            BATTERY -> 60
+            SEASONAL -> 96
+        }
+
     val isStorage: Boolean get() = this == BATTERY || this == SEASONAL
 
     /** Anteil der Nennleistung, der im Durchschnitt des jeweiligen Monats nutzbar ist. */
@@ -254,9 +265,18 @@ data class Plant(
     val quality: Quality = Quality.SOLID,
     val outageMonthsLeft: Int = 0,
     val estimated: Boolean = false,
-)
+    /** Alter in Monaten. */
+    val ageMonths: Int = 0,
+) {
+    /** Verbleibende Monate bis zum Lebensende, negativ danach. */
+    val remainingMonths: Int get() = type.lifetimeMonths - ageMonths
+}
 
 sealed interface BuildOrder {
+    /** Kraftwerk erneuern (Repowering) oder auf eine andere Technik umbauen. Es läuft bis zur Fertigstellung weiter. */
+    data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int) : BuildOrder
+    /** Rückbau: die Anlage wird abgerissen. */
+    data class Decommission(val plantId: Int) : BuildOrder
     data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
     data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int) : BuildOrder
     data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
@@ -380,10 +400,14 @@ data class GameState(
     val reserveMio: Double = 2.0,
     val lastLineUtil: Map<Int, Double> = emptyMap(),
     val lastTrafoUtil: Map<String, Double> = emptyMap(),
+    /** Monate in Folge, in denen eine Ortsnetzstation unterversorgt war. */
+    val starved: Map<String, Int> = emptyMap(),
+    /** Ein Nachbarort bittet um Anschluss (Zonenerweiterung): du entscheidest. */
+    val zoneOffer: Boolean = false,
 ) {
     fun has(t: Tech) = t in techs
     /** Faktor auf das organische Lastwachstum: jede Runde wächst die Last schneller. */
-    val growthBoost: Double get() = 1.0 + 0.3 * (round - 1)
+    val growthBoost: Double get() = 1.0 + 0.15 * (round - 1)
     val monthOfYear: Int get() = month % 12
 
     fun station(id: String): Station? = stations.firstOrNull { it.id == id }

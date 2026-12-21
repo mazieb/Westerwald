@@ -102,29 +102,93 @@ class MergePlantsTest {
 
 class ZoneTest {
     private val level = TestLevels.goldhausen()
+    private fun good() = GameEngine.start(level).copy(month = 30, mayorTrust = 85.0, budgetMio = 20.0, reliability = 1.0, spentOnBuildingMio = 5.0)
 
-    @Test fun zoneGrowsWhenDoingWell() {
-        val s0 = GameEngine.start(level).copy(month = 14, mayorTrust = 85.0, budgetMio = 20.0, reliability = 1.0, spentOnBuildingMio = 5.0)
-        val (s1, news) = Zone.maybeGrow(s0)
-        assertEquals(1, s1.zone)
+    @Test fun zoneIsOfferedAndGrowsOnlyWhenAccepted() {
+        val (offered, news) = Zone.offer(good())
+        assertTrue(offered.zoneOffer)
         assertTrue(news != null)
-        assertTrue(s1.stations.size > s0.stations.size)
+        assertEquals(0, offered.zone)
+        val s1 = GameEngine.answerZone(offered, true)
+        assertEquals(1, s1.zone)
+        assertTrue(!s1.zoneOffer)
         val added = s1.stations.filter { it.id.startsWith("z1_") }
+        assertTrue(added.isNotEmpty())
         assertTrue(added.all { st -> s1.lines.any { it.to == st.id } })
         assertTrue(added.all { s1.baseLoadKw[it.id]?.isNotEmpty() == true && it.id in s1.mood })
-        // zu früh für die nächste Erweiterung
-        assertEquals(1, Zone.maybeGrow(s1.copy(month = 20, spentOnBuildingMio = 50.0)).first.zone)
+    }
+
+    @Test fun decliningResetsTheWait() {
+        val (offered, _) = Zone.offer(good())
+        val s = GameEngine.answerZone(offered, false)
+        assertEquals(0, s.zone)
+        assertTrue(!Zone.ready(s.copy(month = s.month + 5, spentOnBuildingMio = 50.0)))
     }
 
     @Test fun zoneDoesNotGrowWhenTrustLow() {
-        val s0 = GameEngine.start(level).copy(month = 14, mayorTrust = 50.0, budgetMio = 20.0)
-        assertEquals(0, Zone.maybeGrow(s0).first.zone)
+        assertTrue(!Zone.ready(good().copy(mayorTrust = 50.0)))
     }
 
     @Test fun gameKeepsRunningAfterGrowth() {
-        var s = GameEngine.start(level).copy(month = 14, mayorTrust = 90.0, budgetMio = 30.0, spentOnBuildingMio = 5.0)
-        s = Zone.maybeGrow(s).first
+        var s = GameEngine.answerZone(Zone.offer(good()).first, true)
         repeat(3) { s = GameEngine.endMonth(s, kotlin.random.Random(2)).state }
         assertTrue(s.stations.any { it.id.startsWith("z1_") })
+    }
+}
+
+class LifecycleTest {
+    private val level = TestLevels.goldhausen()
+    private fun fresh() = GameEngine.start(level)
+    private fun noFailures(): kotlin.random.Random = object : kotlin.random.Random() {
+        override fun nextBits(bitCount: Int) = 0x7fffffff.shr(31 - bitCount)
+        override fun nextDouble() = 0.999
+        override fun nextInt(from: Int, until: Int) = from
+    }
+
+    @Test fun repowerReplacesPlantAndResetsAge() {
+        val p = fresh().plants.first()
+        val st = level.stations.first { it.id == p.stationId }
+        val r = Placement.plantRange(PlantType.GAS, st.kind)
+        if (r == null) return
+        val cap = p.capacityKw.coerceIn(r.min, r.max)
+        var s = fresh().copy(budgetMio = 50.0)
+        s = (GameEngine.place(s, BuildOrder.Repower(p.id, PlantType.GAS, cap), Quality.SOLID) as PlaceResult.Placed).state
+        repeat(20) { s = GameEngine.endMonth(s, noFailures()).state }
+        val after = s.plants.first { it.id == p.id }
+        assertEquals(PlantType.GAS, after.type)
+        assertTrue(after.ageMonths < 24)
+    }
+
+    @Test fun oldPlantsAreRetiredAfterGrace() {
+        val p = fresh().plants.first()
+        var s = fresh().copy(plants = fresh().plants.map { if (it.id == p.id) it.copy(ageMonths = it.type.lifetimeMonths + GameEngine.PLANT_RETIRE_GRACE - 1) else it })
+        s = GameEngine.endMonth(s, noFailures()).state
+        assertTrue(s.plants.none { it.id == p.id })
+    }
+
+    @Test fun decommissionRemovesPlant() {
+        val p = fresh().plants.first()
+        var s = (GameEngine.place(fresh(), BuildOrder.Decommission(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        repeat(2) { s = GameEngine.endMonth(s, noFailures()).state }
+        assertTrue(s.plants.none { it.id == p.id })
+    }
+
+    @Test fun starvedAreaShrinks() {
+        val st = fresh().stations.first { it.kind == StationKind.SECONDARY }
+        val s0 = fresh()
+        val before = s0.baseLoadKw[st.id].orEmpty().values.sum()
+        val (s1, news) = Society.shrink(s0, mapOf(st.id to 3))
+        assertTrue(s1.baseLoadKw[st.id].orEmpty().values.sum() < before)
+        assertTrue(news.isNotEmpty())
+    }
+
+    @Test fun autopilotExpandsInfeedConnection() {
+        val infeed = fresh().stations.first { it.kind == StationKind.INFEED }
+        val s = fresh().copy(
+            budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoUpgrade = true, reserveMio = 0.0,
+            lastTrafoUtil = mapOf(infeed.id to 0.97),
+        )
+        val after = GameEngine.autopilot(s).first
+        assertTrue(after.projects.any { (it.order as? BuildOrder.UpgradeTransformer)?.stationId == infeed.id })
     }
 }

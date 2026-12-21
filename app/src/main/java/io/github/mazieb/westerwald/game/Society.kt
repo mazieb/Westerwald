@@ -342,6 +342,10 @@ object Society {
         if (state.campaignMonthsLeft > 0) t += 1.5
         if (state.cooperative) t += 1.0
         t += min(4.0, settlementJobs(state) / 60.0)
+        // Abwanderung aus unterversorgten Gebieten kostet Vertrauen: Schrumpfen ist kein Ausweg.
+        t -= min(12.0, state.starved.values.count { it >= 3 } * 3.0)
+        // Stillstand: wer nach einem Jahr noch nichts gebaut hat, verliert das Vertrauen des Bürgermeisters.
+        if (state.month >= 12 && state.spentOnBuildingMio < 1.0) t -= 4.0
         return t
     }
 
@@ -588,6 +592,42 @@ object Society {
             "${order.capacityKw} kW mehr Übertragung: Engpässe sollten sich entspannen.")
         is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation ->
             NewsItem(month, NewsIcon.WRENCH, NewsTone.GOOD, "Reparatur abgeschlossen", "Das Teil ist wieder am Netz.")
+        is BuildOrder.Repower -> NewsItem(month, NewsIcon.WRENCH, NewsTone.GOOD, "${order.type.label} erneuert",
+            "${order.capacityKw / 1000.0} MW, neue Lebensdauer ${order.type.lifetimeMonths / 12} Jahre.")
+        is BuildOrder.Decommission -> NewsItem(month, NewsIcon.LEAF, NewsTone.INFO, "Anlage zurückgebaut",
+            "Die Fläche ist frei. Der Rückbau ist abgeschlossen.")
+    }
+
+    /**
+     * Unterversorgte Gebiete schrumpfen: wer länger im Dunkeln sitzt, zieht weg. Ab 3 Monaten sinken Last und Einwohner,
+     * ab 6 Monaten gibt auch eine Ansiedlung vor Ort auf.
+     */
+    fun shrink(state: GameState, starved: Map<String, Int>): Pair<GameState, List<NewsItem>> {
+        val bad = starved.filterValues { it >= 3 }.keys
+        if (bad.isEmpty()) return state.copy(starved = starved) to emptyList()
+        val news = mutableListOf<NewsItem>()
+        val base = state.baseLoadKw.mapValues { (id, m) -> if (id in bad) m.mapValues { it.value * 0.96 } else m }
+        val res = state.residents.mapValues { (id, r) -> if (id in bad) r * 0.97 else r }
+        var settlements = state.settlements
+        for (id in bad) {
+            val n = starved.getValue(id)
+            val name = state.station(id)?.name ?: id
+            if (n == 3 || n % 6 == 0) {
+                news += NewsItem(state.month, NewsIcon.ANGRY, NewsTone.BAD, "Abwanderung bei $name",
+                    "Seit $n Monaten reicht der Strom nicht. Familien und Betriebe ziehen weg, die Last sinkt. Versorgung verbessern (Netz › Engpässe)!")
+            }
+            if (n >= 6 && n % 3 == 0) {
+                val leaving = settlements.filter { it.stationId == id }.maxByOrNull { it.loadKw }
+                if (leaving != null) {
+                    settlements = settlements.filter { it.id != leaving.id }
+                    news += NewsItem(state.month, NewsIcon.ANGRY, NewsTone.BAD, "${leaving.name} zieht weg",
+                        "Wegen der schlechten Versorgung gibt ${leaving.name} den Standort auf. Arbeitsplätze gehen verloren.")
+                }
+            }
+        }
+        val s = state.copy(starved = starved, baseLoadKw = base, residents = res, settlements = settlements,
+            news = (state.news + news).takeLast(NEWS_LIMIT))
+        return s to news
     }
 }
 
