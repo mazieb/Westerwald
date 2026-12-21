@@ -2,7 +2,7 @@ package io.github.mazieb.westerwald.game
 
 import java.util.Locale
 
-enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, FEE, MONEY, OK }
+enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, FEE, ANGER, MONEY, OK }
 
 /** Ein Hinweis des Beraters. Beim Antippen springt die Karte zur Station oder Leitung. */
 data class Advice(val kind: AdviceKind, val text: String, val stationId: String? = null, val lineId: Int? = null)
@@ -65,6 +65,13 @@ object Advisor {
             if (report.stations.any { it.feePenalty >= 20.0 }) {
                 out += Advice(AdviceKind.FEE, "Die Gebühr ärgert die Bewohner. Senke sie, wenn das Geld reicht.")
             }
+        }
+
+        // 4b. Wutbürger
+        val angry = Society.angryTotal(state)
+        if (angry >= 4) {
+            val worst = state.anger.maxByOrNull { it.value }?.key
+            out += Advice(AdviceKind.ANGER, "$angry Wutbürger, vor allem wegen „${worst?.label}“. Im Bürger-Menü gibt es Gegenmittel (Image-Kampagne, Runder Tisch).")
         }
 
         // 5. Geld

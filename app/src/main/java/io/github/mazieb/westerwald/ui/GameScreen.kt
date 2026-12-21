@@ -3,6 +3,12 @@ package io.github.mazieb.westerwald.ui
 import androidx.compose.foundation.background
 import io.github.mazieb.westerwald.game.Trend
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import io.github.mazieb.westerwald.game.Measure
+import io.github.mazieb.westerwald.game.NewsIcon
+import io.github.mazieb.westerwald.game.Society
+import io.github.mazieb.westerwald.game.SettlementKind
+import kotlinx.coroutines.delay
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.Advisor
 import io.github.mazieb.westerwald.game.AdviceKind
@@ -74,6 +80,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onDismissIntro = viewModel::dismissIntro,
         history = viewModel.history,
         onPolicy = viewModel::setPolicy,
+        onMeasure = viewModel::measure,
     )
 }
 
@@ -94,6 +101,7 @@ fun GameScreen(
     onDismissIntro: () -> Unit = {},
     history: List<MonthReport> = emptyList(),
     onPolicy: (Trend, Int) -> Unit = { _, _ -> },
+    onMeasure: (Measure) -> RejectReason? = { null },
     initialMenu: Menu? = null,
 ) {
     var request by remember { mutableStateOf<BuildRequest?>(null) }
@@ -101,6 +109,13 @@ fun GameScreen(
     var jump by remember { mutableStateOf<MapFocus?>(null) }
     var jumpCount by remember { mutableIntStateOf(0) }
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
+    var dismissedToast by remember { mutableIntStateOf(-1) }
+    val toastMonth = report?.month ?: -1
+    LaunchedEffect(toastMonth) {
+        delay(9000)
+        dismissedToast = toastMonth
+    }
+    val confettiKey = if (report != null && report.news.any { it.big }) report.month + 1 else 0
 
     /** Wählt etwas aus, schließt das Menü und zeigt die Stelle auf der Karte. */
     fun showOnMap(sel: Selection) {
@@ -108,6 +123,7 @@ fun GameScreen(
         menu = null
         when (sel) {
             is Selection.OfStation -> state.station(sel.id)?.let { jump = MapFocus(it.x, it.y, 4f, ++jumpCount) }
+            is Selection.OfSettlement -> state.settlements.firstOrNull { it.id == sel.id }?.let { jump = MapFocus(it.x, it.y, 5f, ++jumpCount) }
             is Selection.OfLine -> state.lines.firstOrNull { it.id == sel.id }?.let { l ->
                 val n = l.path.size / 2
                 jump = MapFocus(l.path[(n / 2) * 2], l.path[(n / 2) * 2 + 1], 12f, ++jumpCount)
@@ -124,6 +140,10 @@ fun GameScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump)
                         MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+                        if (menu == null && report != null && dismissedToast != report.month) {
+                            NewsToasts(report.news, report.month, onDismiss = { dismissedToast = report.month }, modifier = Modifier.align(Alignment.TopCenter))
+                        }
+                        Confetti(confettiKey)
                     }
                     InfoPanel(
                         state = state,
@@ -147,6 +167,7 @@ fun GameScreen(
                             )
                             Menu.COSTS -> CostMenu(state, report, history, onFeeChange)
                             Menu.PLAN -> PlanMenu(state, onPolicy)
+                            Menu.CITIZENS -> CitizensMenu(state, onMeasure)
                             null -> Unit
                         }
                     }
@@ -224,7 +245,29 @@ private fun StatusBar(state: GameState) {
                 style = MaterialTheme.typography.bodySmall,
                 color = Bp.Accent,
             )
+            KpiChips(state)
         }
+    }
+}
+
+@Composable
+private fun KpiChips(state: GameState) {
+    val m = state.metrics
+    val co2 = m.co2ReductionPct.roundToInt()
+    val angry = Society.angryTotal(state)
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Kpi(NewsIcon.LEAF, if (co2 >= 0) Pop.Green else Bp.Bad, (if (co2 > 0) "−" else if (co2 < 0) "+" else "") + "${kotlin.math.abs(co2)}% CO₂")
+        Kpi(NewsIcon.BOLT, Pop.Sun, "${(m.autarky * 100).roundToInt()}% eigen")
+        Kpi(NewsIcon.FACTORY, Pop.Industry, "${m.jobs} Jobs")
+        Kpi(NewsIcon.ANGRY, if (angry == 0) Bp.TextDim else if (angry <= 4) Bp.Warn else Pop.Angry, "$angry")
+    }
+}
+
+@Composable
+private fun Kpi(icon: NewsIcon, tint: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        GlyphIcon(icon, tint, 14.dp)
+        Text(text, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
     }
 }
 
@@ -294,6 +337,11 @@ private fun MapLegend(modifier: Modifier = Modifier) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlantType.entries.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendItem(Pop.Housing, "Wohnen")
+                LegendItem(Pop.Commerce, "Gewerbe")
+                LegendItem(Pop.Industry, "Industrie")
             }
         }
     }
@@ -378,6 +426,23 @@ private fun SelectionInfo(
                 OutlinedButton(onClick = onUpgrade, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Trafo", maxLines = 1, softWrap = false) }
             }
         }
+        is Selection.OfSettlement -> {
+            val se = state.settlements.firstOrNull { it.id == selection.id } ?: return
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlyphIcon(Pop.glyph(se.kind), Pop.of(se.kind), 22.dp)
+                Text(se.name, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                "${se.kind.label} seit ${Texts.date(se.monthBuilt)} · Last ${Texts.power(se.loadKw.roundToInt())}" +
+                    (if (se.jobs > 0) " · ${se.jobs} Arbeitsplätze" else "") +
+                    (if (se.residents > 0) " · ${se.residents} Einwohner" else ""),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Angeschlossen an ${state.station(se.stationId)?.name ?: se.stationId}. Angesiedelt, ${se.reason}.",
+                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+            )
+        }
         is Selection.OfLine -> {
             val line = state.lines.firstOrNull { it.id == selection.id } ?: return
             val from = state.station(line.from)?.name ?: line.from
@@ -394,7 +459,7 @@ private fun SelectionInfo(
             if (line.outageMonthsLeft > 0) RepairButton(state, BuildOrder.RepairLine(line.id), "Leitung reparieren", onPlace)
         }
         null -> Text(
-            "Tippe auf eine Station oder Leitung. Zoome mit zwei Fingern: weit weg siehst du das 110-kV-Netz, nah dran Straßen und Häuser.",
+            "Tippe auf eine Station, Leitung oder Ansiedlung. Zoome mit zwei Fingern: weit weg siehst du das 110-kV-Netz, nah dran Straßen und Häuser.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -429,7 +494,7 @@ private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit) {
         advice.forEach { a ->
             val color = when (a.kind) {
                 AdviceKind.REPAIR, AdviceKind.BLACKOUT -> Bp.Bad
-                AdviceKind.OVERLOAD, AdviceKind.FEE, AdviceKind.MONEY -> Bp.Warn
+                AdviceKind.OVERLOAD, AdviceKind.FEE, AdviceKind.MONEY, AdviceKind.ANGER -> Bp.Warn
                 AdviceKind.OK -> Bp.Ok
             }
             val target = a.stationId?.let { Selection.OfStation(it) } ?: a.lineId?.let { Selection.OfLine(it) }

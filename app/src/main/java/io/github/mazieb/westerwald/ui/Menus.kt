@@ -33,6 +33,11 @@ import androidx.compose.ui.unit.dp
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.AngerCause
+import io.github.mazieb.westerwald.game.Measure
+import io.github.mazieb.westerwald.game.NewsIcon
+import io.github.mazieb.westerwald.game.Society
+import io.github.mazieb.westerwald.game.SettlementKind
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Placement
 import io.github.mazieb.westerwald.game.PlantType
@@ -52,6 +57,7 @@ enum class Menu(val label: String) {
     NETWORK("Netz"),
     COSTS("Kosten"),
     PLAN("Planung"),
+    CITIZENS("Bürger"),
 }
 
 enum class DialogKind { PLANT, LINE, UPGRADE }
@@ -407,6 +413,9 @@ fun CostMenu(state: GameState, report: MonthReport?, history: List<MonthReport>,
                 CostLine("Unterhalt Leitungen", -report.upkeepLinesMio)
                 CostLine("Unterhalt Trafos", -report.upkeepStationsMio)
                 CostLine("Förderprogramme", -report.policyCostMio)
+                CostLine("Steuern aus neuen Betrieben und Einwohnern", report.taxMio)
+                CostLine("Klimaprämie (weniger CO₂ als zu Beginn)", report.premiumMio)
+                CostLine("Dividende an die Bürger-Genossenschaft", -report.dividendMio)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Bp.GridMajor))
                 CostLine("Ergebnis", report.netMio, bold = true)
             }
@@ -428,6 +437,7 @@ fun CostMenu(state: GameState, report: MonthReport?, history: List<MonthReport>,
         SectionTitle("Bauen")
         Card {
             CostLine("Bisher für Aufträge ausgegeben", -state.spentOnBuildingMio)
+            CostLine("Bisher für Bürger-Maßnahmen", -state.spentOnMeasuresMio)
             val committed = state.projects.sumOf { it.costMio }
             Text("${state.projects.size} Baustellen laufen, Wert ${m(committed)} (schon bezahlt).", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         }
@@ -536,12 +546,167 @@ fun PlanMenu(state: GameState, onPolicy: (Trend, Int) -> Unit) {
                     Trend.PV -> "Dach-PV: ${Texts.power(state.trendKw[Trend.PV].orEmpty().values.sum())} installiert"
                     Trend.WALLBOX -> "Wallboxen: +${Texts.power(state.trendKw[Trend.WALLBOX].orEmpty().values.sum())} Spitzenlast"
                     Trend.HEAT_PUMP -> "Wärmepumpen: +${Texts.power(state.trendKw[Trend.HEAT_PUMP].orEmpty().values.sum())} im Winter"
-                    Trend.HOUSING -> "Neubau: +${Texts.power(state.trendKw[Trend.HOUSING].orEmpty().values.sum())} Last"
-                    Trend.COMMERCE -> "Neues Gewerbe: +${Texts.power(state.commerceKw)} Last im Umland"
+                    Trend.HOUSING -> "${state.settlements.count { it.kind == SettlementKind.HOUSING }} Neubaugebiete, ${Society.settlementResidents(state)} neue Einwohner"
+                    Trend.COMMERCE -> "${state.settlements.count { it.kind != SettlementKind.HOUSING }} neue Betriebe, ${Society.settlementJobs(state)} Arbeitsplätze"
                     Trend.SAVING -> "Eingespart: ${(state.savingFraction * 100).roundToInt()} % der Last"
                 }
                 Text("Stand: $now", style = MaterialTheme.typography.labelSmall, color = Bp.Accent)
+                benefit(trend, state)?.let { Text("Nutzen: $it", style = MaterialTheme.typography.labelSmall, color = Bp.Ok) }
             }
+        }
+    }
+}
+
+/** Was eine Entwicklung heute schon bringt: CO₂, Prämie, Stimmung. */
+private fun benefit(trend: Trend, state: GameState): String? {
+    fun sum(t: Trend) = state.trendKw[t].orEmpty().values.sum()
+    return when (trend) {
+        Trend.PV -> "Dachstrom ersetzt Zukauf (spart Geld) und CO₂. Erhöht die Eigenversorgung (${(state.metrics.autarky * 100).roundToInt()} %), die bei Störungen im Überlandnetz schützt."
+        Trend.WALLBOX -> {
+            val t = sum(Trend.WALLBOX) * 0.15
+            "Elektroautos statt Benzin: −${t.roundToInt()} t CO₂ pro Monat, das sind ${Texts.mio(t * Society.PREMIUM_MIO_PER_TON)} Klimaprämie. Bewohner mit Wallbox sind zufriedener."
+        }
+        Trend.HEAT_PUMP -> {
+            val t = sum(Trend.HEAT_PUMP) * 0.25
+            "Wärmepumpe statt Öl/Gas: −${t.roundToInt()} t CO₂ pro Monat, das sind ${Texts.mio(t * Society.PREMIUM_MIO_PER_TON)} Klimaprämie. Mehr Verbrauch bringt auch mehr Gebühren."
+        }
+        Trend.HOUSING -> "Neue Einwohner zahlen Gebühren und Steuern. Sie kommen eher, wenn Strom sicher, billig und grün ist."
+        Trend.COMMERCE -> "Betriebe bringen Arbeitsplätze und Steuern. Sie kommen, wenn das Umspannwerk Reserven hat."
+        Trend.SAVING -> null
+    }
+}
+
+// ---- Bürger -----------------------------------------------------------------------------
+
+@Composable
+private fun ScoreBar(label: String, value: Double, hint: String) {
+    val color = when {
+        value >= 70 -> Bp.Ok
+        value >= 40 -> Bp.Warn
+        else -> Bp.Bad
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text("${value.roundToInt()}", style = MaterialTheme.typography.bodySmall, color = color, fontWeight = FontWeight.Bold)
+        }
+        LinearProgressIndicator(progress = { (value / 100.0).toFloat().coerceIn(0f, 1f) }, color = color, trackColor = Bp.Background, modifier = Modifier.fillMaxWidth().height(5.dp))
+        Text(hint, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    }
+}
+
+@Composable
+private fun KpiLine(icon: NewsIcon, tint: Color, label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlyphIcon(icon, tint, 18.dp)
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = tint)
+    }
+}
+
+@Composable
+fun CitizensMenu(state: GameState, onMeasure: (Measure) -> RejectReason?) {
+    val m = state.metrics
+    val a = m.attractiveness
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Hier siehst du, wie sich Klima, Arbeit und Stimmung entwickeln, wer sich ansiedelt und warum, und was du gegen Wutbürger tun kannst.",
+            style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
+        )
+
+        SectionTitle("Klima und Wirtschaft")
+        Card {
+            val co2 = m.co2ReductionPct.roundToInt()
+            KpiLine(NewsIcon.LEAF, if (co2 >= 0) Pop.Green else Bp.Bad, "CO₂ gegenüber Spielbeginn", (if (co2 > 0) "−" else if (co2 < 0) "+" else "") + "${kotlin.math.abs(co2)} %")
+            KpiLine(NewsIcon.BOLT, Pop.Sun, "Eigenversorgung (eigene Erzeugung)", "${(m.autarky * 100).roundToInt()} %")
+            KpiLine(NewsIcon.SUN, Pop.Sun, "Ökostrom-Anteil", "${(m.renewableShare * 100).roundToInt()} %")
+            KpiLine(NewsIcon.FACTORY, Pop.Industry, "Arbeitsplätze im Gebiet", "${m.jobs}")
+            KpiLine(NewsIcon.HOUSE, Pop.Housing, "Einwohner", "${m.residents}")
+            KpiLine(NewsIcon.CASH, Bp.Ok, "Steuern und Klimaprämie pro Monat", Texts.mio(m.taxMio + m.premiumMio))
+            Text(
+                "Wärmepumpen und Wallboxen senken das CO₂ von Heizung und Verkehr, bringen Klimaprämie und machen Bewohner zufriedener. " +
+                    "Eigene Erzeugung schützt, wenn das Überlandnetz ausfällt.",
+                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+            )
+        }
+
+        SectionTitle("Wutbürger (${Society.angryTotal(state)})")
+        Card {
+            AngerCause.entries.forEach { c ->
+                val n = state.anger[c] ?: 0
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(c.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        repeat(Society.ANGER_MAX) { i -> GlyphIcon(NewsIcon.ANGRY, if (i < n) Pop.Angry else Bp.Disabled.copy(alpha = 0.5f), 16.dp, Modifier.padding(start = 2.dp)) }
+                    }
+                    if (n > 0) Text(c.hint, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                }
+            }
+            Text("Jeder Wutbürger senkt das Vertrauen des Bürgermeisters etwas.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        }
+
+        SectionTitle("Gegenmaßnahmen")
+        Measure.entries.forEach { me ->
+            val status: String? = when (me) {
+                Measure.IMAGE_CAMPAIGN -> if (state.campaignMonthsLeft > 0) "läuft noch ${state.campaignMonthsLeft} Monate" else null
+                Measure.COOPERATIVE -> if (state.cooperative) "gegründet" else null
+                Measure.ROUND_TABLE -> when {
+                    state.roundTableCooldown > 0 -> "Pause: noch ${state.roundTableCooldown} Monate"
+                    Society.angryTotal(state) == 0 -> "keine Wutbürger"
+                    else -> null
+                }
+            }
+            val affordable = me.costMio <= state.budgetMio
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlyphIcon(if (me == Measure.COOPERATIVE) NewsIcon.HEART else NewsIcon.MEGAPHONE, Pop.Pink, 22.dp)
+                    Text(me.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text(Texts.mio(me.costMio), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                }
+                Text(me.text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Button(
+                    onClick = { onMeasure(me) },
+                    enabled = status == null && affordable,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(status ?: if (affordable) "Starten" else "Geld fehlt", maxLines = 1)
+                }
+            }
+        }
+
+        SectionTitle("Warum kommen Betriebe und Bewohner?")
+        Card {
+            Text(
+                "Neue Wohngebiete, Gewerbe und Industrie suchen sich Orte mit guten Bedingungen. Je besser die Werte, desto öfter kommen sie. " +
+                    "Die Planung (Wohngebiete, Gewerbe) legt fest, wie viel Fläche du freigibst.",
+                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+            )
+            ScoreBar("Zuverlässige Versorgung", a.reliability, "Wenig Ausfälle: repariere und baue aus.")
+            ScoreBar("Günstige Gebühr", a.price, "Niedrige Gebühren locken an (ab 60 € pro MWh voll).")
+            ScoreBar("Grüner Strom", a.green, "Weniger CO₂ pro kWh: Wind und Solar statt Zukauf und Kohle.")
+            ScoreBar("Netzreserve am Umspannwerk", a.capacity, "Freie Trafo-Kapazität für große Betriebe.")
+            ScoreBar("Eigenversorgung", a.independence, "Eigene Erzeugung schützt vor Störungen von außen.")
+            ScoreBar("Stimmung im Ort", a.mood, "Zufriedene Bewohner ziehen weitere an.")
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Bp.GridMajor))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf(
+                    Triple(NewsIcon.HOUSE, Pop.Housing, a.housing),
+                    Triple(NewsIcon.SHOP, Pop.Commerce, a.commerce),
+                    Triple(NewsIcon.FACTORY, Pop.Industry, a.industry),
+                ).forEach { (icon, col, v) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        GlyphIcon(icon, col, 18.dp)
+                        Text("${v.roundToInt()}", style = MaterialTheme.typography.bodySmall, color = col, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        SectionTitle("Meldungen")
+        if (state.news.isEmpty()) {
+            Text("Noch nichts passiert. Spiele einen Monat.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        } else {
+            state.news.takeLast(15).reversed().forEach { NewsRow(it) }
         }
     }
 }

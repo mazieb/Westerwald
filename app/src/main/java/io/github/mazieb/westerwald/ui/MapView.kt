@@ -1,5 +1,11 @@
 package io.github.mazieb.westerwald.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -48,6 +54,8 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Station
 import io.github.mazieb.westerwald.game.StationKind
+import io.github.mazieb.westerwald.game.NewsIcon
+import io.github.mazieb.westerwald.game.SettlementKind
 import io.github.mazieb.westerwald.game.Voltage
 
 /** Ab welchem Maßstab (Meter pro dp) welche Ebene sichtbar wird. Kleinere Zahl heißt näher dran. */
@@ -130,6 +138,11 @@ fun MapView(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var view by remember { mutableStateOf<MapTransform?>(null) }
 
+    val transition = rememberInfiniteTransition(label = "map")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "phase",
+    )
     val currentState by rememberUpdatedState(state)
     val currentSelect by rememberUpdatedState(onSelect)
     val currentView by rememberUpdatedState(view)
@@ -168,12 +181,16 @@ fun MapView(
                     val s = currentState
                     val mPerDp = t.metersPerDp(density.density)
                     val touch = 22 * density.density
+                    val settlement = if (mPerDp <= SETTLEMENTS_VISIBLE) s.settlements.firstOrNull {
+                        kotlin.math.hypot(t.screenX(it.x) - tap.x, t.screenY(it.y) - tap.y) <= touch * 0.7f
+                    } else null
                     val plant = hitPlant(s.plants.filter { it.type != PlantType.SOLAR || mPerDp <= MapLod.ROOFTOP_PLANTS }, t, tap.x, tap.y, touch * 0.7f)
                     val stations = s.stations.filter { it.kind != StationKind.SECONDARY || mPerDp <= MapLod.MV_VISIBLE }
                     val station = plant?.let { p -> s.station(p.stationId) } ?: hitStation(stations, t, tap.x, tap.y, touch)
                     val line = if (station == null) hitLine(s.lines, t, tap.x, tap.y, touch * 0.8f) { lineVisible(it, mPerDp) } else null
                     currentSelect(
                         when {
+                            settlement != null && station == null -> Selection.OfSettlement(settlement.id)
                             station != null -> Selection.OfStation(station.id)
                             line != null -> Selection.OfLine(line.id)
                             else -> null
@@ -246,6 +263,12 @@ fun MapView(
                 val width = (if (voltage == Voltage.HV) 3f else 2f) * dp
                 if (selection == Selection.OfLine(line.id)) polyline(line.path, t, Bp.Accent.copy(alpha = 0.35f), width + 9 * dp)
                 polyline(line.path, t, color, width, if (out) PathEffect.dashPathEffect(floatArrayOf(8f * dp, 6f * dp)) else null)
+                if (!out && (util ?: 0.0) > 0.05) {
+                    // Strom fließt: wandernde Lichtpunkte, bei hoher Last dichter
+                    val gap = if ((util ?: 0.0) >= 0.7) 10f else 18f
+                    polyline(line.path, t, Color.White.copy(alpha = 0.6f), width * 0.55f,
+                        PathEffect.dashPathEffect(floatArrayOf(2f * dp, gap * dp), -phase * (gap + 2f) * dp))
+                }
             }
         }
         // Leitungen im Bau
@@ -260,6 +283,8 @@ fun MapView(
             )
         }
 
+        drawSettlements(state, t, mPerDp, dp, phase, selection, stationsById, size.width, size.height)
+
         // Stationen
         val unserved = report?.stations?.filter { it.servedKw < it.demandKw }?.map { it.stationId }?.toSet().orEmpty()
         val trafoUtil = report?.transformerUtilization.orEmpty()
@@ -272,7 +297,13 @@ fun MapView(
                 if (st.kind == StationKind.SECONDARY) Voltage.MV else Voltage.HV,
             )
             if (selected) drawCircle(Bp.Accent.copy(alpha = 0.3f), 17 * dp, c)
-            if (st.id in unserved) drawCircle(Bp.Bad, 13 * dp, c, style = Stroke(2f * dp))
+            if (st.id in unserved) {
+                drawCircle(Bp.Bad, 13 * dp, c, style = Stroke(2f * dp))
+                drawCircle(Bp.Bad.copy(alpha = (1f - phase) * 0.8f), (13 + 16 * phase) * dp, c, style = Stroke(2f * dp))
+            }
+            if ((trafoUtil[st.id] ?: 0.0) >= 0.999 && st.outageMonthsLeft == 0) {
+                drawCircle(Bp.Warn.copy(alpha = (1f - phase) * 0.7f), (11 + 12 * phase) * dp, c, style = Stroke(1.6f * dp))
+            }
             when (st.kind) {
                 StationKind.INFEED -> {
                     val r = 10 * dp
@@ -309,8 +340,12 @@ fun MapView(
             drawLine(Bp.TextDim.copy(alpha = 0.5f), c, stationsById[p.stationId]?.let { Offset(t.screenX(it.x), t.screenY(it.y)) } ?: c, 1f * dp)
             drawCircle(Bp.Background, r, c)
             drawCircle(col, r, c, style = Stroke(2f * dp))
-            val letter = textMeasurer.measure(p.type.letter, TextStyle(fontSize = 10.sp, color = col, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
-            drawText(letter, topLeft = Offset(c.x - letter.size.width / 2f, c.y - letter.size.height / 2f))
+            if (!down && (p.type == PlantType.WIND || p.type == PlantType.SOLAR)) {
+                drawGlyph(if (p.type == PlantType.WIND) NewsIcon.WIND else NewsIcon.SUN, c, r * 1.5f, col, phase)
+            } else {
+                val letter = textMeasurer.measure(p.type.letter, TextStyle(fontSize = 10.sp, color = col, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                drawText(letter, topLeft = Offset(c.x - letter.size.width / 2f, c.y - letter.size.height / 2f))
+            }
             if (down) {
                 drawLine(Bp.Bad, Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r), 1.5f * dp)
                 drawLine(Bp.Bad, Offset(c.x - r, c.y + r), Offset(c.x + r, c.y - r), 1.5f * dp)
@@ -338,6 +373,64 @@ fun MapView(
         }
 
         drawOverlay(textMeasurer, t, mPerDp, dp, map.attribution)
+    }
+}
+
+private const val SETTLEMENTS_VISIBLE = 30f
+
+/** Neue Wohngebiete, Gewerbe und Industrie mit Fußabdruck, Symbol, Anschlusslinie und Glühen für Neues. */
+private fun DrawScope.drawSettlements(
+    state: GameState, t: MapTransform, mPerDp: Float, dp: Float, phase: Float, selection: Selection?,
+    stationsById: Map<String, Station>, width: Int, height: Int,
+) {
+    if (mPerDp > SETTLEMENTS_VISIBLE) return
+    for (s in state.settlements) {
+        val c = Offset(t.screenX(s.x), t.screenY(s.y))
+        if (c.x < -80 || c.y < -80 || c.x > width + 80 || c.y > height + 80) continue
+        val col = Pop.of(s.kind)
+        val isNew = state.month - s.monthBuilt <= 2
+        stationsById[s.stationId]?.let {
+            drawLine(col.copy(alpha = 0.4f), c, Offset(t.screenX(it.x), t.screenY(it.y)), 1.2f * dp,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * dp, 5f * dp)))
+        }
+        if (mPerDp <= 8f) {
+            val (wm, hm) = when (s.kind) {
+                SettlementKind.HOUSING -> 46f to 32f
+                SettlementKind.COMMERCE -> 30f to 20f
+                SettlementKind.INDUSTRY -> 52f to 36f
+            }
+            val w = wm * t.pxPerM
+            val h = hm * t.pxPerM
+            drawRect(col.copy(alpha = 0.18f), Offset(c.x - w / 2, c.y - h / 2), Size(w, h))
+            drawRect(col.copy(alpha = 0.8f), Offset(c.x - w / 2, c.y - h / 2), Size(w, h), style = Stroke(1.2f * dp))
+            when (s.kind) {
+                SettlementKind.HOUSING -> for (i in 0 until 3) for (j in 0 until 2) {
+                    val bw = w / 5.2f
+                    val bh = h / 3.4f
+                    drawRect(col.copy(alpha = 0.85f), Offset(c.x - w / 2 + w * (0.12f + i * 0.3f), c.y - h / 2 + h * (0.12f + j * 0.45f)), Size(bw, bh))
+                }
+                SettlementKind.COMMERCE -> drawRect(col.copy(alpha = 0.7f), Offset(c.x - w * 0.35f, c.y - h * 0.3f), Size(w * 0.7f, h * 0.6f))
+                SettlementKind.INDUSTRY -> {
+                    drawRect(col.copy(alpha = 0.7f), Offset(c.x - w * 0.4f, c.y - h * 0.15f), Size(w * 0.8f, h * 0.5f))
+                    drawRect(col, Offset(c.x + w * 0.2f, c.y - h * 0.45f), Size(w * 0.1f, h * 0.35f))
+                    for (k in 0 until 3) {
+                        val f = (phase + k / 3f) % 1f
+                        drawCircle(Color.White.copy(alpha = (1f - f) * 0.45f), (2f + 4f * f) * dp,
+                            Offset(c.x + w * 0.25f + 3f * f * dp, c.y - h * 0.45f - f * 22f * dp))
+                    }
+                }
+            }
+        }
+        val r = 10 * dp
+        if (isNew) {
+            drawCircle(col.copy(alpha = (1f - phase) * 0.85f), r + (4f + 16f * phase) * dp, c, style = Stroke(2.2f * dp))
+            drawCircle(col.copy(alpha = 0.25f), r + 5 * dp, c)
+        }
+        if (selection == Selection.OfSettlement(s.id)) drawCircle(Bp.Accent.copy(alpha = 0.35f), r + 7 * dp, c)
+        drawCircle(Bp.Background, r, c)
+        drawCircle(col, r, c, style = Stroke(2f * dp))
+        drawGlyph(Pop.glyph(s.kind), c, r * 1.35f, col)
+        if (isNew) drawGlyph(NewsIcon.STAR, Offset(c.x + r * 0.9f, c.y - r * 0.9f), (5f + 5f * kotlin.math.abs(kotlin.math.sin(phase * 6.28f))) * dp, Pop.Sun)
     }
 }
 

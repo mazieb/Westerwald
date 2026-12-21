@@ -11,7 +11,9 @@ import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.LevelConfig
+import io.github.mazieb.westerwald.game.Measure
 import io.github.mazieb.westerwald.game.MonthReport
+import io.github.mazieb.westerwald.game.Society
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
@@ -21,6 +23,7 @@ import io.github.mazieb.westerwald.game.Trend
 sealed interface Selection {
     data class OfStation(val id: String) : Selection
     data class OfLine(val id: Int) : Selection
+    data class OfSettlement(val id: Int) : Selection
 }
 
 class GameViewModel(val level: LevelConfig) : ViewModel() {
@@ -53,6 +56,14 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
 
     fun setPolicy(trend: Trend, level: Int) {
         state = GameEngine.setPolicy(state, trend, level)
+    }
+
+    fun measure(m: Measure): RejectReason? = when (val r = Society.applyMeasure(state, m)) {
+        is PlaceResult.Placed -> {
+            state = r.state
+            null
+        }
+        is PlaceResult.Rejected -> r.reason
     }
 
     fun setFee(fee: Int) {

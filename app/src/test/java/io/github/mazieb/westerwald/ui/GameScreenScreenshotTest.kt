@@ -203,6 +203,56 @@ class GameScreenScreenshotTest {
         capture("menu_plan")
     }
 
+    /** Spielt mit viel Bauland, bis sich einiges angesiedelt hat. */
+    private fun withSettlements(months: Int = 30): Triple<GameState, MonthReport?, MonthReport?> {
+        var s = GameEngine.setPolicy(GameEngine.setPolicy(GameEngine.start(level), Trend.HOUSING, 3), Trend.COMMERCE, 3)
+        var lastNews: MonthReport? = null
+        var last: MonthReport? = null
+        val random = Random(3)
+        repeat(months) {
+            val r = GameEngine.endMonth(s, random)
+            s = r.state
+            last = r.report
+            if (r.report.news.any { n -> n.icon == io.github.mazieb.westerwald.game.NewsIcon.FACTORY || n.icon == io.github.mazieb.westerwald.game.NewsIcon.HOUSE }) lastNews = r.report
+        }
+        return Triple(s, last, lastNews)
+    }
+
+    @Test
+    fun settlementsAreDrawnOnTheMap() {
+        val (state, last, _) = withSettlements()
+        val se = state.settlements.first { it.kind == io.github.mazieb.westerwald.game.SettlementKind.HOUSING }
+        show(state, last, Selection.OfSettlement(se.id), MapFocus(se.x, se.y, 3f))
+        capture("settlements_close")
+    }
+
+    @Test
+    fun settlementsOverview() {
+        val (state, last, _) = withSettlements()
+        show(state, last, null, MapFocus(0.0, 0.0, 9f))
+        capture("settlements_overview")
+    }
+
+    @Test
+    fun newsToastsAnnounceSettlements() {
+        val (state, _, news) = withSettlements()
+        composeRule.mainClock.autoAdvance = false
+        show(state, news, null, MapFocus(0.0, 0.0, 9f))
+        composeRule.mainClock.advanceTimeBy(700)
+        capture("news_toasts")
+    }
+
+    @Test
+    fun menuCitizens() {
+        val uwSt = uw
+        val (state, report, _) = playedWithHistory(10) { s0 ->
+            val s = GameEngine.setFee(s0, 280)
+            s.copy(plants = s.plants + Plant(9100, PlantType.COAL, uwSt.id, 6000, uwSt.x + 40, uwSt.y))
+        }
+        show(state.copy(news = state.news + io.github.mazieb.westerwald.game.NewsItem(10, io.github.mazieb.westerwald.game.NewsIcon.FACTORY, io.github.mazieb.westerwald.game.NewsTone.GOOD, "Möbelfabrik baut ein Werk", "90 neue Arbeitsplätze, 350 kW Last am Umspannwerk.")), report, null, menu = Menu.CITIZENS)
+        capture("menu_citizens")
+    }
+
     @Test
     fun menusSwitchAndShowTheirContent() {
         val vm = GameViewModel(level)
@@ -214,6 +264,8 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Kontostand", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Netz").performClick()
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
+        composeRule.onNodeWithText("Bürger").performClick()
+        composeRule.onNodeWithText("Gegenmaßnahmen", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bauen").performClick()
         composeRule.onNodeWithText("Reparaturen", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Karte").performClick()
