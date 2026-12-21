@@ -1,5 +1,7 @@
 package io.github.mazieb.westerwald.ui
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -247,6 +249,24 @@ class GameScreenScreenshotTest {
         val (state, report, _) = playedWithHistory(30)
         show(state, report, null, menu = Menu.BOTTLENECKS)
         capture("menu_bottlenecks")
+    }
+
+    @Test
+    fun bottleneckTimeView() {
+        val (state, report, _) = playedWithHistory(30) { s0 ->
+            GameEngine.setPolicy(GameEngine.setPolicy(s0, Trend.PV, 3), Trend.HEAT_PUMP, 3)
+        }
+        composeRule.setContent {
+            WesterwaldTheme {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(8.dp)) {
+                    TimePanel(state, secondary.first().id)
+                }
+            }
+        }
+        composeRule.onNodeWithText("Winter").performClick()
+        capture("bottleneck_day")
+        composeRule.onNodeWithText("Jahr").performClick()
+        capture("bottleneck_year")
     }
 
     @Test

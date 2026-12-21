@@ -19,6 +19,9 @@ data class Bottleneck(
     val lineId: Int? = null,
     val stationId: String? = null,
     val fixes: List<Fix> = emptyList(),
+    /** Monate (0 = Januar), in denen die Netto-Last den Trafo übersteigt, und die Stunde der Spitze im schlimmsten Monat. */
+    val criticalMonths: List<Int> = emptyList(),
+    val criticalHour: Int? = null,
 ) {
     /** Sortierwert: defekt und voll zuerst. */
     val severity: Double get() = if (broken) 10.0 else (util ?: 0.0) + if (forecastMonth != null) 0.2 else 0.0
@@ -85,9 +88,12 @@ object Bottlenecks {
             val u = trafoUtil[st.id]
             val fm = forecast[st.id]
             if (!broken && (u == null || u < WATCH_LEVEL) && fm == null) continue
+            val prof = Profiles.season(state, if (st.kind == StationKind.SECONDARY) st.id else null)
+            val months = if (st.kind == StationKind.INFEED) emptyList() else prof.overloadMonths
             out += Bottleneck(
                 BottleneckKind.TRAFO, "Trafo ${st.name}", if (broken) null else u, broken, fm,
                 stationId = st.id, fixes = if (broken) emptyList() else stationFixes(state, st),
+                criticalMonths = months, criticalHour = if (months.isEmpty()) null else prof.peakHour[prof.worstMonth],
             )
         }
         return out.sortedByDescending { it.severity }

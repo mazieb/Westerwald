@@ -1,0 +1,146 @@
+package io.github.mazieb.westerwald.game
+
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+
+/** Tagesverlauf einer Station (oder des Gesamtnetzes) in kW, jeweils 24 Stunden. */
+data class DayProfile(
+    val monthOfYear: Int,
+    /** Last aller Verbraucher, skaliert auf die Spitzenlast des Monats. */
+    val load: List<Double>,
+    /** Erzeugung der Solaranlagen (Dach-PV und Solarparks). */
+    val solar: List<Double>,
+    /** Wind, Gas, Kohle und Saisonspeicher im Gebiet. */
+    val otherGeneration: List<Double>,
+    /** Speicher: positiv beim Entladen, negativ beim Laden. */
+    val storage: List<Double>,
+    /** Was am Trafo ankommt: Last minus Erzeugung minus Speicher. Negativ heißt Rückspeisung. */
+    val net: List<Double>,
+    val capacityKw: Double,
+) {
+    val peakHour: Int get() = net.indices.maxByOrNull { net[it] } ?: 0
+    val peakNet: Double get() = net.max()
+    val minNet: Double get() = net.min()
+    val peakUtil: Double get() = if (capacityKw <= 0) 0.0 else peakNet / capacityKw
+}
+
+data class SeasonProfile(
+    /** Höchste Netto-Last je Monat (Jan bis Dez). */
+    val peakNet: List<Double>,
+    /** Niedrigste Netto-Last je Monat, negativ bei Rückspeisung. */
+    val minNet: List<Double>,
+    val peakHour: List<Int>,
+    val capacityKw: Double,
+) {
+    val overloadMonths: List<Int> get() = peakNet.indices.filter { peakNet[it] > capacityKw }
+    val backflowMonths: List<Int> get() = minNet.indices.filter { minNet[it] < -0.1 * capacityKw }
+    val worstMonth: Int get() = peakNet.indices.maxByOrNull { peakNet[it] } ?: 0
+}
+
+/**
+ * Zeitliche Verläufe zur Veranschaulichung: Tag (Abendspitze, Solar-Mittag) und Jahr (Winterspitze, Sommer-Rückspeisung).
+ * Die Last wird auf die Spitzenlast des Monats skaliert, mit der auch das Spiel rechnet.
+ */
+object Profiles {
+    private val RESIDENTIAL = doubleArrayOf(.35, .30, .28, .27, .28, .33, .48, .62, .58, .48, .45, .47, .52, .48, .45, .47, .58, .80, .97, 1.0, .92, .78, .58, .44)
+    private val BUSINESS = doubleArrayOf(.25, .24, .24, .24, .26, .35, .55, .80, .95, 1.0, 1.0, .97, .90, .97, 1.0, .97, .90, .75, .50, .38, .32, .30, .28, .26)
+    private val HEAT_PUMP = doubleArrayOf(.70, .65, .65, .70, .80, .90, 1.0, .95, .85, .75, .70, .65, .65, .65, .70, .75, .85, .95, 1.0, .95, .90, .85, .80, .75)
+    private val WALLBOX = doubleArrayOf(.55, .45, .35, .30, .25, .25, .25, .20, .15, .10, .10, .10, .10, .10, .12, .15, .25, .55, .85, 1.0, 1.0, .95, .85, .70)
+
+    const val HOURS = 24
+    val DISCHARGE_HOURS = 17..20
+    val CHARGE_HOURS = 10..14
+
+    private fun season(moy: Int) = Rules.seasonFactor(moy)
+
+    /** Sonnenstand: Glocke zwischen Sonnenauf- und -untergang, im Winter kürzer. */
+    fun sunBell(hour: Int, moy: Int): Double {
+        val s = season(moy)
+        val rise = 6.0 + 2.0 * s
+        val set = 18.0 - 2.0 * s
+        val t = hour + 0.5
+        if (t <= rise || t >= set) return 0.0
+        return sin(PI * (t - rise) / (set - rise))
+    }
+
+    /** Anteil der Nennleistung zur Mittagsspitze: Sommer hoch, Winter niedrig. */
+    fun clearness(moy: Int) = 0.55 - 0.30 * season(moy)
+
+    /** [scope] ist eine Ortsnetzstation, oder null für das Gesamtnetz am Umspannwerk. */
+    fun day(state: GameState, scope: String?, moy: Int): DayProfile {
+        val s = season(moy)
+        val amp = 1.0 + Rules.DEMAND_SEASON_AMPLITUDE * s
+        val secondary = state.stations.filter { it.kind == StationKind.SECONDARY && (scope == null || it.id == scope) }
+        val ids = if (scope == null) state.stations.filter { it.kind != StationKind.INFEED }.map { it.id }.toSet() else setOf(scope)
+        var res = 0.0; var biz = 0.0; var hp = 0.0; var wb = 0.0
+        var pvTrend = 0.0; var shave = 0.0
+        for (st in secondary) {
+            for ((type, kw) in state.baseLoadKw[st.id].orEmpty()) {
+                val v = kw * (1 + type.growthPerMonth * state.growthBoost).pow(state.month) * amp
+                if (type == BuildingType.HOUSE || type == BuildingType.APARTMENTS) res += v else biz += v
+            }
+            hp += (state.trendKw[Trend.HEAT_PUMP]?.get(st.id) ?: 0.0) * (0.5 + 0.5 * s)
+            wb += state.trendKw[Trend.WALLBOX]?.get(st.id) ?: 0.0
+            pvTrend += state.trendKw[Trend.PV]?.get(st.id) ?: 0.0
+            shave += (state.trendKw[Trend.HOME_STORAGE]?.get(st.id) ?: 0.0) * GameEngine.STORAGE_PEAK_SHAVING
+            for (se in state.settlements.filter { it.stationId == st.id }) {
+                if (se.kind == SettlementKind.HOUSING) res += se.loadKw else biz += se.loadKw
+            }
+        }
+        if (scope == null) {
+            for (sub in state.stations.filter { it.kind == StationKind.SUBSTATION }) biz += GameEngine.externalLoadKw(state, sub)
+        }
+        val clear = clearness(moy)
+        var solarKw = pvTrend
+        var otherKw = 0.0
+        var battKw = 0.0
+        val charge = GameEngine.seasonalCharge(state)
+        for (p in state.plants.filter { it.stationId in ids && it.outageMonthsLeft == 0 }) {
+            when (p.type) {
+                PlantType.SOLAR -> solarKw += p.capacityKw
+                PlantType.BATTERY -> battKw += p.capacityKw
+                PlantType.SEASONAL -> otherKw += p.capacityKw * p.type.availability(moy) * charge
+                else -> otherKw += p.capacityKw * p.type.availability(moy)
+            }
+        }
+        val raw = DoubleArray(HOURS) { h -> res * RESIDENTIAL[h] + biz * BUSINESS[h] + hp * HEAT_PUMP[h] + wb * WALLBOX[h] }
+        val sumPeaks = res + biz + hp + wb
+        val k = if ((raw.maxOrNull() ?: 0.0) > 0) sumPeaks / raw.max() else 1.0
+        val load = raw.map { it * k }
+        val solar = (0 until HOURS).map { h -> solarKw * clear * sunBell(h, moy) }
+        val other = (0 until HOURS).map { otherKw }
+        val power = battKw * 0.8 + shave
+        val storage = (0 until HOURS).map { h ->
+            when {
+                h in DISCHARGE_HOURS -> power
+                h in CHARGE_HOURS && solar[h] > 0 -> -0.5 * power
+                else -> 0.0
+            }
+        }
+        val net = (0 until HOURS).map { h -> load[h] - solar[h] - other[h] - storage[h] }
+        val capacity = if (scope == null) state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { it.transformerKw }.toDouble()
+        else (state.station(scope)?.transformerKw ?: 0).toDouble()
+        return DayProfile(moy, load, solar, other, storage, net, capacity)
+    }
+
+    fun season(state: GameState, scope: String?): SeasonProfile {
+        val days = (0 until 12).map { day(state, scope, it) }
+        return SeasonProfile(days.map { it.peakNet }, days.map { it.minNet }, days.map { it.peakHour }, days.first().capacityKw)
+    }
+
+    /** Monatsnamen kompakt: zusammenhängende Monate als Bereich (zum Beispiel Nov–Feb). */
+    fun monthsText(months: List<Int>, names: List<String>): String {
+        if (months.isEmpty()) return ""
+        if (months.size == 12) return "ganzjährig"
+        val set = months.toSet()
+        val start = months.firstOrNull { (it + 11) % 12 !in set } ?: return names[months.first()]
+        var end = start
+        while ((end + 1) % 12 in set && (end + 1) % 12 != start) end = (end + 1) % 12
+        val run = (if (end >= start) end - start else end + 12 - start) + 1
+        return if (run == months.size) (if (run == 1) names[start] else "${names[start]}–${names[end]}") else months.joinToString(", ") { names[it] }
+    }
+
+    internal fun maxOf2(a: Double, b: Double) = max(a, b)
+}

@@ -11,7 +11,7 @@ import io.github.mazieb.westerwald.game.Voltage
 
 /** Alle deutschen Spieltexte, die aus Spielzuständen entstehen. */
 object Texts {
-    private val monthNames = listOf("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+    val monthNames = listOf("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
 
     fun date(month: Int): String = "${monthNames[month % 12]} · Jahr ${month / 12 + 1}"
 

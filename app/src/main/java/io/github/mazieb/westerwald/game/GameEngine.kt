@@ -233,7 +233,7 @@ object GameEngine {
     }
 
     /** Saisonspeicher laden nur mit Überschuss: Anteil, zu dem sie bei dieser Erzeugung gefüllt sind (0..1). */
-    private fun seasonalCharge(state: GameState): Double {
+    fun seasonalCharge(state: GameState): Double {
         val seasonal = state.plants.filter { it.type == PlantType.SEASONAL }.sumOf { it.capacityKw }
         if (seasonal == 0) return 0.0
         val renewable = state.plants.filter { it.type == PlantType.WIND || it.type == PlantType.SOLAR }.sumOf { it.capacityKw } +
