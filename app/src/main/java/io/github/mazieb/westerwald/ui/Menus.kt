@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import io.github.mazieb.westerwald.game.Tech
@@ -92,20 +91,21 @@ fun healthOf(utilization: Double?, broken: Boolean): Health = when {
 
 @Composable
 fun MenuBar(selected: Menu?, onSelect: (Menu?) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Bp.Surface).horizontalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxWidth().background(Bp.Surface)) {
         val tabs: List<Menu?> = listOf(null) + Menu.entries
         tabs.forEach { m ->
             val active = m == selected
             Box(
                 Modifier
+                    .weight(1f)
                     .clickable { onSelect(m) }
                     .background(if (active) Bp.SurfaceHigh else Color.Transparent)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     m?.label ?: "Karte",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
                     color = if (active) Bp.Accent else Bp.TextDim,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
