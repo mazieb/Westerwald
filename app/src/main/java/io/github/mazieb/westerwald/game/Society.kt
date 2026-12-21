@@ -344,9 +344,19 @@ object Society {
         t += min(4.0, settlementJobs(state) / 60.0)
         // Abwanderung aus unterversorgten Gebieten kostet Vertrauen: Schrumpfen ist kein Ausweg.
         t -= min(12.0, state.starved.values.count { it >= 3 } * 3.0)
-        // Stillstand: wer nach einem Jahr noch nichts gebaut hat, verliert das Vertrauen des Bürgermeisters.
-        if (state.month >= 12 && state.spentOnBuildingMio < 1.0) t -= 4.0
+        t -= neglect(state)
         return t
+    }
+
+    /**
+     * Versäumnisse, die man sieht: Trafos, die in 12 Monaten voraussichtlich überlastet sind, ohne dass ein Ausbau läuft,
+     * und Kraftwerke jenseits der Lebensdauer ohne Umbau. Bürgermeister und Bürger merken, wenn nicht vorgesorgt wird.
+     */
+    fun neglect(state: GameState): Double {
+        val upgrading = state.projects.mapNotNull { (it.order as? BuildOrder.UpgradeTransformer)?.stationId }.toSet()
+        val overdue = Planner.stationOverloads(state, 12).count { it.stationId !in upgrading }
+        val oldPlants = state.plants.count { it.remainingMonths < 0 && !GameEngine.plantBusy(state, it.id) }
+        return min(6.0, overdue * 1.5) + min(3.0, oldPlants * 1.0)
     }
 
     fun angerNews(month: Int, old: Map<AngerCause, Int>, now: Map<AngerCause, Int>): List<NewsItem> {
@@ -594,6 +604,8 @@ object Society {
             NewsItem(month, NewsIcon.WRENCH, NewsTone.GOOD, "Reparatur abgeschlossen", "Das Teil ist wieder am Netz.")
         is BuildOrder.Repower -> NewsItem(month, NewsIcon.WRENCH, NewsTone.GOOD, "${order.type.label} erneuert",
             "${order.capacityKw / 1000.0} MW, neue Lebensdauer ${order.type.lifetimeMonths / 12} Jahre.")
+        is BuildOrder.Extend -> NewsItem(month, NewsIcon.WRENCH, NewsTone.GOOD, "Revision abgeschlossen",
+            "Die Anlage läuft 3 Jahre länger. Ein Neubau wird dadurch nur verschoben.")
         is BuildOrder.Decommission -> NewsItem(month, NewsIcon.LEAF, NewsTone.INFO, "Anlage zurückgebaut",
             "Die Fläche ist frei. Der Rückbau ist abgeschlossen.")
     }

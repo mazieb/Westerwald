@@ -524,7 +524,7 @@ private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit) {
         advice.forEach { a ->
             val color = when (a.kind) {
                 AdviceKind.REPAIR, AdviceKind.BLACKOUT -> Bp.Bad
-                AdviceKind.OVERLOAD, AdviceKind.FEE, AdviceKind.MONEY, AdviceKind.ANGER -> Bp.Warn
+                AdviceKind.OVERLOAD, AdviceKind.AGING, AdviceKind.FEE, AdviceKind.MONEY, AdviceKind.ANGER -> Bp.Warn
                 AdviceKind.OK -> Bp.Ok
             }
             val target = a.stationId?.let { Selection.OfStation(it) } ?: a.lineId?.let { Selection.OfLine(it) }

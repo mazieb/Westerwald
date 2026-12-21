@@ -512,7 +512,15 @@ private fun PlantLifeCard(state: GameState, p: io.github.mazieb.westerwald.game.
                 enabled = renewCost != null && renewCost <= state.budgetMio,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Erneuern (${Texts.mio(renewCost ?: 0.0)})", maxLines = 1) }
-            Text("Umbau auf andere Technik:", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            val extend = BuildOrder.Extend(p.id)
+            GameEngine.orderCost(state, extend)?.let { c ->
+                Button(
+                    onClick = { onPlace(extend, Quality.SOLID) },
+                    enabled = c <= state.budgetMio,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Laufzeit +3 Jahre (${Texts.mio(c)})", maxLines = 1) }
+            }
+            Text("Oder umbauen auf andere Technik:", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlantType.entries.filter { it != p.type }.forEach { t ->
                     val r = Placement.plantRange(t, st.kind) ?: return@forEach

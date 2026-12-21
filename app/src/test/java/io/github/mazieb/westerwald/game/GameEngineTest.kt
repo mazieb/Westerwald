@@ -197,7 +197,28 @@ class GameEngineTest {
     }
 
     @Test fun advisorSaysAllGoodWhenNothingToDo() {
-        val advice = Advisor.advise(fresh(), null)
+        val young = fresh().let { s -> s.copy(plants = s.plants.map { it.copy(ageMonths = 0) }) }
+        val advice = Advisor.advise(young, null)
         assertEquals(listOf(AdviceKind.OK), advice.map { it.kind })
+    }
+
+    @Test fun advisorWarnsAboutAgingPlants() {
+        val old = fresh().let { s -> s.copy(plants = s.plants.map { it.copy(ageMonths = it.type.lifetimeMonths - 10) }) }
+        assertTrue(Advisor.advise(old, null).any { it.kind == AdviceKind.AGING })
+    }
+
+    @Test fun extendGivesThreeMoreYears() {
+        val s0 = fresh().let { s -> s.copy(budgetMio = 50.0, plants = s.plants.map { it.copy(ageMonths = it.type.lifetimeMonths - 10) }) }
+        val p = s0.plants.first()
+        var s = (GameEngine.place(s0, BuildOrder.Extend(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        repeat(3) { s = GameEngine.endMonth(s, kotlin.random.Random(1)).state }
+        assertTrue(s.plants.first { it.id == p.id }.remainingMonths > 24)
+    }
+
+    @Test fun autopilotDoesNotRepowerOnItsOwn() {
+        val s0 = fresh().let { s -> s.copy(budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoUpgrade = true, reserveMio = 0.0,
+            plants = s.plants.map { it.copy(ageMonths = it.type.lifetimeMonths - 3) }) }
+        val after = GameEngine.autopilot(s0).first
+        assertTrue(after.projects.none { it.order is BuildOrder.Repower || it.order is BuildOrder.Decommission })
     }
 }

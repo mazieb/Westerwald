@@ -275,6 +275,8 @@ data class Plant(
 sealed interface BuildOrder {
     /** Kraftwerk erneuern (Repowering) oder auf eine andere Technik umbauen. Es läuft bis zur Fertigstellung weiter. */
     data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int) : BuildOrder
+    /** Revision: verlängert die Lebensdauer um 3 Jahre, billiger als ein Neubau. */
+    data class Extend(val plantId: Int) : BuildOrder
     /** Rückbau: die Anlage wird abgerissen. */
     data class Decommission(val plantId: Int) : BuildOrder
     data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder

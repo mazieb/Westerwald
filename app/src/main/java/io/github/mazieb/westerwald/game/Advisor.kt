@@ -2,7 +2,7 @@ package io.github.mazieb.westerwald.game
 
 import java.util.Locale
 
-enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, FEE, ANGER, MONEY, OK }
+enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, AGING, FEE, ANGER, MONEY, OK }
 
 /** Ein Hinweis des Beraters. Beim Antippen springt die Karte zur Station oder Leitung. */
 data class Advice(val kind: AdviceKind, val text: String, val stationId: String? = null, val lineId: Int? = null)
@@ -65,6 +65,12 @@ object Advisor {
             if (report.stations.any { it.feePenalty >= 20.0 }) {
                 out += Advice(AdviceKind.FEE, "Die Gebühr ärgert die Bewohner. Senke sie, wenn das Geld reicht.")
             }
+        }
+
+        // 4a. Alte Kraftwerke: Optionen im Menü Bauen
+        state.plants.filter { it.remainingMonths <= 24 && !GameEngine.plantBusy(state, it.id) }.minByOrNull { it.remainingMonths }?.let { p ->
+            val txt = if (p.remainingMonths < 0) "über der Lebensdauer und fällt oft aus" else "erreicht in ${p.remainingMonths} Monaten das Lebensende"
+            out += Advice(AdviceKind.AGING, "${p.type.label} (${kw(p.capacityKw)}) bei ${name(p.stationId)} $txt. Menü Bauen › Kraftwerke: erneuern, umbauen, verlängern oder zurückbauen.", stationId = p.stationId)
         }
 
         // 4b. Wutbürger
