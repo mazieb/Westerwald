@@ -616,6 +616,16 @@ fun CitizensMenu(state: GameState, onMeasure: (Measure) -> RejectReason?) {
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
 
+        SectionTitle("Zufriedenheit der Bürger")
+        Card {
+            val sat = m.satisfaction
+            Text("Gesamt ${sat.total.roundToInt()} von 100: das Ziel der Stimmung in den Ortsnetzen.", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            ScoreBar("Gebühr (${(Society.W_FEE * 100).roundToInt()} %)", sat.fee, "Bis ${Rules.REFERENCE_FEE} € pro MWh ist alles gut, danach wird es teuer.")
+            ScoreBar("Netzsicherheit (${(Society.W_SECURITY * 100).roundToInt()} %)", sat.security, "Keine Ausfälle, jetzt und über die letzten Monate.")
+            ScoreBar("CO₂-Neutralität (${(Society.W_CLIMATE * 100).roundToInt()} %)", sat.climate, "Weniger CO₂ als zu Beginn, saubere Luft, Wärmepumpen und Wallboxen.")
+            ScoreBar("Image (${(Society.W_IMAGE * 100).roundToInt()} %)", sat.image, "Wenige Wutbürger, dazu Image-Kampagne und Genossenschaft.")
+        }
+
         SectionTitle("Klima und Wirtschaft")
         Card {
             val co2 = m.co2ReductionPct.roundToInt()

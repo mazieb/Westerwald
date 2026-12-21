@@ -146,7 +146,20 @@ data class Metrics(
     val taxMio: Double = 0.0,
     val premiumMio: Double = 0.0,
     val dividendMio: Double = 0.0,
+    val satisfaction: Satisfaction = Satisfaction(),
 )
+
+/** Zufriedenheit der Bürger (je 0 bis 100) aus Gebühr, Netzsicherheit, CO₂-Neutralität und Image. */
+data class Satisfaction(
+    val fee: Double = 100.0,
+    val security: Double = 100.0,
+    val climate: Double = 40.0,
+    val image: Double = 100.0,
+) {
+    val total: Double
+        get() = (Society.W_FEE * fee + Society.W_SECURITY * security + Society.W_CLIMATE * climate + Society.W_IMAGE * image)
+            .coerceIn(0.0, 100.0)
+}
 
 data class Climate(
     val co2Tons: Double,
@@ -159,6 +172,12 @@ data class Climate(
 /** Alles, was die Gesellschaft ausmacht: Ansiedlungen, Anreize, Klima, Wutbürger. */
 object Society {
     const val IMPORT_G = 380.0
+
+    // Gewichte der Zufriedenheit: Wichtig ist vor allem, dass der Strom da ist und nicht zu viel kostet.
+    const val W_FEE = 0.30
+    const val W_SECURITY = 0.35
+    const val W_CLIMATE = 0.20
+    const val W_IMAGE = 0.15
     const val MAX_SETTLEMENTS = 14
     const val FIRST_SETTLEMENT_MONTH = 3
     const val CAMPAIGN_MONTHS = 6
@@ -242,6 +261,26 @@ object Society {
 
     fun settlementJobs(state: GameState) = state.settlements.sumOf { it.jobs }
     fun settlementResidents(state: GameState) = state.settlements.sumOf { it.residents }
+
+    /**
+     * Zufriedenheit eines Ortsnetzgebiets. Gebühr: Abzug ab der Referenzgebühr. Sicherheit: Ausfälle vor Ort und
+     * die langfristige Zuverlässigkeit. CO₂: Fortschritt beim Klima, saubere Luft vor Ort, Wärmepumpen und Wallboxen.
+     * Image: Wutbürger, Image-Kampagne und Genossenschaft.
+     */
+    fun satisfaction(
+        state: GameState, stationId: String, feePenalty: Double, blackoutPenalty: Double,
+        pollutionPenalty: Double, climate: Climate,
+    ): Satisfaction {
+        val fee = 100.0 - feePenalty * 100.0 / Rules.FEE_PENALTY_MAX
+        val security = 0.65 * (100.0 - blackoutPenalty * 100.0 / Rules.BLACKOUT_PENALTY_MAX) + 0.35 * state.reliability * 100.0
+        val progress = (climate.reductionPct / 75.0 * 100.0).coerceIn(0.0, 100.0)
+        val air = 100.0 - pollutionPenalty * 100.0 / Rules.POLLUTION_PENALTY_MAX
+        val co2 = 0.4 * progress + 0.4 * air + 0.2 * greenMoodBonus(state, stationId) / 8.0 * 100.0
+        var image = 100.0 - angryTotal(state) * 100.0 / 12.0
+        if (state.campaignMonthsLeft > 0) image += 15.0
+        if (state.cooperative) image += 10.0
+        return Satisfaction(fee.coerceIn(0.0, 100.0), security.coerceIn(0.0, 100.0), co2.coerceIn(0.0, 100.0), image.coerceIn(0.0, 100.0))
+    }
 
     /** Stimmungsbonus durch Wärmepumpen und Wallboxen (saubere Luft, günstiges Fahren) für eine Station, 0 bis 8. */
     fun greenMoodBonus(state: GameState, stationId: String): Double {

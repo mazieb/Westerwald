@@ -218,3 +218,38 @@ class SocietyTest {
         return s
     }
 }
+
+class SatisfactionTest {
+    private val level = TestLevels.goldhausen()
+    private fun fresh() = GameEngine.start(level)
+    private val ons = level.stations.first { it.kind == StationKind.SECONDARY }
+    private val climate0 = Climate(1.0, 380.0, 0.0, 0.0, 0.0)
+
+    @Test fun weightsAddUp() {
+        assertEquals(1.0, Society.W_FEE + Society.W_SECURITY + Society.W_CLIMATE + Society.W_IMAGE, 1e-9)
+    }
+
+    @Test fun eachFactorMovesTheTotal() {
+        val s = fresh()
+        val base = Society.satisfaction(s, ons.id, 0.0, 0.0, 0.0, climate0)
+        assertTrue(Society.satisfaction(s, ons.id, 40.0, 0.0, 0.0, climate0).total < base.total)
+        assertTrue(Society.satisfaction(s, ons.id, 0.0, 40.0, 0.0, climate0).total < base.total)
+        assertTrue(Society.satisfaction(s, ons.id, 0.0, 0.0, 20.0, climate0).total < base.total)
+        assertTrue(Society.satisfaction(s, ons.id, 0.0, 0.0, 0.0, climate0.copy(reductionPct = 60.0)).total > base.total)
+        assertTrue(Society.satisfaction(s.copy(anger = mapOf(AngerCause.FEE to 6)), ons.id, 0.0, 0.0, 0.0, climate0).total < base.total)
+        assertTrue(Society.satisfaction(s.copy(anger = mapOf(AngerCause.FEE to 6), cooperative = true, campaignMonthsLeft = 3), ons.id, 0.0, 0.0, 0.0, climate0).image > 
+            Society.satisfaction(s.copy(anger = mapOf(AngerCause.FEE to 6)), ons.id, 0.0, 0.0, 0.0, climate0).image)
+    }
+
+    @Test fun bestCaseIsFullAndWorstCaseIsLow() {
+        val best = Society.satisfaction(fresh().copy(reliability = 1.0), ons.id, 0.0, 0.0, 0.0, climate0.copy(reductionPct = 90.0))
+        assertTrue(best.total > 90.0)
+        val worst = Society.satisfaction(fresh().copy(anger = AngerCause.entries.associateWith { 6 }, reliability = 0.0), ons.id, Rules.FEE_PENALTY_MAX, Rules.BLACKOUT_PENALTY_MAX, Rules.POLLUTION_PENALTY_MAX, climate0.copy(reductionPct = -50.0))
+        assertTrue(worst.total < 15.0)
+    }
+
+    @Test fun reportedSatisfactionIsSane() {
+        val m = GameEngine.endMonth(fresh(), Random(1)).report.metrics.satisfaction
+        for (v in listOf(m.fee, m.security, m.climate, m.image, m.total)) assertTrue("$m", v in 0.0..100.0)
+    }
+}

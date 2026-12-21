@@ -447,6 +447,7 @@ object GameEngine {
         val feePenalty = (((state.feePerMwh - Rules.REFERENCE_FEE).toDouble() / Rules.REFERENCE_FEE)
             .coerceIn(0.0, 1.0)) * Rules.FEE_PENALTY_MAX
         val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
+        val satParts = mutableListOf<Pair<Double, Satisfaction>>()
         val reports = secondary.map { st ->
             val lv = bus(st.id, Voltage.LV)
             val dem = demand.getValue(lv)
@@ -461,7 +462,9 @@ object GameEngine {
             }
             val pollutionPenalty = min(Rules.POLLUTION_PENALTY_MAX, pollution)
             val blackoutPenalty = min(Rules.BLACKOUT_PENALTY_MAX, (1.0 - servedFraction) * Rules.BLACKOUT_PENALTY_PER_FRACTION)
-            val target = (100.0 - blackoutPenalty - feePenalty - pollutionPenalty + Society.greenMoodBonus(state, st.id)).coerceIn(0.0, 100.0)
+            val sat = Society.satisfaction(state, st.id, feePenalty, blackoutPenalty, pollutionPenalty, climate)
+            satParts += (state.residents[st.id] ?: 1.0).coerceAtLeast(1.0) to sat
+            val target = sat.total
             val old = state.mood[st.id] ?: Rules.START_MOOD
             val mood = old + (target - old) * Rules.MOOD_RATE
             if (dem - served > 0 && servedFraction < 0.98) events += GameEvent.Blackout(st.id, dem - served)
@@ -470,6 +473,9 @@ object GameEngine {
             StationReport(st.id, dem, served, mood, feePenalty, pollutionPenalty)
         }
         val newMood = reports.associate { it.stationId to it.mood }
+        val satWeight = satParts.sumOf { it.first }.coerceAtLeast(1.0)
+        fun avg(f: (Satisfaction) -> Double) = (satParts.sumOf { it.first * f(it.second) } / satWeight).coerceIn(0.0, 100.0)
+        val satisfaction = Satisfaction(avg { it.fee }, avg { it.security }, avg { it.climate }, avg { it.image })
 
         // 5b. Wutbürger
         val unservedFraction = if (demandTotal <= 0) 0.0 else (demandTotal - servedTotal).toDouble() / demandTotal
@@ -658,6 +664,7 @@ object GameEngine {
             residents = (state.residents.values.sum() + Society.settlementResidents(newState1)).roundToInt(),
             reliability = reliability, attractiveness = attr,
             taxMio = taxMio, premiumMio = premiumMio, dividendMio = dividendMio,
+            satisfaction = satisfaction,
         )
         val newState = newState1.copy(metrics = metrics)
         val report = MonthReport(
