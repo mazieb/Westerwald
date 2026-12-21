@@ -1,17 +1,12 @@
 package io.github.mazieb.westerwald.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -134,17 +129,36 @@ fun MapView(
     modifier: Modifier = Modifier,
     focus: MapFocus? = null,
     jumpTo: MapFocus? = null,
+    /** Nur wenn die Karte sichtbar ist, laufen die Animationen. Das spart Akku. */
+    animate: Boolean = true,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     var size by remember { mutableStateOf(IntSize.Zero) }
     var view by remember { mutableStateOf<MapTransform?>(null) }
 
-    val transition = rememberInfiniteTransition(label = "map")
-    val phase by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "phase",
-    )
+    // Die Animation läuft mit etwa 8 Bildern pro Sekunde statt mit 60 und pausiert, sobald ein Menü die Karte verdeckt
+    // oder die App im Hintergrund ist. Die Karte komplett neu zu zeichnen ist der größte Stromverbraucher.
+    var phase by remember { mutableFloatStateOf(0f) }
+    var resumed by remember { mutableStateOf(true) }
+    @Suppress("DEPRECATION")
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            resumed = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        resumed = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    androidx.compose.runtime.LaunchedEffect(animate && resumed) {
+        if (animate && resumed) {
+            while (true) {
+                phase = (System.currentTimeMillis() % 2400L) / 2400f
+                kotlinx.coroutines.delay(125)
+            }
+        }
+    }
     val currentState by rememberUpdatedState(state)
     val currentSelect by rememberUpdatedState(onSelect)
     val currentView by rememberUpdatedState(view)

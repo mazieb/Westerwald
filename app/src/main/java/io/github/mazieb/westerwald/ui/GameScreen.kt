@@ -146,7 +146,7 @@ fun GameScreen(
             Box(modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
-                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump)
+                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null)
                         MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
                         if (menu == null && report != null && dismissedToast != report.month) {
                             NewsToasts(report.news, report.month, onDismiss = { dismissedToast = report.month }, modifier = Modifier.align(Alignment.TopCenter))
