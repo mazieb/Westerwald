@@ -42,7 +42,7 @@ import kotlin.random.Random
 
 /** Eine Meldung mit Symbol, Überschrift und Text. */
 @Composable
-fun NewsRow(n: NewsItem, modifier: Modifier = Modifier, showDate: Boolean = true) {
+fun NewsRow(n: NewsItem, modifier: Modifier = Modifier, showDate: Boolean = true, maxLines: Int = Int.MAX_VALUE) {
     val color = Pop.of(n.tone)
     Row(
         modifier.fillMaxWidth().height(IntrinsicSize.Min).background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(8.dp),
@@ -52,7 +52,7 @@ fun NewsRow(n: NewsItem, modifier: Modifier = Modifier, showDate: Boolean = true
         GlyphIcon(n.icon, color, 24.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(n.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = color)
-            Text(n.text, style = MaterialTheme.typography.labelSmall, color = Bp.Text)
+            Text(n.text, style = MaterialTheme.typography.labelSmall, color = Bp.Text, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (showDate) Text(Texts.date(n.month), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         }
     }
@@ -80,7 +80,7 @@ fun NewsToasts(items: List<NewsItem>, month: Int, onDismiss: () -> Unit, modifie
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clickable(onClick = onDismiss),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            top.forEach { NewsRow(it, Modifier.background(Bp.Background.copy(alpha = 0.92f), RoundedCornerShape(8.dp)), showDate = false) }
+            top.forEach { NewsRow(it, Modifier.background(Bp.Background.copy(alpha = 0.92f), RoundedCornerShape(8.dp)), showDate = false, maxLines = 3) }
             if (items.size > top.size) {
                 Text(
                     "+ ${items.size - top.size} weitere Meldungen im Bürger-Menü",
