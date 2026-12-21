@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import io.github.mazieb.westerwald.game.Tech
@@ -91,16 +92,15 @@ fun healthOf(utilization: Double?, broken: Boolean): Health = when {
 
 @Composable
 fun MenuBar(selected: Menu?, onSelect: (Menu?) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Bp.Surface)) {
+    Row(Modifier.fillMaxWidth().background(Bp.Surface).horizontalScroll(rememberScrollState())) {
         val tabs: List<Menu?> = listOf(null) + Menu.entries
         tabs.forEach { m ->
             val active = m == selected
             Box(
                 Modifier
-                    .weight(1f)
                     .clickable { onSelect(m) }
                     .background(if (active) Bp.SurfaceHigh else Color.Transparent)
-                    .padding(vertical = 9.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -635,7 +635,7 @@ fun TechMenu(
                 Text("Geldreserve", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.0, 2.0, 5.0, 10.0).forEach { r ->
-                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, state.autoUpgrade, r) }, label = { Text(Texts.mio(r)) })
+                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, state.autoUpgrade, r) }, label = { Text("${r.toInt()} Mio.", maxLines = 1) })
                     }
                 }
             }
