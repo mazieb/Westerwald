@@ -632,10 +632,10 @@ fun TechMenu(
                     FilterChip(state.autoRepair, { onAutomation(!state.autoRepair, state.autoUpgrade, state.reserveMio) }, label = { Text("Reparieren") })
                     FilterChip(state.autoUpgrade, { onAutomation(state.autoRepair, !state.autoUpgrade, state.reserveMio) }, label = { Text("Ausbauen") })
                 }
-                Text("Geldreserve", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Text("Geldreserve in Mio. €", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.0, 2.0, 5.0, 10.0).forEach { r ->
-                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, state.autoUpgrade, r) }, label = { Text("${r.toInt()} Mio.", maxLines = 1) })
+                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, state.autoUpgrade, r) }, label = { Text("${r.toInt()}", maxLines = 1) })
                     }
                 }
             }
