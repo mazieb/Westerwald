@@ -84,7 +84,7 @@ object Profiles {
             hp += (state.trendKw[Trend.HEAT_PUMP]?.get(st.id) ?: 0.0) * (0.5 + 0.5 * s)
             wb += state.trendKw[Trend.WALLBOX]?.get(st.id) ?: 0.0
             pvTrend += state.trendKw[Trend.PV]?.get(st.id) ?: 0.0
-            shave += (state.trendKw[Trend.HOME_STORAGE]?.get(st.id) ?: 0.0) * GameEngine.STORAGE_PEAK_SHAVING
+            shave += (state.trendKw[Trend.HOME_STORAGE]?.get(st.id) ?: 0.0) * GameEngine.storageShaving(state)
             for (se in state.settlements.filter { it.stationId == st.id }) {
                 if (se.kind == SettlementKind.HOUSING) res += se.loadKw else biz += se.loadKw
             }
@@ -120,8 +120,8 @@ object Profiles {
             }
         }
         val net = (0 until HOURS).map { h -> load[h] - solar[h] - other[h] - storage[h] }
-        val capacity = if (scope == null) state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { it.transformerKw }.toDouble()
-        else (state.station(scope)?.transformerKw ?: 0).toDouble()
+        val capacity = if (scope == null) state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { GameEngine.effTrafoKw(state, it) }.toDouble()
+        else (state.station(scope)?.let { GameEngine.effTrafoKw(state, it) } ?: 0).toDouble()
         return DayProfile(moy, load, solar, other, storage, net, capacity)
     }
 

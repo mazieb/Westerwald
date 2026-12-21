@@ -463,7 +463,7 @@ object Society {
         val town = secondary.sumOf { GameEngine.stationLoadKw(state, it.id) - GameEngine.stationPvKw(state, it.id) }
         val subs = state.stations.filter { it.kind == StationKind.SUBSTATION }
         val ext = subs.sumOf { GameEngine.externalLoadKw(state, it) }
-        val cap = subs.sumOf { it.transformerKw }
+        val cap = subs.sumOf { GameEngine.effTrafoKw(state, it) }
         return if (cap <= 0) 1.0 else (town + ext) / cap
     }
 
@@ -517,7 +517,7 @@ object Society {
             s = s.copy(settlements = s.settlements + settlement, nextId = id + 1)
             val st = s.station(site.stationId)
             val util = if (st == null) 0.0 else if (st.kind == StationKind.SECONDARY) {
-                (GameEngine.stationLoadKw(s, st.id) - GameEngine.stationPvKw(s, st.id)) / st.transformerKw.coerceAtLeast(1)
+                (GameEngine.stationLoadKw(s, st.id) - GameEngine.stationPvKw(s, st.id)) / GameEngine.effTrafoKw(s, st).coerceAtLeast(1)
             } else substationUtil(s)
             val supply = when {
                 kind == SettlementKind.HOUSING -> "Zusätzliche Last: ${settlement.loadKw.roundToInt()} kW"

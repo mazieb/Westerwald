@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.LevelConfig
 import io.github.mazieb.westerwald.game.Measure
 import io.github.mazieb.westerwald.game.MonthReport
@@ -64,6 +65,18 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
             null
         }
         is PlaceResult.Rejected -> r.reason
+    }
+
+    fun research(t: Tech): RejectReason? = when (val r = GameEngine.research(state, t)) {
+        is PlaceResult.Placed -> {
+            state = r.state
+            null
+        }
+        is PlaceResult.Rejected -> r.reason
+    }
+
+    fun setAutomation(repair: Boolean, upgrade: Boolean, reserveMio: Double) {
+        state = GameEngine.setAutomation(state, repair, upgrade, reserveMio)
     }
 
     fun setFee(fee: Int) {

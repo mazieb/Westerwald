@@ -290,6 +290,15 @@ class GameScreenScreenshotTest {
     }
 
     @Test
+    fun menuTech() {
+        val (state, report, _) = playedWithHistory(6) { s0 ->
+            s0.copy(techs = setOf(io.github.mazieb.westerwald.game.Tech.SMART_METER), autoRepair = true, research = mapOf(io.github.mazieb.westerwald.game.Tech.VPP to 5))
+        }
+        show(state, report, null, menu = Menu.TECH)
+        capture("menu_tech")
+    }
+
+    @Test
     fun menusSwitchAndShowTheirContent() {
         val vm = GameViewModel(level)
         vm.dismissIntro()
@@ -304,6 +313,8 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Schaltplan", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bürger").performClick()
         composeRule.onNodeWithText("Klima und Wirtschaft", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Technik").performClick()
+        composeRule.onNodeWithText("Forschung", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bauen").performClick()
         composeRule.onNodeWithText("Reparaturen", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Karte").performClick()

@@ -132,16 +132,16 @@ object Placement {
     /** Zulässige Leistungen, oder null, wenn diese Anlage dort nicht gebaut werden darf. */
     fun plantRange(type: PlantType, kind: StationKind): KwRange? = when (kind) {
         StationKind.SUBSTATION -> when (type) {
-            PlantType.COAL -> KwRange(5_000, 50_000, 5_000)
-            PlantType.GAS -> KwRange(2_000, 30_000, 1_000)
-            PlantType.WIND -> KwRange(1_500, 24_000, 1_500)
-            PlantType.SOLAR -> KwRange(500, 10_000, 500)
-            PlantType.BATTERY -> KwRange(1_000, 20_000, 1_000)
-            PlantType.SEASONAL -> KwRange(2_000, 20_000, 2_000)
+            PlantType.COAL -> KwRange(5_000, 100_000, 5_000)
+            PlantType.GAS -> KwRange(2_000, 100_000, 1_000)
+            PlantType.WIND -> KwRange(1_500, 120_000, 1_500)
+            PlantType.SOLAR -> KwRange(500, 60_000, 500)
+            PlantType.BATTERY -> KwRange(1_000, 100_000, 1_000)
+            PlantType.SEASONAL -> KwRange(2_000, 100_000, 2_000)
         }
         StationKind.SECONDARY -> when (type) {
-            PlantType.SOLAR -> KwRange(20, 400, 20)
-            PlantType.BATTERY -> KwRange(50, 500, 50)
+            PlantType.SOLAR -> KwRange(20, 1_000, 20)
+            PlantType.BATTERY -> KwRange(50, 2_000, 50)
             else -> null
         }
         StationKind.INFEED -> null
@@ -169,15 +169,15 @@ object Placement {
     }
 
     fun lineRange(voltage: Voltage): KwRange = when (voltage) {
-        Voltage.HV -> KwRange(10_000, 80_000, 10_000)
-        Voltage.MV -> KwRange(1_000, 12_000, 1_000)
+        Voltage.HV -> KwRange(10_000, 400_000, 10_000)
+        Voltage.MV -> KwRange(1_000, 40_000, 1_000)
         Voltage.LV -> KwRange(100, 500, 100)
     }
 
     fun upgradeRange(kind: StationKind): KwRange = when (kind) {
-        StationKind.INFEED -> KwRange(10_000, 50_000, 10_000)
-        StationKind.SUBSTATION -> KwRange(5_000, 25_000, 5_000)
-        StationKind.SECONDARY -> KwRange(100, 800, 100)
+        StationKind.INFEED -> KwRange(10_000, 200_000, 10_000)
+        StationKind.SUBSTATION -> KwRange(5_000, 100_000, 5_000)
+        StationKind.SECONDARY -> KwRange(100, 2_000, 100)
     }
 }
 
@@ -368,7 +368,17 @@ data class GameState(
     val spentOnMeasuresMio: Double = 0.0,
     /** Amtszeit-Runde: nach Wiederwahl beginnt die nächste, mit schnellerem Wachstum. */
     val round: Int = 1,
+    val techs: Set<Tech> = emptySet(),
+    /** Laufende Forschung: Technik und verbleibende Monate. */
+    val research: Map<Tech, Int> = emptyMap(),
+    val autoRepair: Boolean = false,
+    val autoUpgrade: Boolean = false,
+    /** Geld, das die Automatik nicht antastet (Mio. Euro). */
+    val reserveMio: Double = 2.0,
+    val lastLineUtil: Map<Int, Double> = emptyMap(),
+    val lastTrafoUtil: Map<String, Double> = emptyMap(),
 ) {
+    fun has(t: Tech) = t in techs
     /** Faktor auf das organische Lastwachstum: jede Runde wächst die Last schneller. */
     val growthBoost: Double get() = 1.0 + 0.3 * (round - 1)
     val monthOfYear: Int get() = month % 12

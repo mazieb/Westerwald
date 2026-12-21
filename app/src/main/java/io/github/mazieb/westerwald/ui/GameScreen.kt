@@ -82,6 +82,8 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         history = viewModel.history,
         onPolicy = viewModel::setPolicy,
         onMeasure = viewModel::measure,
+        onResearch = viewModel::research,
+        onAutomation = viewModel::setAutomation,
     )
 }
 
@@ -104,6 +106,8 @@ fun GameScreen(
     history: List<MonthReport> = emptyList(),
     onPolicy: (Trend, Int) -> Unit = { _, _ -> },
     onMeasure: (Measure) -> RejectReason? = { null },
+    onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
+    onAutomation: (Boolean, Boolean, Double) -> Unit = { _, _, _ -> },
     initialMenu: Menu? = null,
 ) {
     var request by remember { mutableStateOf<BuildRequest?>(null) }
@@ -171,6 +175,7 @@ fun GameScreen(
                             Menu.COSTS -> CostMenu(state, report, history, onFeeChange)
                             Menu.PLAN -> PlanMenu(state, onPolicy)
                             Menu.CITIZENS -> CitizensMenu(state, onMeasure)
+                            Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
                         }
                     }

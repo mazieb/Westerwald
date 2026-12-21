@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import io.github.mazieb.westerwald.game.Tech
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +62,7 @@ enum class Menu(val label: String) {
     COSTS("Kosten"),
     PLAN("Planung"),
     CITIZENS("Bürger"),
+    TECH("Technik"),
 }
 
 enum class DialogKind { PLANT, LINE, UPGRADE }
@@ -605,6 +608,62 @@ private fun KpiLine(icon: NewsIcon, tint: Color, label: String, value: String) {
         GlyphIcon(icon, tint, 18.dp)
         Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = tint)
+    }
+}
+
+@Composable
+fun TechMenu(
+    state: GameState,
+    onResearch: (Tech) -> RejectReason?,
+    onAutomation: (repair: Boolean, upgrade: Boolean, reserveMio: Double) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Neue Technik wirkt dauerhaft und lässt das Netz mit größeren Zahlen wachsen. Die Forschung dauert einige Monate.",
+            style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
+        )
+        SectionTitle("Automatik")
+        Card {
+            if (!state.has(Tech.SMART_METER)) {
+                Text("Wird mit „Smart Meter und Leitsystem“ freigeschaltet.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            } else {
+                Text("Die Automatik arbeitet am Monatsanfang und lässt die Geldreserve unangetastet.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(state.autoRepair, { onAutomation(!state.autoRepair, state.autoUpgrade, state.reserveMio) }, label = { Text("Reparieren") })
+                    FilterChip(state.autoUpgrade, { onAutomation(state.autoRepair, !state.autoUpgrade, state.reserveMio) }, label = { Text("Ausbauen") })
+                }
+                Text("Geldreserve", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.0, 2.0, 5.0, 10.0).forEach { r ->
+                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, state.autoUpgrade, r) }, label = { Text(Texts.mio(r)) })
+                    }
+                }
+            }
+        }
+        SectionTitle("Forschung")
+        Tech.entries.forEach { t ->
+            val left = state.research[t]
+            val locked = t.requires?.let { !state.has(it) } ?: false
+            val affordable = t.costMio <= state.budgetMio
+            val status: String? = when {
+                state.has(t) -> "erforscht"
+                left != null -> "läuft noch $left Monate"
+                locked -> "braucht ${t.requires?.label}"
+                !affordable -> "Geld fehlt"
+                else -> null
+            }
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlyphIcon(NewsIcon.STAR, if (state.has(t)) Pop.Green else Pop.Sun, 22.dp)
+                    Text(t.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text("${Texts.mio(t.costMio)} · ${t.months} Mon.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                }
+                Text(t.effect, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Button(onClick = { onResearch(t) }, enabled = status == null, modifier = Modifier.fillMaxWidth()) {
+                    Text(status ?: "Erforschen", maxLines = 1)
+                }
+            }
+        }
     }
 }
 

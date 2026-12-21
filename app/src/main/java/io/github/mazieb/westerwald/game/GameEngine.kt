@@ -86,6 +86,18 @@ object GameEngine {
     /** Anteil der installierten Heimspeicher-Leistung, der die Lastspitze senkt. */
     const val STORAGE_PEAK_SHAVING = 0.35
 
+    /** Tatsächliche Kapazität einer Leitung inklusive Technik. */
+    fun effLineKw(state: GameState, l: Line): Int = (l.capacityKw * if (state.has(Tech.HT_CONDUCTORS)) 1.25 else 1.0).roundToInt()
+
+    /** Tatsächliche Trafo-Leistung inklusive Technik (regelbare Ortsnetztrafos). */
+    fun effTrafoKw(state: GameState, st: Station): Int =
+        (st.transformerKw * if (st.kind == StationKind.SECONDARY && state.has(Tech.REGULATED_TRAFO)) 1.15 else 1.0).roundToInt()
+
+    /** Anteil der Heimspeicher-Leistung, der die Spitze kappt. */
+    fun storageShaving(state: GameState) = if (state.has(Tech.VPP)) 0.55 else STORAGE_PEAK_SHAVING
+
+    private fun riskFactor(state: GameState) = if (state.has(Tech.FORECAST_AI)) 0.6 else 1.0
+
     /** Verstärken einer Leitung ist günstiger als eine neue Trasse. */
     const val LINE_UPGRADE_COST_FACTOR = 0.7
 
@@ -201,7 +213,12 @@ object GameEngine {
             else {
                 val rooftop = Placement.isRooftop(order.type, st.kind)
                 val subsidy = if (order.type.isStorage) storageSubsidy(state) else 0.0
-                order.type.buildCostPerMw * order.capacityKw / 1000.0 * (if (rooftop) 1.2 else 1.0) * (1.0 - subsidy)
+                val tech = when {
+                    order.type == PlantType.SOLAR && state.has(Tech.AGRI_PV) -> 0.7
+                    order.type == PlantType.SEASONAL && state.has(Tech.HYDROGEN) -> 0.7
+                    else -> 1.0
+                }
+                order.type.buildCostPerMw * order.capacityKw / 1000.0 * (if (rooftop) 1.2 else 1.0) * (1.0 - subsidy) * tech
             }
         }
         is BuildOrder.BuildLine -> {
@@ -212,7 +229,7 @@ object GameEngine {
         }
         is BuildOrder.UpgradeTransformer -> {
             val st = state.station(order.stationId)
-            if (st == null) null else order.addKw / 1000.0 * upgradeCostPerMw(st.kind)
+            if (st == null) null else order.addKw / 1000.0 * upgradeCostPerMw(st.kind) * if (state.has(Tech.REGULATED_TRAFO)) 0.8 else 1.0
         }
         is BuildOrder.UpgradeLine -> state.lines.firstOrNull { it.id == order.lineId }?.let {
             lineCostMio(it.voltage, it.lengthM, order.addKw) * LINE_UPGRADE_COST_FACTOR
@@ -238,7 +255,7 @@ object GameEngine {
         if (seasonal == 0) return 0.0
         val renewable = state.plants.filter { it.type == PlantType.WIND || it.type == PlantType.SOLAR }.sumOf { it.capacityKw } +
             state.trendKw[Trend.PV].orEmpty().values.sum()
-        return min(1.0, renewable / (2.0 * seasonal))
+        return min(1.0, renewable / ((if (state.has(Tech.HYDROGEN)) 1.0 else 2.0) * seasonal))
     }
 
     private fun repairCost(fullCostMio: Double) =
@@ -340,10 +357,11 @@ object GameEngine {
         // Wärmepumpen laufen im Winter voll und im Sommer kaum.
         val heat = trendKw(state, Trend.HEAT_PUMP, stationId) * (0.5 + 0.5 * Rules.seasonFactor(state.monthOfYear))
         // Netzdienliche Heimspeicher kappen einen Teil der Spitze
-        val storage = trendKw(state, Trend.HOME_STORAGE, stationId) * STORAGE_PEAK_SHAVING
-        val extra = -storage + trendKw(state, Trend.WALLBOX, stationId) + trendKw(state, Trend.HOUSING, stationId) +
+        val storage = trendKw(state, Trend.HOME_STORAGE, stationId) * storageShaving(state)
+        val wallbox = trendKw(state, Trend.WALLBOX, stationId) * if (state.has(Tech.V2G)) 0.6 else 1.0
+        val extra = -storage + wallbox + trendKw(state, Trend.HOUSING, stationId) +
             Society.settlementKw(state, stationId)
-        return (organic + heat + extra) * (1 - state.savingFraction)
+        return (organic + heat + extra) * (1 - state.savingFraction) * (if (state.has(Tech.SMART_METER)) 0.97 else 1.0)
     }
 
     /** Erzeugung der Dach-PV an einer Ortsnetzstation im laufenden Monat in kW. */
@@ -370,7 +388,7 @@ object GameEngine {
             val old = state.trendKw[t].orEmpty()
             trends[t] = secondary.associate { st ->
                 val peak0 = state.baseLoadKw[st.id].orEmpty().values.sum()
-                st.id to ((old[st.id] ?: 0.0) + peak0 * t.monthlyRate * mult(t)).coerceAtMost(peak0 * t.cap)
+                st.id to ((old[st.id] ?: 0.0) + peak0 * t.monthlyRate * mult(t) * (if (t == Trend.PV && state.has(Tech.AGRI_PV)) 1.3 else 1.0)).coerceAtMost(peak0 * t.cap)
             }
         }
         val commerce = state.commerceKw
@@ -386,8 +404,64 @@ object GameEngine {
 
     private fun energyMwh(kw: Double) = kw / 1000.0 * Rules.HOURS_PER_MONTH * Rules.LOAD_FACTOR
 
-    fun endMonth(state: GameState, random: Random = Random.Default): MonthResult {
-        if (state.outcome != Outcome.RUNNING) return MonthResult(state, emptyReport(state))
+    // ---- Forschung und Automatik --------------------------------------------------------------
+
+    fun research(state: GameState, tech: Tech): PlaceResult {
+        if (state.outcome != Outcome.RUNNING) return PlaceResult.Rejected(RejectReason.GAME_OVER)
+        if (state.has(tech) || tech in state.research) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
+        tech.requires?.let { if (!state.has(it)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED) }
+        if (tech.costMio > state.budgetMio) return PlaceResult.Rejected(RejectReason.NOT_ENOUGH_MONEY)
+        return PlaceResult.Placed(state.copy(budgetMio = state.budgetMio - tech.costMio, research = state.research + (tech to tech.months)))
+    }
+
+    fun setAutomation(state: GameState, repair: Boolean = state.autoRepair, upgrade: Boolean = state.autoUpgrade, reserveMio: Double = state.reserveMio): GameState =
+        if (state.has(Tech.SMART_METER)) state.copy(autoRepair = repair, autoUpgrade = upgrade, reserveMio = reserveMio) else state
+
+    private const val AUTO_UTIL = 0.9
+
+    /** Die Automatik repariert und baut vorausschauend aus, ohne die Geldreserve anzutasten. */
+    fun autopilot(state: GameState): Pair<GameState, NewsItem?> {
+        if (!state.has(Tech.SMART_METER) || (!state.autoRepair && !state.autoUpgrade)) return state to null
+        var s = state
+        val done = mutableListOf<String>()
+        fun attempt(order: BuildOrder, label: String) {
+            if (s.projects.any { it.order == order }) return
+            val cost = orderCost(s, order) ?: return
+            if (s.budgetMio - cost < s.reserveMio) return
+            (place(s, order, Quality.SOLID) as? PlaceResult.Placed)?.let { s = it.state; done += label }
+        }
+        if (state.autoRepair) {
+            for (st in state.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }) attempt(BuildOrder.RepairStation(st.id), "Trafo ${st.name} repariert")
+            for (l in state.lines.filter { it.outageMonthsLeft > 0 }) attempt(BuildOrder.RepairLine(l.id), "Leitung repariert")
+            for (p in state.plants.filter { it.outageMonthsLeft > 0 }) attempt(BuildOrder.RepairPlant(p.id), "${p.type.label} repariert")
+        }
+        if (state.autoUpgrade) {
+            val soon = Planner.stationOverloads(state, 12).map { it.stationId }.toSet()
+            for (st in state.stations.filter { it.kind != StationKind.INFEED && it.outageMonthsLeft == 0 }) {
+                if (s.projects.any { (it.order as? BuildOrder.UpgradeTransformer)?.stationId == st.id }) continue
+                if ((state.lastTrafoUtil[st.id] ?: 0.0) < AUTO_UTIL && st.id !in soon) continue
+                val r = Placement.upgradeRange(st.kind)
+                val add = ((st.transformerKw / 2) / r.step * r.step).coerceIn(r.min, r.max)
+                attempt(BuildOrder.UpgradeTransformer(st.id, add), "Trafo ${st.name} ausgebaut")
+            }
+            for (l in state.lines.filter { it.outageMonthsLeft == 0 }) {
+                if (s.projects.any { (it.order as? BuildOrder.UpgradeLine)?.lineId == l.id }) continue
+                if ((state.lastLineUtil[l.id] ?: 0.0) < AUTO_UTIL) continue
+                val step = Placement.lineRange(l.voltage).step
+                val add = ((l.capacityKw / 2) / step * step).coerceAtLeast(step)
+                attempt(BuildOrder.UpgradeLine(l.id, add), "Leitung verstärkt")
+            }
+        }
+        val news = if (done.isEmpty()) null else NewsItem(
+            state.month, NewsIcon.WRENCH, NewsTone.INFO, "Automatik: ${done.size} Aufträge",
+            done.take(4).joinToString(", ") + if (done.size > 4) " und ${done.size - 4} weitere." else ".",
+        )
+        return s to news
+    }
+
+    fun endMonth(initial: GameState, random: Random = Random.Default): MonthResult {
+        if (initial.outcome != Outcome.RUNNING) return MonthResult(initial, emptyReport(initial))
+        val (state, autoNews) = autopilot(initial)
         val monthOfYear = state.monthOfYear
         val events = mutableListOf<GameEvent>()
 
@@ -419,7 +493,8 @@ object GameEngine {
         for (p in state.plants.filter { it.outageMonthsLeft == 0 }) {
             val st = stationById.getValue(p.stationId)
             val charge = if (p.type == PlantType.SEASONAL) seasonalCharge(state) else 1.0
-            val kw = (p.capacityKw * p.type.availability(monthOfYear) * charge).roundToInt()
+            val vpp = if (p.type == PlantType.BATTERY && state.has(Tech.VPP)) 1.5 else 1.0
+            val kw = (p.capacityKw * p.type.availability(monthOfYear) * charge * vpp).roundToInt()
             if (kw > 0) {
                 supplies += PowerFlow.Supply(p.id, bus(st.id, Placement.voltage(p.type, st.kind)), kw, p.type.marginalCostPerMwh)
             }
@@ -438,7 +513,7 @@ object GameEngine {
         // 3. Leitungen und Transformatoren in Betrieb
         val edges = mutableListOf<PowerFlow.LineCap>()
         val activeLines = state.lines.filter { it.outageMonthsLeft == 0 }
-        for (l in activeLines) edges += PowerFlow.LineCap(l.id, bus(l.from, l.voltage), bus(l.to, l.voltage), l.capacityKw)
+        for (l in activeLines) edges += PowerFlow.LineCap(l.id, bus(l.from, l.voltage), bus(l.to, l.voltage), effLineKw(state, l))
         val trafoEdgeIds = HashMap<String, Int>()
         state.stations.forEachIndexed { i, st ->
             val (upper, lower) = when (st.kind) {
@@ -448,7 +523,7 @@ object GameEngine {
             }
             val id = TRAFO_ID_BASE + i
             trafoEdgeIds[st.id] = id
-            if (st.outageMonthsLeft == 0) edges += PowerFlow.LineCap(id, bus(st.id, upper), bus(st.id, lower), st.transformerKw)
+            if (st.outageMonthsLeft == 0) edges += PowerFlow.LineCap(id, bus(st.id, upper), bus(st.id, lower), effTrafoKw(state, st))
         }
 
         val flow = PowerFlow.solve(demand, supplies, edges)
@@ -515,6 +590,7 @@ object GameEngine {
         val anger = Society.moveAnger(state.anger, targets)
         val news = mutableListOf<NewsItem>()
         news += Society.angerNews(state.month, state.anger, anger)
+        autoNews?.let { news += it }
 
         // 6. Bürgermeister
         val weights = reports.associate { it.stationId to (state.residents[it.stationId] ?: 1.0).coerceAtLeast(1.0) }
@@ -532,7 +608,7 @@ object GameEngine {
 
         // 7. Auslastung und Engpässe
         val lineUtil = activeLines.associate { l ->
-            l.id to if (l.capacityKw == 0) 0.0 else (flow.lineLoadKw[l.id] ?: 0).toDouble() / l.capacityKw
+            l.id to if (l.capacityKw == 0) 0.0 else (flow.lineLoadKw[l.id] ?: 0).toDouble() / effLineKw(state, l)
         }
         lineUtil.filterValues { it >= 0.999 }.keys.forEach { events += GameEvent.CongestedLine(it) }
         val trafoUtil = HashMap<String, Double>()
@@ -543,7 +619,7 @@ object GameEngine {
             } else {
                 flow.lineLoadKw[trafoEdgeIds.getValue(st.id)] ?: 0
             }
-            trafoUtil[st.id] = load.toDouble() / st.transformerKw
+            trafoUtil[st.id] = load.toDouble() / effTrafoKw(state, st)
         }
         trafoUtil.filterValues { it >= 0.999 }.keys.forEach { events += GameEvent.CongestedTransformer(it) }
 
@@ -551,7 +627,7 @@ object GameEngine {
         val plants = state.plants.map { p ->
             when {
                 p.outageMonthsLeft > 0 -> p.copy(outageMonthsLeft = p.outageMonthsLeft - 1)
-                random.nextDouble() < failureRisk(true, p.quality) -> {
+                random.nextDouble() < failureRisk(true, p.quality) * riskFactor(state) -> {
                     val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.PlantFailed(p.id, months)
                     p.copy(outageMonthsLeft = months)
@@ -562,7 +638,7 @@ object GameEngine {
         val lines = state.lines.map { l ->
             when {
                 l.outageMonthsLeft > 0 -> l.copy(outageMonthsLeft = l.outageMonthsLeft - 1)
-                random.nextDouble() < failureRisk(false, l.quality) -> {
+                random.nextDouble() < failureRisk(false, l.quality) * riskFactor(state) -> {
                     val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.LineFailed(l.id, months)
                     l.copy(outageMonthsLeft = months)
@@ -579,7 +655,7 @@ object GameEngine {
                         "Der Strom von außen fällt einen Monat aus. Eigene Kraftwerke und Dach-PV halten das Licht an. Je unabhängiger, desto weniger Dunkelheit.")
                     st.copy(outageMonthsLeft = 1)
                 }
-                st.kind != StationKind.INFEED && random.nextDouble() < transformerFailureRisk(st.quality) -> {
+                st.kind != StationKind.INFEED && random.nextDouble() < transformerFailureRisk(st.quality) * riskFactor(state) -> {
                     val months = Rules.OUTAGE_MONTHS
                     events += GameEvent.TransformerFailed(st.id, months)
                     st.copy(outageMonthsLeft = months)
@@ -671,7 +747,15 @@ object GameEngine {
                 "Eine Klage der Anwohner verzögert eine Baustelle um einen Monat. Gegenmittel: Bürger-Menü.")
         }
 
+        val finishedTech = state.research.filterValues { it <= 1 }.keys
+        for (t in finishedTech) {
+            news += NewsItem(state.month, NewsIcon.STAR, NewsTone.GOOD, "Erforscht: ${t.label}", t.effect, big = true)
+        }
         val newState0 = advanceTrends(state).copy(
+            techs = state.techs + finishedTech,
+            research = state.research.filterValues { it > 1 }.mapValues { it.value - 1 },
+            lastLineUtil = lineUtil,
+            lastTrafoUtil = trafoUtil,
             month = newMonth,
             budgetMio = budgetAfter,
             stations = stations.map { if (it.id in repairedStations) it.copy(outageMonthsLeft = 0) else it },
