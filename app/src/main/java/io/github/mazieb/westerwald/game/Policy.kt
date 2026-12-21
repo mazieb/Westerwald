@@ -31,6 +31,11 @@ enum class Trend(val label: String, val effect: String, val monthlyRate: Double,
         "Je mehr Flächen, desto öfter siedeln sich Betriebe an: Arbeitsplätze und Steuern, aber viel Last am Umspannwerk.",
         0.0, 0.0,
     ),
+    HOME_STORAGE(
+        "Heimspeicher und Großspeicher",
+        "Netzdienliche Heimspeicher kappen Lastspitzen am Abend und im Winter. Dazu werden Großbatterien und Saisonspeicher beim Bauen günstiger (Stufe 2: −20 %, Stufe 3: −40 %).",
+        0.003, 0.5,
+    ),
     SAVING(
         "Stromsparen",
         "Senkt die Last überall und damit Engpässe, aber auch deine Einnahmen.",
@@ -53,6 +58,7 @@ object Policy {
         Trend.HEAT_PUMP -> listOf(0.0, 0.0, 0.04, 0.10)
         Trend.HOUSING -> listOf(0.0, 0.0, 0.01, 0.03)
         Trend.COMMERCE -> listOf(0.0, 0.0, 0.02, 0.05)
+        Trend.HOME_STORAGE -> listOf(0.0, 0.0, 0.03, 0.08)
         Trend.SAVING -> listOf(0.0, 0.0, 0.02, 0.06)
     }[level.coerceIn(0, MAX_LEVEL)]
 
@@ -63,6 +69,7 @@ object Policy {
         Trend.HEAT_PUMP -> listOf(0.0, 0.0, 2.0, 1.0)
         Trend.HOUSING -> listOf(-2.0, 0.0, 1.0, 0.0) // Bauland ärgert niemanden direkt; Bauwut kommt über die Wutbürger
         Trend.COMMERCE -> listOf(-2.0, 0.0, 2.0, 1.0) // Arbeitsplätze freuen den Bürgermeister
+        Trend.HOME_STORAGE -> listOf(0.0, 0.0, 1.0, 2.0)
         Trend.SAVING -> listOf(0.0, 0.0, 2.0, 3.0)
     }[level.coerceIn(0, MAX_LEVEL)]
 }

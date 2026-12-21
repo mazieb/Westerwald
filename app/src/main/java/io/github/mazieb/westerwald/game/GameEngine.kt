@@ -83,6 +83,9 @@ object GameEngine {
     /** Transformatoren werden im Netzmodell als Kanten mit diesen IDs geführt. */
     private const val TRAFO_ID_BASE = 1_000_000
 
+    /** Anteil der installierten Heimspeicher-Leistung, der die Lastspitze senkt. */
+    const val STORAGE_PEAK_SHAVING = 0.35
+
     fun start(level: LevelConfig): GameState {
         val ids = level.lines.map { it.id } + level.plants.map { it.id }
         val loads = HashMap<String, MutableMap<BuildingType, Double>>()
@@ -176,7 +179,8 @@ object GameEngine {
             if (st == null) null
             else {
                 val rooftop = Placement.isRooftop(order.type, st.kind)
-                order.type.buildCostPerMw * order.capacityKw / 1000.0 * (if (rooftop) 1.2 else 1.0)
+                val subsidy = if (order.type.isStorage) storageSubsidy(state) else 0.0
+                order.type.buildCostPerMw * order.capacityKw / 1000.0 * (if (rooftop) 1.2 else 1.0) * (1.0 - subsidy)
             }
         }
         is BuildOrder.BuildLine -> {
@@ -195,6 +199,22 @@ object GameEngine {
             ?.let { repairCost(lineCostMio(it.voltage, it.lengthM, it.capacityKw)) }
         is BuildOrder.RepairStation -> state.station(order.stationId)?.takeIf { it.outageMonthsLeft > 0 }
             ?.takeIf { it.kind != StationKind.INFEED }?.let { repairCost(it.transformerKw / 1000.0 * upgradeCostPerMw(it.kind) * 5) }
+    }
+
+    /** Förderung der Baukosten für Großspeicher je nach Politikstufe. */
+    fun storageSubsidy(state: GameState): Double = when (state.policy[Trend.HOME_STORAGE] ?: Policy.DEFAULT_LEVEL) {
+        2 -> 0.2
+        3 -> 0.4
+        else -> 0.0
+    }
+
+    /** Saisonspeicher laden nur mit Überschuss: Anteil, zu dem sie bei dieser Erzeugung gefüllt sind (0..1). */
+    private fun seasonalCharge(state: GameState): Double {
+        val seasonal = state.plants.filter { it.type == PlantType.SEASONAL }.sumOf { it.capacityKw }
+        if (seasonal == 0) return 0.0
+        val renewable = state.plants.filter { it.type == PlantType.WIND || it.type == PlantType.SOLAR }.sumOf { it.capacityKw } +
+            state.trendKw[Trend.PV].orEmpty().values.sum()
+        return min(1.0, renewable / (2.0 * seasonal))
     }
 
     private fun repairCost(fullCostMio: Double) =
@@ -287,7 +307,9 @@ object GameEngine {
         } * season
         // Wärmepumpen laufen im Winter voll und im Sommer kaum.
         val heat = trendKw(state, Trend.HEAT_PUMP, stationId) * (0.5 + 0.5 * Rules.seasonFactor(state.monthOfYear))
-        val extra = trendKw(state, Trend.WALLBOX, stationId) + trendKw(state, Trend.HOUSING, stationId) +
+        // Netzdienliche Heimspeicher kappen einen Teil der Spitze
+        val storage = trendKw(state, Trend.HOME_STORAGE, stationId) * STORAGE_PEAK_SHAVING
+        val extra = -storage + trendKw(state, Trend.WALLBOX, stationId) + trendKw(state, Trend.HOUSING, stationId) +
             Society.settlementKw(state, stationId)
         return (organic + heat + extra) * (1 - state.savingFraction)
     }
@@ -310,7 +332,7 @@ object GameEngine {
         fun mult(t: Trend) = Policy.multiplier(state.policy[t] ?: Policy.DEFAULT_LEVEL)
         val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
         // Wohn- und Gewerbegebiete wachsen nicht stetig, sondern als einzelne Ansiedlungen (siehe Society).
-        val perStation = listOf(Trend.PV, Trend.WALLBOX, Trend.HEAT_PUMP)
+        val perStation = listOf(Trend.PV, Trend.WALLBOX, Trend.HEAT_PUMP, Trend.HOME_STORAGE)
         val trends = HashMap<Trend, Map<String, Double>>()
         for (t in perStation) {
             val old = state.trendKw[t].orEmpty()
@@ -364,7 +386,8 @@ object GameEngine {
         val stationById = state.stations.associateBy { it.id }
         for (p in state.plants.filter { it.outageMonthsLeft == 0 }) {
             val st = stationById.getValue(p.stationId)
-            val kw = (p.capacityKw * p.type.availability(monthOfYear)).roundToInt()
+            val charge = if (p.type == PlantType.SEASONAL) seasonalCharge(state) else 1.0
+            val kw = (p.capacityKw * p.type.availability(monthOfYear) * charge).roundToInt()
             if (kw > 0) {
                 supplies += PowerFlow.Supply(p.id, bus(st.id, Placement.voltage(p.type, st.kind)), kw, p.type.marginalCostPerMwh)
             }

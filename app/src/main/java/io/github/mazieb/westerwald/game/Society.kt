@@ -177,6 +177,8 @@ object Society {
         PlantType.GAS -> 450.0
         PlantType.WIND -> 10.0
         PlantType.SOLAR -> 0.0
+        PlantType.BATTERY -> 60.0
+        PlantType.SEASONAL -> 30.0
     }
 
     private fun mwh(kw: Double) = kw / 1000.0 * Rules.HOURS_PER_MONTH * Rules.LOAD_FACTOR
@@ -532,6 +534,10 @@ object Society {
                 "${order.capacityKw} kW Windstrom, vor allem im Winter. Kaum CO₂, aber Anwohner sehen es.")
             PlantType.GAS -> NewsItem(month, NewsIcon.FLAME, NewsTone.INFO, "Gaskraftwerk läuft",
                 "${order.capacityKw} kW regelbare Leistung. Sie springt ein, wenn Sonne und Wind fehlen, stößt aber CO₂ aus.")
+            PlantType.BATTERY -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Großbatterie am Netz",
+                "${order.capacityKw} kW Speicher: fängt Lastspitzen ab und füllt sich, wenn Sonne und Wind Überschuss liefern.")
+            PlantType.SEASONAL -> NewsItem(month, NewsIcon.LEAF, NewsTone.GOOD, "Saisonspeicher in Betrieb",
+                "${order.capacityKw} kW Wasserstoffspeicher: Sommerstrom wird für den Winter aufgehoben. Er braucht Überschuss aus Wind und Solar.", big = true)
             PlantType.COAL -> NewsItem(month, NewsIcon.FLAME, NewsTone.WARN, "Kohlekraftwerk in Betrieb",
                 "${order.capacityKw} kW billiger Strom, aber viel CO₂ und Dreck für die Nachbarn.")
         }

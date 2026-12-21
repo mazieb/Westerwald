@@ -336,7 +336,7 @@ private fun MapLegend(modifier: Modifier = Modifier) {
                 LegendItem(utilizationColor(1.0), "voll", line = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlantType.entries.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
+                PlantType.entries.filter { it != PlantType.SEASONAL }.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Pop.Housing, "Wohnen")
@@ -352,6 +352,8 @@ private fun shortName(type: PlantType): String = when (type) {
     PlantType.GAS -> "Gas"
     PlantType.WIND -> "Wind"
     PlantType.SOLAR -> "Solar"
+    PlantType.BATTERY -> "Batterie"
+    PlantType.SEASONAL -> "H₂-Speicher"
 }
 
 @Composable

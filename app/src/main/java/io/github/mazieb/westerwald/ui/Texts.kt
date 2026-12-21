@@ -41,6 +41,8 @@ object Texts {
         PlantType.GAS -> "Zuverlässig, sauberer, teurer Brennstoff"
         PlantType.WIND -> "Sauber, im Winter stärker, schwankt"
         PlantType.SOLAR -> "Sauber und schnell gebaut, im Sommer stärker"
+        PlantType.BATTERY -> "Fängt Lastspitzen ab, speist zu Spitzenzeiten ein. Stabilisiert das Netz, ersetzt aber keine Erzeugung"
+        PlantType.SEASONAL -> "Hebt Sommerstrom für den Winter auf. Lädt nur mit Überschuss aus Wind und Solar, teuer und langsam gebaut"
     }
 
     fun reason(reason: RejectReason): String = when (reason) {

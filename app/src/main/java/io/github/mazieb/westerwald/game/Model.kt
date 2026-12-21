@@ -102,7 +102,13 @@ enum class PlantType(
     COAL("Kohlekraftwerk", "K", 1.5, 0.004, 40, 36, 3.0, 2500.0),
     GAS("Gaskraftwerk", "G", 0.9, 0.003, 60, 18, 1.0, 1500.0),
     WIND("Windpark", "W", 1.6, 0.002, 0, 12, 0.6, 1000.0),
-    SOLAR("Solaranlage", "S", 0.9, 0.001, 0, 6, 0.0, 0.0);
+    SOLAR("Solaranlage", "S", 0.9, 0.001, 0, 6, 0.0, 0.0),
+    /** Großbatterie: speist zu Spitzenzeiten ein, lädt bei Überschuss. Stabilisiert das Netz. */
+    BATTERY("Großbatterie", "B", 0.6, 0.002, 15, 9, 0.0, 0.0),
+    /** Saisonspeicher (Wasserstoff): Sommerstrom für den Winter. Braucht Erzeugungsüberschuss zum Laden. */
+    SEASONAL("Saisonspeicher", "H", 1.8, 0.003, 50, 18, 0.0, 0.0);
+
+    val isStorage: Boolean get() = this == BATTERY || this == SEASONAL
 
     /** Anteil der Nennleistung, der im Durchschnitt des jeweiligen Monats nutzbar ist. */
     fun availability(monthOfYear: Int): Double {
@@ -111,6 +117,8 @@ enum class PlantType(
             COAL, GAS -> 0.90
             WIND -> 0.30 + 0.08 * season
             SOLAR -> 0.12 - 0.08 * season
+            BATTERY -> 0.40
+            SEASONAL -> (0.25 + 0.30 * season).coerceAtLeast(0.0)
         }
     }
 }
@@ -128,8 +136,14 @@ object Placement {
             PlantType.GAS -> KwRange(2_000, 30_000, 1_000)
             PlantType.WIND -> KwRange(1_500, 24_000, 1_500)
             PlantType.SOLAR -> KwRange(500, 10_000, 500)
+            PlantType.BATTERY -> KwRange(1_000, 20_000, 1_000)
+            PlantType.SEASONAL -> KwRange(2_000, 20_000, 2_000)
         }
-        StationKind.SECONDARY -> if (type == PlantType.SOLAR) KwRange(20, 400, 20) else null
+        StationKind.SECONDARY -> when (type) {
+            PlantType.SOLAR -> KwRange(20, 400, 20)
+            PlantType.BATTERY -> KwRange(50, 500, 50)
+            else -> null
+        }
         StationKind.INFEED -> null
     }
 

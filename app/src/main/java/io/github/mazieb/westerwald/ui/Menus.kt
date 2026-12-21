@@ -548,6 +548,7 @@ fun PlanMenu(state: GameState, onPolicy: (Trend, Int) -> Unit) {
                     Trend.HEAT_PUMP -> "Wärmepumpen: +${Texts.power(state.trendKw[Trend.HEAT_PUMP].orEmpty().values.sum())} im Winter"
                     Trend.HOUSING -> "${state.settlements.count { it.kind == SettlementKind.HOUSING }} Neubaugebiete, ${Society.settlementResidents(state)} neue Einwohner"
                     Trend.COMMERCE -> "${state.settlements.count { it.kind != SettlementKind.HOUSING }} neue Betriebe, ${Society.settlementJobs(state)} Arbeitsplätze"
+                    Trend.HOME_STORAGE -> "Heimspeicher: ${Texts.power(state.trendKw[Trend.HOME_STORAGE].orEmpty().values.sum())} installiert, kappt ${Texts.power(state.trendKw[Trend.HOME_STORAGE].orEmpty().values.sum() * io.github.mazieb.westerwald.game.GameEngine.STORAGE_PEAK_SHAVING)} Spitzenlast"
                     Trend.SAVING -> "Eingespart: ${(state.savingFraction * 100).roundToInt()} % der Last"
                 }
                 Text("Stand: $now", style = MaterialTheme.typography.labelSmall, color = Bp.Accent)
@@ -572,6 +573,7 @@ private fun benefit(trend: Trend, state: GameState): String? {
         }
         Trend.HOUSING -> "Neue Einwohner zahlen Gebühren und Steuern. Sie kommen eher, wenn Strom sicher, billig und grün ist."
         Trend.COMMERCE -> "Betriebe bringen Arbeitsplätze und Steuern. Sie kommen, wenn das Umspannwerk Reserven hat."
+        Trend.HOME_STORAGE -> "Weniger Spitzenlast heißt weniger Trafo-Ausbau. Auch Großbatterien und Saisonspeicher sind dann ${(GameEngine.storageSubsidy(state) * 100).roundToInt()} % günstiger. Saisonspeicher brauchen Wind- und Solar-Überschuss."
         Trend.SAVING -> null
     }
 }
