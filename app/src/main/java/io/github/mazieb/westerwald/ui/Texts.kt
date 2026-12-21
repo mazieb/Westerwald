@@ -62,11 +62,14 @@ object Texts {
     }
 
     fun outcomeText(outcome: Outcome): String = when (outcome) {
-        Outcome.REELECTED -> "Die Bürger und der Bürgermeister vertrauen dir. Das Netz hat die Amtszeit überstanden."
+        Outcome.REELECTED -> "Die Bürger und der Bürgermeister vertrauen dir. Das Netz hat die Amtszeit überstanden. Weiter geht's mit der nächsten Runde: dasselbe Netz, mehr Startgeld, aber die Last wächst schneller."
         Outcome.VOTED_OUT -> "Das Vertrauen war am Ende der Amtszeit zu gering. Zu viele Ausfälle oder zu hohe Gebühren?"
         Outcome.BANKRUPT -> "Die Gemeinde hat zu viele Schulden und kann nichts mehr bezahlen."
         Outcome.RUNNING -> ""
     }
+
+    private fun line(state: GameState, id: Int): String =
+        state.lines.firstOrNull { it.id == id }?.let { "${state.station(it.from)?.name ?: it.from} – ${state.station(it.to)?.name ?: it.to}" } ?: "?"
 
     fun projectName(o: BuildOrder, state: GameState): String {
         fun st(id: String) = state.station(id)?.name ?: id
@@ -74,6 +77,7 @@ object Texts {
             is BuildOrder.BuildPlant -> "${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
             is BuildOrder.BuildLine -> "Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
             is BuildOrder.UpgradeTransformer -> "Trafo ${st(o.stationId)} +${power(o.addKw)}"
+            is BuildOrder.UpgradeLine -> "Leitung ${line(state, o.lineId)} verstärken +${power(o.addKw)}"
             is BuildOrder.RepairPlant -> "Reparatur ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}"
             is BuildOrder.RepairLine -> "Reparatur Leitung"
             is BuildOrder.RepairStation -> "Reparatur Trafo ${st(o.stationId)}"
@@ -114,6 +118,7 @@ SO GEHT'S
                 is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
                 is BuildOrder.BuildLine -> "Fertig: Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
                 is BuildOrder.UpgradeTransformer -> "Fertig: Trafo ${st(o.stationId)} +${power(o.addKw)}"
+                is BuildOrder.UpgradeLine -> "Fertig: Leitung ${line(state, o.lineId) } verstärkt +${power(o.addKw)}"
                 is BuildOrder.RepairPlant -> "Repariert: ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}"
                 is BuildOrder.RepairLine -> "Repariert: Leitung ${line(o.lineId) ?: ""}"
                 is BuildOrder.RepairStation -> "Repariert: Trafo ${st(o.stationId)}"

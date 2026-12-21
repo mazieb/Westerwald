@@ -75,6 +75,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onFeeChange = viewModel::setFee,
         onPlace = viewModel::place,
         onRestart = viewModel::restart,
+        onNextRound = viewModel::nextRound,
         modifier = modifier,
         showIntro = viewModel.showIntro,
         onDismissIntro = viewModel::dismissIntro,
@@ -96,6 +97,7 @@ fun GameScreen(
     onPlace: (BuildOrder, Quality) -> RejectReason?,
     onRestart: () -> Unit,
     modifier: Modifier = Modifier,
+    onNextRound: () -> Unit = onRestart,
     focus: MapFocus? = null,
     showIntro: Boolean = false,
     onDismissIntro: () -> Unit = {},
@@ -159,6 +161,7 @@ fun GameScreen(
                 if (menu != null) {
                     Surface(Modifier.fillMaxSize(), color = Bp.Background) {
                         when (menu) {
+                            Menu.BOTTLENECKS -> BottleneckMenu(state, report, onPlace, onShow = ::showOnMap)
                             Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace)
                             Menu.NETWORK -> NetworkMenu(
                                 state, report,
@@ -220,7 +223,13 @@ fun GameScreen(
             onDismissRequest = {},
             title = { Text(Texts.outcomeTitle(state.outcome)) },
             text = { Text(Texts.outcomeText(state.outcome)) },
-            confirmButton = { TextButton(onClick = onRestart) { Text("Neu starten") } },
+            confirmButton = {
+                if (state.outcome == Outcome.REELECTED) TextButton(onClick = onNextRound) { Text("Nächste Runde") }
+                else TextButton(onClick = onRestart) { Text("Neu starten") }
+            },
+            dismissButton = if (state.outcome == Outcome.REELECTED) {
+                { TextButton(onClick = onRestart) { Text("Neu starten") } }
+            } else null,
         )
     }
 }
@@ -241,7 +250,8 @@ private fun StatusBar(state: GameState) {
             val left = (state.termMonths - state.month).coerceAtLeast(0)
             Meter("Vertrauen", state.mayorTrust, trustColor(state.mayorTrust), "/${Rules.REELECTION_TRUST.roundToInt()}")
             Text(
-                "ZIEL: Wiederwahl mit mind. ${Rules.REELECTION_TRUST.roundToInt()} % Vertrauen. Noch $left Monate.",
+                (if (state.round > 1) "RUNDE ${state.round} · " else "") +
+                    "ZIEL: Wiederwahl mit mind. ${Rules.REELECTION_TRUST.roundToInt()} % Vertrauen. Noch $left Monate.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Bp.Accent,
             )
@@ -459,6 +469,7 @@ private fun SelectionInfo(
                 style = MaterialTheme.typography.bodySmall,
             )
             if (line.outageMonthsLeft > 0) RepairButton(state, BuildOrder.RepairLine(line.id), "Leitung reparieren", onPlace)
+            else LineUpgradeButtons(state, line, onPlace)
         }
         null -> Text(
             "Tippe auf eine Station, Leitung oder Ansiedlung. Zoome mit zwei Fingern: weit weg siehst du das 110-kV-Netz, nah dran Straßen und Häuser.",

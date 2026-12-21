@@ -86,6 +86,27 @@ object GameEngine {
     /** Anteil der installierten Heimspeicher-Leistung, der die Lastspitze senkt. */
     const val STORAGE_PEAK_SHAVING = 0.35
 
+    /** Verstärken einer Leitung ist günstiger als eine neue Trasse. */
+    const val LINE_UPGRADE_COST_FACTOR = 0.7
+
+    const val NEXT_TERM_MONTHS = 48
+
+    /** Nach der Wiederwahl: neue Amtszeit mit etwas Startgeld, aber schnellerem Wachstum und weniger Vertrauensvorschuss. */
+    fun nextTerm(state: GameState): GameState {
+        if (state.outcome != Outcome.REELECTED) return state
+        val round = state.round + 1
+        val news = NewsItem(state.month, NewsIcon.STAR, NewsTone.GOOD, "Runde $round beginnt",
+            "Wiedergewählt! Neue Amtszeit: ${NEXT_TERM_MONTHS} Monate. Du bekommst 3 Mio. € Startgeld, aber die Last wächst schneller und das Vertrauen startet niedriger.", big = true)
+        return state.copy(
+            outcome = Outcome.RUNNING,
+            round = round,
+            termMonths = state.month + NEXT_TERM_MONTHS,
+            budgetMio = state.budgetMio + 3.0,
+            mayorTrust = min(state.mayorTrust, 65.0),
+            news = (state.news + news).takeLast(Society.NEWS_LIMIT),
+        )
+    }
+
     fun start(level: LevelConfig): GameState {
         val ids = level.lines.map { it.id } + level.plants.map { it.id }
         val loads = HashMap<String, MutableMap<BuildingType, Double>>()
@@ -193,6 +214,9 @@ object GameEngine {
             val st = state.station(order.stationId)
             if (st == null) null else order.addKw / 1000.0 * upgradeCostPerMw(st.kind)
         }
+        is BuildOrder.UpgradeLine -> state.lines.firstOrNull { it.id == order.lineId }?.let {
+            lineCostMio(it.voltage, it.lengthM, order.addKw) * LINE_UPGRADE_COST_FACTOR
+        }
         is BuildOrder.RepairPlant -> state.plants.firstOrNull { it.id == order.plantId && it.outageMonthsLeft > 0 }
             ?.let { repairCost(it.type.buildCostPerMw * it.capacityKw / 1000.0) }
         is BuildOrder.RepairLine -> state.lines.firstOrNull { it.id == order.lineId && it.outageMonthsLeft > 0 }
@@ -237,6 +261,10 @@ object GameEngine {
                 lineMonths(v, distanceM(a, b))
             }
             is BuildOrder.UpgradeTransformer -> upgradeMonths((state.station(order.stationId) ?: return null).kind)
+            is BuildOrder.UpgradeLine -> {
+                val l = state.lines.firstOrNull { it.id == order.lineId } ?: return null
+                max(1, lineMonths(l.voltage, l.lengthM) / 2)
+            }
             is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation -> return Rules.REPAIR_MONTHS
         }
         return if (quality == Quality.SHODDY) max(1, ceil(base * Rules.SHODDY_TIME_FACTOR).toInt()) else base
@@ -258,6 +286,10 @@ object GameEngine {
                 val v = Placement.lineVoltage(a.kind, b.kind) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
                 val range = Placement.lineRange(v)
                 if (order.capacityKw !in range.min..range.max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
+            }
+            is BuildOrder.UpgradeLine -> {
+                val l = state.lines.firstOrNull { it.id == order.lineId } ?: return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
+                if (order.addKw < 1 || order.addKw > Placement.lineRange(l.voltage).max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
             }
             is BuildOrder.UpgradeTransformer -> {
                 val st = state.station(order.stationId) ?: return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
@@ -303,7 +335,7 @@ object GameEngine {
     fun stationLoadKw(state: GameState, stationId: String): Double {
         val season = 1 + Rules.DEMAND_SEASON_AMPLITUDE * Rules.seasonFactor(state.monthOfYear)
         val organic = state.baseLoadKw[stationId].orEmpty().entries.sumOf { (type, kw) ->
-            kw * (1 + type.growthPerMonth).pow(state.month)
+            kw * (1 + type.growthPerMonth * state.growthBoost).pow(state.month)
         } * season
         // Wärmepumpen laufen im Winter voll und im Sommer kaum.
         val heat = trendKw(state, Trend.HEAT_PUMP, stationId) * (0.5 + 0.5 * Rules.seasonFactor(state.monthOfYear))
@@ -320,7 +352,7 @@ object GameEngine {
 
     fun externalLoadKw(state: GameState, st: Station): Double {
         val season = 1 + Rules.DEMAND_SEASON_AMPLITUDE * Rules.seasonFactor(state.monthOfYear)
-        val organic = st.externalLoadKw * (1 + state.externalGrowthPerMonth).pow(state.month)
+        val organic = st.externalLoadKw * (1 + state.externalGrowthPerMonth * state.growthBoost).pow(state.month)
         return (organic + state.commerceKw + Society.settlementKw(state, st.id)) * season * (1 - state.savingFraction)
     }
 
@@ -564,6 +596,7 @@ object GameEngine {
         val repairedPlants = mutableSetOf<Int>()
         val repairedLines = mutableSetOf<Int>()
         val repairedStations = mutableSetOf<String>()
+        val upgradedLines = HashMap<Int, Int>()
         for (project in state.projects) {
             val left = project.monthsLeft - 1
             if (left > 0) {
@@ -597,6 +630,7 @@ object GameEngine {
                 is BuildOrder.RepairPlant -> repairedPlants += o.plantId
                 is BuildOrder.RepairLine -> repairedLines += o.lineId
                 is BuildOrder.RepairStation -> repairedStations += o.stationId
+                is BuildOrder.UpgradeLine -> upgradedLines[o.lineId] = (upgradedLines[o.lineId] ?: 0) + o.addKw
                 is BuildOrder.UpgradeTransformer -> {
                     stations = stations.map {
                         if (it.id == o.stationId) it.copy(transformerKw = it.transformerKw + o.addKw, quality = project.quality) else it
@@ -641,7 +675,10 @@ object GameEngine {
             month = newMonth,
             budgetMio = budgetAfter,
             stations = stations.map { if (it.id in repairedStations) it.copy(outageMonthsLeft = 0) else it },
-            lines = (lines + builtLines).map { if (it.id in repairedLines) it.copy(outageMonthsLeft = 0) else it },
+            lines = (lines + builtLines).map {
+                val l = if (it.id in repairedLines) it.copy(outageMonthsLeft = 0) else it
+                upgradedLines[l.id]?.let { add -> l.copy(capacityKw = l.capacityKw + add) } ?: l
+            },
             plants = (plants + builtPlants).map { if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it },
             projects = ongoingFinal,
             mood = newMood,

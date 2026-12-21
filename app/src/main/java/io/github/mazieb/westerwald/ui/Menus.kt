@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
@@ -53,6 +54,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class Menu(val label: String) {
+    BOTTLENECKS("Engpässe"),
     BUILD("Bauen"),
     NETWORK("Netz"),
     COSTS("Kosten"),
@@ -100,7 +102,7 @@ fun MenuBar(selected: Menu?, onSelect: (Menu?) -> Unit) {
             ) {
                 Text(
                     m?.label ?: "Karte",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                     color = if (active) Bp.Accent else Bp.TextDim,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,

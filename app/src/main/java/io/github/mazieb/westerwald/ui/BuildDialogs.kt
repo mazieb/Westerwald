@@ -133,7 +133,16 @@ fun BuildLineDialog(
                 }
             }
         }
-        KwSlider("Kapazität", range, kw) { kw = it }
+        Text("Größe:", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        val steps = listOf("Klein" to range.min, "Mittel" to (range.min + range.max) / 2 / range.step * range.step, "Groß" to range.max)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.forEach { (name, v) ->
+                androidx.compose.material3.FilterChip(
+                    selected = kw.roundToInt() == v, onClick = { kw = v.toFloat() },
+                    label = { Text("$name ${Texts.power(v)}", maxLines = 1) },
+                )
+            }
+        }
         ShoddySwitch(shoddy, { shoddy = it }, state, order)
     }
 }

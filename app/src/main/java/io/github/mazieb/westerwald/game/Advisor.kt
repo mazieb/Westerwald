@@ -47,7 +47,7 @@ object Advisor {
                 val text = when {
                     st.outageMonthsLeft > 0 -> continue
                     (trafoUtil[st.id] ?: 0.0) >= 0.999 -> { covered += st.id; "Stromausfall bei ${name(st.id)} ($missing fehlen): Trafo zu klein. Trafo ausbauen!" }
-                    fullLine != null -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Leitung zur Station ist voll. Eine zweite Leitung bauen!"
+                    fullLine != null -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Leitung zur Station ist voll. Leitung verstärken (Menü Engpässe)!"
                     else -> "Stromausfall bei ${name(st.id)} ($missing fehlen): zu wenig Strom im Netz. Solardach oder Kraftwerk bauen!"
                 }
                 out += Advice(AdviceKind.BLACKOUT, text, stationId = st.id)

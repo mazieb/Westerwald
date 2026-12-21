@@ -582,6 +582,8 @@ object Society {
         }
         is BuildOrder.UpgradeTransformer -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Trafo ausgebaut",
             "+${order.addKw} kW Durchleitung. Neue Ansiedlungen finden hier Reserven.")
+        is BuildOrder.UpgradeLine -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Leitung verstärkt",
+            "+${order.addKw} kW Kapazität auf der Leitung: der Engpass sollte sich entspannen.")
         is BuildOrder.BuildLine -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Neue Leitung in Betrieb",
             "${order.capacityKw} kW mehr Übertragung: Engpässe sollten sich entspannen.")
         is BuildOrder.RepairPlant, is BuildOrder.RepairLine, is BuildOrder.RepairStation ->

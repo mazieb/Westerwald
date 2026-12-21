@@ -80,6 +80,12 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
             is PlaceResult.Rejected -> r.reason
         }
 
+    /** Nach der Wiederwahl geht es mit demselben Netz in die nächste Amtszeit. */
+    fun nextRound() {
+        state = GameEngine.nextTerm(state)
+        selection = null
+    }
+
     fun restart() {
         state = GameEngine.start(level)
         report = null

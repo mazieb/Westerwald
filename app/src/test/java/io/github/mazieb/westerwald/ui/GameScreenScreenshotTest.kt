@@ -243,6 +243,22 @@ class GameScreenScreenshotTest {
     }
 
     @Test
+    fun menuBottlenecks() {
+        val (state, report, _) = playedWithHistory(30)
+        show(state, report, null, menu = Menu.BOTTLENECKS)
+        capture("menu_bottlenecks")
+    }
+
+    @Test
+    fun lineSelectionOffersSimpleUpgrade() {
+        val (state, report, _) = playedWithHistory(30)
+        val line = state.lines.first { it.voltage == io.github.mazieb.westerwald.game.Voltage.MV }
+        val a = state.station(line.from)!!
+        show(state, report, Selection.OfLine(line.id), MapFocus(a.x, a.y, 12f))
+        capture("line_upgrade")
+    }
+
+    @Test
     fun menuCitizens() {
         val uwSt = uw
         val (state, report, _) = playedWithHistory(10) { s0 ->
@@ -264,6 +280,8 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Kontostand", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Netz").performClick()
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
+        composeRule.onNodeWithText("Engpässe").performClick()
+        composeRule.onNodeWithText("Schaltplan", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bürger").performClick()
         composeRule.onNodeWithText("Klima und Wirtschaft", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bauen").performClick()

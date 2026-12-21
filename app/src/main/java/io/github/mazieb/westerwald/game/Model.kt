@@ -260,6 +260,8 @@ sealed interface BuildOrder {
     data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
     data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int) : BuildOrder
     data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
+    /** Bestehende Leitung verstärken: mehr Kapazität ohne neue Trasse. */
+    data class UpgradeLine(val lineId: Int, val addKw: Int) : BuildOrder
     data class RepairPlant(val plantId: Int) : BuildOrder
     data class RepairLine(val lineId: Int) : BuildOrder
     data class RepairStation(val stationId: String) : BuildOrder
@@ -364,7 +366,11 @@ data class GameState(
     val metrics: Metrics = Metrics(),
     val milestones: Set<String> = emptySet(),
     val spentOnMeasuresMio: Double = 0.0,
+    /** Amtszeit-Runde: nach Wiederwahl beginnt die nächste, mit schnellerem Wachstum. */
+    val round: Int = 1,
 ) {
+    /** Faktor auf das organische Lastwachstum: jede Runde wächst die Last schneller. */
+    val growthBoost: Double get() = 1.0 + 0.3 * (round - 1)
     val monthOfYear: Int get() = month % 12
 
     fun station(id: String): Station? = stations.firstOrNull { it.id == id }
