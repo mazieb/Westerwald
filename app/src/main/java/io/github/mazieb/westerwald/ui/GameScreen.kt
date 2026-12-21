@@ -362,7 +362,7 @@ private fun shortName(type: PlantType): String = when (type) {
     PlantType.GAS -> "Gas"
     PlantType.WIND -> "Wind"
     PlantType.SOLAR -> "Solar"
-    PlantType.BATTERY -> "Batterie"
+    PlantType.BATTERY -> "Akku"
     PlantType.SEASONAL -> "H₂-Speicher"
 }
 

@@ -54,7 +54,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class Menu(val label: String) {
-    BOTTLENECKS("Engpässe"),
+    BOTTLENECKS("Engpass"),
     BUILD("Bauen"),
     NETWORK("Netz"),
     COSTS("Kosten"),

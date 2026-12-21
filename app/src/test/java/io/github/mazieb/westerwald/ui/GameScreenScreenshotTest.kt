@@ -280,7 +280,7 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Kontostand", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Netz").performClick()
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
-        composeRule.onNodeWithText("Engpässe").performClick()
+        composeRule.onNodeWithText("Engpass").performClick()
         composeRule.onNodeWithText("Schaltplan", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bürger").performClick()
         composeRule.onNodeWithText("Klima und Wirtschaft", ignoreCase = true).assertIsDisplayed()
