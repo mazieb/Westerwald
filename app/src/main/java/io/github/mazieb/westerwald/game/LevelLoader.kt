@@ -118,6 +118,7 @@ object LevelLoader {
             startBudgetMio = rules.getDouble("budgetMio"),
             startFeePerMwh = rules.getInt("fee"),
             termMonths = rules.getInt("termMonths"),
+            sites = Sites.generate(stations, buildings, map.streets, map.landuse, map.core),
         )
     }
 

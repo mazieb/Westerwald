@@ -59,18 +59,13 @@ class PolicyTest {
         assertTrue(GameEngine.stationLoadKw(saving, ons.id) < GameEngine.stationLoadKw(saving.copy(savingFraction = 0.0), ons.id))
     }
 
-    @Test fun commerceAddsLoadAtTheSubstation() {
-        val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
-        val s = after(GameEngine.setPolicy(fresh(), Trend.COMMERCE, 3), 24)
-        assertTrue(GameEngine.externalLoadKw(s.copy(month = 0), uw) > GameEngine.externalLoadKw(fresh(), uw))
-    }
-
     @Test fun programsCostMoneyEveryMonth() {
         val none = GameEngine.endMonth(fresh(), Random(1)).report
         val funded = GameEngine.endMonth(GameEngine.setPolicy(GameEngine.setPolicy(fresh(), Trend.PV, 3), Trend.HEAT_PUMP, 2), Random(1)).report
         assertEquals(0.0, none.policyCostMio, 1e-9)
         assertEquals(Policy.costMioPerMonth(Trend.PV, 3) + Policy.costMioPerMonth(Trend.HEAT_PUMP, 2), funded.policyCostMio, 1e-9)
-        assertEquals(funded.revenueMio - funded.fuelCostMio - funded.upkeepMio - funded.policyCostMio, funded.netMio, 1e-9)
+        assertEquals(funded.revenueMio - funded.fuelCostMio - funded.upkeepMio - funded.policyCostMio +
+            funded.taxMio + funded.premiumMio - funded.dividendMio, funded.netMio, 1e-9)
     }
 
     @Test fun popularProgramsRaiseTrust() {

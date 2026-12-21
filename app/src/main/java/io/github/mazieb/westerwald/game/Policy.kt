@@ -23,13 +23,13 @@ enum class Trend(val label: String, val effect: String, val monthlyRate: Double,
     ),
     HOUSING(
         "Neue Wohngebiete",
-        "Mehr Haushalte in den Ortsnetzen: mehr Einnahmen, aber auch mehr Last.",
-        0.005, 1.5,
+        "Je mehr Bauland, desto öfter entstehen Neubaugebiete (auf der Karte sichtbar). Mehr Einwohner und Einnahmen, aber mehr Last und Bauwut.",
+        0.0, 0.0,
     ),
     COMMERCE(
-        "Neue Gewerbegebiete",
-        "Zusätzliche Last im Umland am Umspannwerk. Bringt Einnahmen, will aber ein starkes Netz.",
-        0.003, 1.0,
+        "Gewerbe und Industrie",
+        "Je mehr Flächen, desto öfter siedeln sich Betriebe an: Arbeitsplätze und Steuern, aber viel Last am Umspannwerk.",
+        0.0, 0.0,
     ),
     SAVING(
         "Stromsparen",
@@ -59,10 +59,10 @@ object Policy {
     /** Wirkung aufs Vertrauen des Bürgermeisters (Punkte auf den Zielwert pro Monat). */
     fun trustPerMonth(trend: Trend, level: Int): Double = when (trend) {
         Trend.PV -> listOf(-3.0, 0.0, 3.0, 6.0)
-        Trend.WALLBOX -> listOf(-2.0, 0.0, 2.0, 4.0)
-        Trend.HEAT_PUMP -> listOf(2.0, 0.0, 2.0, -4.0) // Zwang kommt schlecht an
-        Trend.HOUSING -> listOf(-3.0, 0.0, 2.0, -4.0) // zu viel Bauland ärgert Anwohner
-        Trend.COMMERCE -> listOf(-2.0, 0.0, 2.0, -1.0)
+        Trend.WALLBOX -> listOf(-1.0, 0.0, 2.0, 3.0)
+        Trend.HEAT_PUMP -> listOf(0.0, 0.0, 2.0, 1.0)
+        Trend.HOUSING -> listOf(-2.0, 0.0, 1.0, 0.0) // Bauland ärgert niemanden direkt; Bauwut kommt über die Wutbürger
+        Trend.COMMERCE -> listOf(-2.0, 0.0, 2.0, 1.0) // Arbeitsplätze freuen den Bürgermeister
         Trend.SAVING -> listOf(0.0, 0.0, 2.0, 3.0)
     }[level.coerceIn(0, MAX_LEVEL)]
 }

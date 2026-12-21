@@ -300,6 +300,8 @@ data class LevelConfig(
     val termMonths: Int,
     /** Wachstum der Last im Umland pro Monat. */
     val externalGrowthPerMonth: Double = 0.004,
+    /** Freie Flächen für Neuansiedlungen. */
+    val sites: List<Site> = emptyList(),
 )
 
 data class GameState(
@@ -333,6 +335,21 @@ data class GameState(
     val commerceKw: Double = 0.0,
     /** Bisher ausgegebenes Geld für Bauaufträge in Mio. Euro. */
     val spentOnBuildingMio: Double = 0.0,
+    val sites: List<Site> = emptyList(),
+    val settlements: List<Settlement> = emptyList(),
+    /** Meldungen, die neuesten zuletzt (höchstens 60). */
+    val news: List<NewsItem> = emptyList(),
+    val anger: Map<AngerCause, Int> = emptyMap(),
+    val campaignMonthsLeft: Int = 0,
+    val cooperative: Boolean = false,
+    val roundTableCooldown: Int = 0,
+    /** Gleitender Mittelwert des versorgten Anteils (0..1). */
+    val reliability: Double = 1.0,
+    val co2BaselineTons: Double = 0.0,
+    val jobsBase: Int = 0,
+    val metrics: Metrics = Metrics(),
+    val milestones: Set<String> = emptySet(),
+    val spentOnMeasuresMio: Double = 0.0,
 ) {
     val monthOfYear: Int get() = month % 12
 
