@@ -109,9 +109,11 @@ fun GameScreen(
     onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
     onAutomation: (Boolean, Boolean, Double) -> Unit = { _, _, _ -> },
     initialMenu: Menu? = null,
+    initialSub: Int = 0,
 ) {
     var request by remember { mutableStateOf<BuildRequest?>(null) }
     var menu by remember { mutableStateOf(initialMenu) }
+    var sub by remember { mutableStateOf(initialSub) }
     var jump by remember { mutableStateOf<MapFocus?>(null) }
     var jumpCount by remember { mutableIntStateOf(0) }
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
@@ -140,7 +142,7 @@ fun GameScreen(
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxSize()) {
             StatusBar(state)
-            MenuBar(menu) { menu = it }
+            MenuBar(menu) { if (it != menu) sub = 0; menu = it }
             Box(modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
@@ -165,16 +167,25 @@ fun GameScreen(
                 if (menu != null) {
                     Surface(Modifier.fillMaxSize(), color = Bp.Background) {
                         when (menu) {
-                            Menu.BOTTLENECKS -> BottleneckMenu(state, report, onPlace, onShow = ::showOnMap)
                             Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace)
-                            Menu.NETWORK -> NetworkMenu(
-                                state, report,
-                                onSelectStation = { showOnMap(Selection.OfStation(it)) },
-                                onSelectLine = { showOnMap(Selection.OfLine(it)) },
-                            )
+                            Menu.NETWORK -> Column(Modifier.fillMaxSize()) {
+                                SubTabs(listOf("Engpässe", "Zustand"), sub) { sub = it }
+                                Box(Modifier.weight(1f)) {
+                                    if (sub == 0) BottleneckMenu(state, report, onPlace, onShow = ::showOnMap)
+                                    else NetworkMenu(
+                                        state, report,
+                                        onSelectStation = { showOnMap(Selection.OfStation(it)) },
+                                        onSelectLine = { showOnMap(Selection.OfLine(it)) },
+                                    )
+                                }
+                            }
                             Menu.COSTS -> CostMenu(state, report, history, onFeeChange)
-                            Menu.PLAN -> PlanMenu(state, onPolicy)
-                            Menu.CITIZENS -> CitizensMenu(state, onMeasure)
+                            Menu.POLITICS -> Column(Modifier.fillMaxSize()) {
+                                SubTabs(listOf("Planung", "Bürger"), sub) { sub = it }
+                                Box(Modifier.weight(1f)) {
+                                    if (sub == 0) PlanMenu(state, onPolicy) else CitizensMenu(state, onMeasure)
+                                }
+                            }
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
                         }

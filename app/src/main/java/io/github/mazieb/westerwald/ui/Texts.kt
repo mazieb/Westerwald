@@ -91,9 +91,9 @@ ZIEL: Sorge $termMonths Monate lang dafür, dass der Strom immer reicht. Hat der
 
 SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
-• Oben findest du die Menüs: Bauen, Netz (Zustand), Kosten, Planung (PV, Wallboxen, Politik) und Bürger (Klima, Wutbürger, Meldungen).
+• Oben findest du die Menüs: Bauen, Netz (Engpässe und Zustand), Kosten, Politik (Planung, Bürger) und Technik.
 • Mit der Zeit siedeln sich Wohngebiete, Gewerbe und Industrie an (bunte Symbole auf der Karte). Das bringt Arbeitsplätze, aber auch Last.
-• Sicherer, günstiger und grüner Strom lockt mehr an. Wutbürger beruhigst du im Bürger-Menü.
+• Sicherer, günstiger und grüner Strom lockt mehr an. Wutbürger beruhigst du unter Politik › Bürger.
 • Roter Ring = Stromausfall. Der Berater unten sagt dir, was zu tun ist.
 • Der Bedarf wächst: baue Trafos, Leitungen und Solaranlagen aus, bevor sie voll sind.
 • Geht etwas kaputt, tippe es an und repariere es.

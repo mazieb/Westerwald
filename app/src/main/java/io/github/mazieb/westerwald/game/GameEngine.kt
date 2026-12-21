@@ -744,7 +744,7 @@ object GameEngine {
             val victim = ongoing.first { it.order !is BuildOrder.RepairPlant && it.order !is BuildOrder.RepairLine && it.order !is BuildOrder.RepairStation }
             ongoingFinal = ongoing.map { if (it.id == victim.id) it.copy(monthsLeft = it.monthsLeft + 1, totalMonths = it.totalMonths + 1) else it }
             news += NewsItem(state.month, NewsIcon.ANGRY, NewsTone.WARN, "Bürgerinitiative bremst Bauprojekt",
-                "Eine Klage der Anwohner verzögert eine Baustelle um einen Monat. Gegenmittel: Bürger-Menü.")
+                "Eine Klage der Anwohner verzögert eine Baustelle um einen Monat. Gegenmittel: Politik › Bürger.")
         }
 
         val finishedTech = state.research.filterValues { it <= 1 }.keys

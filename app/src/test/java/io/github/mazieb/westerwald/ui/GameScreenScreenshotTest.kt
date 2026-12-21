@@ -46,7 +46,7 @@ class GameScreenScreenshotTest {
     private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
     private val secondary = level.stations.filter { it.kind == StationKind.SECONDARY }
 
-    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, history: List<MonthReport> = emptyList()) {
+    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, sub: Int = 0, history: List<MonthReport> = emptyList()) {
         composeRule.setContent {
             WesterwaldTheme {
                 GameScreen(
@@ -62,6 +62,7 @@ class GameScreenScreenshotTest {
                     focus = focus,
                     showIntro = intro,
                     initialMenu = menu,
+                    initialSub = sub,
                     history = history,
                 )
             }
@@ -183,7 +184,7 @@ class GameScreenScreenshotTest {
     @Test
     fun menuNetworkStatus() {
         val (state, report, _) = playedWithHistory(20)
-        show(state, report, null, menu = Menu.NETWORK)
+        show(state, report, null, menu = Menu.NETWORK, sub = 1)
         capture("menu_network")
     }
 
@@ -201,7 +202,7 @@ class GameScreenScreenshotTest {
         val (state, report, _) = playedWithHistory(6) { s0 ->
             GameEngine.setPolicy(GameEngine.setPolicy(s0, Trend.PV, 3), Trend.HEAT_PUMP, 2)
         }
-        show(state, report, null, menu = Menu.PLAN)
+        show(state, report, null, menu = Menu.POLITICS)
         capture("menu_plan")
     }
 
@@ -247,7 +248,7 @@ class GameScreenScreenshotTest {
     @Test
     fun menuBottlenecks() {
         val (state, report, _) = playedWithHistory(30)
-        show(state, report, null, menu = Menu.BOTTLENECKS)
+        show(state, report, null, menu = Menu.NETWORK)
         capture("menu_bottlenecks")
     }
 
@@ -285,7 +286,7 @@ class GameScreenScreenshotTest {
             val s = GameEngine.setFee(s0, 280)
             s.copy(plants = s.plants + Plant(9100, PlantType.COAL, uwSt.id, 6000, uwSt.x + 40, uwSt.y))
         }
-        show(state.copy(news = state.news + io.github.mazieb.westerwald.game.NewsItem(10, io.github.mazieb.westerwald.game.NewsIcon.FACTORY, io.github.mazieb.westerwald.game.NewsTone.GOOD, "Möbelfabrik baut ein Werk", "90 neue Arbeitsplätze, 350 kW Last am Umspannwerk.")), report, null, menu = Menu.CITIZENS)
+        show(state.copy(news = state.news + io.github.mazieb.westerwald.game.NewsItem(10, io.github.mazieb.westerwald.game.NewsIcon.FACTORY, io.github.mazieb.westerwald.game.NewsTone.GOOD, "Möbelfabrik baut ein Werk", "90 neue Arbeitsplätze, 350 kW Last am Umspannwerk.")), report, null, menu = Menu.POLITICS, sub = 1)
         capture("menu_citizens")
     }
 
@@ -303,14 +304,15 @@ class GameScreenScreenshotTest {
         val vm = GameViewModel(level)
         vm.dismissIntro()
         composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
-        composeRule.onNodeWithText("Planung").performClick()
+        composeRule.onNodeWithText("Politik").performClick()
         composeRule.onNodeWithText("Photovoltaik auf Dächern").assertIsDisplayed()
         composeRule.onNodeWithText("Kosten").performClick()
         composeRule.onNodeWithText("Kontostand", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Netz").performClick()
-        composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
-        composeRule.onNodeWithText("Engpass").performClick()
         composeRule.onNodeWithText("Schaltplan", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Zustand").performClick()
+        composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
+        composeRule.onNodeWithText("Politik").performClick()
         composeRule.onNodeWithText("Bürger").performClick()
         composeRule.onNodeWithText("Klima und Wirtschaft", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Technik").performClick()

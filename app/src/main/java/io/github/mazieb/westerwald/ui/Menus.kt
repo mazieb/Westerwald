@@ -56,12 +56,10 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class Menu(val label: String) {
-    BOTTLENECKS("Engpass"),
     BUILD("Bauen"),
     NETWORK("Netz"),
     COSTS("Kosten"),
-    PLAN("Planung"),
-    CITIZENS("Bürger"),
+    POLITICS("Politik"),
     TECH("Technik"),
 }
 
@@ -608,6 +606,14 @@ private fun KpiLine(icon: NewsIcon, tint: Color, label: String, value: String) {
         GlyphIcon(icon, tint, 18.dp)
         Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = tint)
+    }
+}
+
+/** Kleine Unterreiter innerhalb eines Menüs. */
+@Composable
+fun SubTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEachIndexed { i, l -> FilterChip(i == selected, { onSelect(i) }, label = { Text(l, maxLines = 1) }) }
     }
 }
 

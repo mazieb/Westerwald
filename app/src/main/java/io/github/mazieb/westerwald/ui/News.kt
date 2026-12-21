@@ -83,7 +83,7 @@ fun NewsToasts(items: List<NewsItem>, month: Int, onDismiss: () -> Unit, modifie
             top.forEach { NewsRow(it, Modifier.background(Bp.Background.copy(alpha = 0.92f), RoundedCornerShape(8.dp)), showDate = false, maxLines = 3) }
             if (items.size > top.size) {
                 Text(
-                    "+ ${items.size - top.size} weitere Meldungen im Bürger-Menü",
+                    "+ ${items.size - top.size} weitere Meldungen unter Politik › Bürger",
                     style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )

@@ -47,7 +47,7 @@ object Advisor {
                 val text = when {
                     st.outageMonthsLeft > 0 -> continue
                     (trafoUtil[st.id] ?: 0.0) >= 0.999 -> { covered += st.id; "Stromausfall bei ${name(st.id)} ($missing fehlen): Trafo zu klein. Trafo ausbauen!" }
-                    fullLine != null -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Leitung zur Station ist voll. Leitung verstärken (Menü Engpässe)!"
+                    fullLine != null -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Leitung zur Station ist voll. Leitung verstärken (Menü Netz › Engpässe)!"
                     else -> "Stromausfall bei ${name(st.id)} ($missing fehlen): zu wenig Strom im Netz. Solardach oder Kraftwerk bauen!"
                 }
                 out += Advice(AdviceKind.BLACKOUT, text, stationId = st.id)
@@ -71,7 +71,7 @@ object Advisor {
         val angry = Society.angryTotal(state)
         if (angry >= 4) {
             val worst = state.anger.maxByOrNull { it.value }?.key
-            out += Advice(AdviceKind.ANGER, "$angry Wutbürger, vor allem wegen „${worst?.label}“. Im Bürger-Menü gibt es Gegenmittel (Image-Kampagne, Runder Tisch).")
+            out += Advice(AdviceKind.ANGER, "$angry Wutbürger, vor allem wegen „${worst?.label}“. Unter Politik › Bürger gibt es Gegenmittel (Image-Kampagne, Runder Tisch).")
         }
 
         // 5. Geld
