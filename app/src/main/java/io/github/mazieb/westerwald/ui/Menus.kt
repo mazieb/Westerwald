@@ -260,13 +260,13 @@ fun BuildMenu(
             }
         }
 
-        val agingPlants = state.plants.sortedBy { it.remainingMonths }
-        TreeNode(
-            "Kraftwerke: Alter und Umbau (${agingPlants.size})",
-            if (agingPlants.any { it.remainingMonths <= 24 }) "Manche Anlagen sind am Lebensende" else "Erneuern, umbauen oder zurückbauen",
-            startOpen = agingPlants.any { it.remainingMonths <= 24 },
+        // Erneuern, Umbauen und Rückbau erscheinen erst, wenn die Anlage ans Lebensende kommt.
+        val agingPlants = state.plants.filter { it.remainingMonths <= 24 }.sortedBy { it.remainingMonths }
+        if (agingPlants.isNotEmpty()) TreeNode(
+            "Kraftwerke am Lebensende (${agingPlants.size})",
+            "Diese Anlagen sind am Lebensende: erneuern, umbauen, verlängern oder zurückbauen",
+            startOpen = true,
         ) {
-            if (agingPlants.isEmpty()) Text("Keine Kraftwerke.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
             agingPlants.forEach { p -> PlantLifeCard(state, p, onPlace) }
         }
 

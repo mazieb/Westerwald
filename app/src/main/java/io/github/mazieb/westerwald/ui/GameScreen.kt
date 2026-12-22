@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -142,7 +143,8 @@ fun GameScreen(
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // Ab Android 15 zeichnet die App unter Statusleiste und Navigationsleiste: Rand freihalten.
+        Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
             StatusBar(state)
             MenuBar(menu) { if (it != menu) sub = 0; menu = it }
             Box(modifier = Modifier.weight(1f)) {
@@ -262,16 +264,13 @@ private fun StatusBar(state: GameState) {
                 style = MaterialTheme.typography.titleMedium,
                 color = if (state.budgetMio < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
-            Text(Texts.date(state.month), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
-            Spacer(Modifier.padding(top = 4.dp))
             val left = (state.termMonths - state.month).coerceAtLeast(0)
-            Meter("Vertrauen", state.mayorTrust, trustColor(state.mayorTrust), "/${Rules.REELECTION_TRUST.roundToInt()}")
             Text(
-                (if (state.round > 1) "RUNDE ${state.round} · " else "") +
-                    "ZIEL: Wiederwahl mit mind. ${Rules.REELECTION_TRUST.roundToInt()} % Vertrauen. Noch $left Monate.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Bp.Accent,
+                (if (state.round > 1) "Runde ${state.round} · " else "") + "${Texts.date(state.month)} · noch $left Monate",
+                style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
             )
+            Spacer(Modifier.padding(top = 2.dp))
+            Meter("Vertrauen", state.mayorTrust, trustColor(state.mayorTrust), "/${Rules.REELECTION_TRUST.roundToInt()}")
             KpiChips(state)
         }
     }
