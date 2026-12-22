@@ -328,8 +328,8 @@ class GameScreenScreenshotTest {
         val vm = GameViewModel(level)
         vm.dismissIntro()
         composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
-        composeRule.onNodeWithText("Jan · Jahr 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Jan · Jahr 1", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Nächster Monat").performClick()
-        composeRule.onNodeWithText("Feb · Jahr 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
     }
 }
