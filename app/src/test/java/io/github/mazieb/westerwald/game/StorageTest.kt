@@ -33,7 +33,7 @@ class StorageTest {
 
     @Test fun bigStorageAllowedAtSubstationAndNeighbourhood() {
         assertNotNull(Placement.plantRange(PlantType.BATTERY, StationKind.SUBSTATION))
-        assertNotNull(Placement.plantRange(PlantType.BATTERY, StationKind.SECONDARY))
+        assertNull(Placement.plantRange(PlantType.BATTERY, StationKind.SECONDARY))
         assertNotNull(Placement.plantRange(PlantType.SEASONAL, StationKind.SUBSTATION))
         assertNull(Placement.plantRange(PlantType.SEASONAL, StationKind.SECONDARY))
     }

@@ -43,6 +43,9 @@ object Texts {
         PlantType.SOLAR -> "Sauber und schnell gebaut, im Sommer stärker"
         PlantType.BATTERY -> "Fängt Lastspitzen ab, speist zu Spitzenzeiten ein. Stabilisiert das Netz, ersetzt aber keine Erzeugung"
         PlantType.SEASONAL -> "Hebt Sommerstrom für den Winter auf. Lädt nur mit Überschuss aus Wind und Solar, teuer und langsam gebaut"
+        PlantType.HYDRO -> "Gleichmäßig und ohne CO₂, im Winter stärker. Teuer zu bauen, hält sehr lange"
+        PlantType.BIOGAS -> "Regelbar und fast klimaneutral, hilft bei Flaute. Brennstoff kostet, Geruch stört Nachbarn"
+        PlantType.GEOTHERMAL -> "Liefert rund um die Uhr ohne CO₂. Sehr teuer und lange Bauzeit, dafür verlässliche Grundlast"
     }
 
     fun reason(reason: RejectReason): String = when (reason) {
@@ -95,6 +98,8 @@ ZIEL: Sorge $termMonths Monate lang dafür, dass der Strom immer reicht. Hat der
 SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
 • Oben findest du die Menüs: Bauen, Netz (Engpässe und Zustand), Kosten, Politik (Planung, Bürger) und Technik.
+• Kraftwerke und Speicher baust du zentral am Umspannwerk. Große Anlagen kannst du über einen Kredit finanzieren, grüne Technik auch mit Bürgerbeteiligung. In den Ortsnetzen wächst Dach-PV über die Politik.
+• Typische Probleme der Energiewende (Dunkelflaute, Mittagsspitze, Engpässe, Akzeptanz) werden erklärt, sobald sie im Spiel auftreten. Nachlesen: Technik › Energiewende verstehen.
 • Mit der Zeit siedeln sich Wohngebiete, Gewerbe und Industrie an (bunte Symbole auf der Karte). Das bringt Arbeitsplätze, aber auch Last.
 • Sicherer, günstiger und grüner Strom lockt mehr an. Wutbürger beruhigst du unter Politik › Bürger.
 • Wer gut wirtschaftet (hohes Vertrauen, stabile Versorgung, Investitionen), bekommt Verantwortung: Nachbarorte schließen sich an und die Zone wächst.

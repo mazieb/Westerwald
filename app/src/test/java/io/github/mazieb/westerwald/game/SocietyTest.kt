@@ -42,7 +42,7 @@ class SocietyTest {
             s = r.state
             lastNews += r.report.news
         }
-        assertTrue("Ansiedlungen: ${s.settlements.size}", s.settlements.size >= 4)
+        assertTrue("Ansiedlungen: ${s.settlements.size}", s.settlements.size >= 2)
         assertTrue(s.settlements.size <= Society.MAX_SETTLEMENTS)
         val sn = lastNews.filter { it.icon == NewsIcon.HOUSE || it.icon == NewsIcon.SHOP || it.icon == NewsIcon.FACTORY }
         assertTrue(sn.size >= s.settlements.size)

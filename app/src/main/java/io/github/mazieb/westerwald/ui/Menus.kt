@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
+import io.github.mazieb.westerwald.game.Lessons
 import io.github.mazieb.westerwald.game.Tech
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -234,6 +235,14 @@ fun BuildMenu(
             startOpen = broken.isNotEmpty(),
         ) {
             if (broken.isEmpty()) Text("Nichts defekt.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            if (broken.size > 1) {
+                val total = broken.sumOf { (_, o) -> if (GameEngine.isBeingRepaired(state, o)) 0.0 else GameEngine.orderCost(state, o) ?: 0.0 }
+                Button(
+                    onClick = { broken.forEach { (_, o) -> if (!GameEngine.isBeingRepaired(state, o)) onPlace(o, Quality.SOLID) } },
+                    enabled = total > 0.0 && total <= state.budgetMio,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Alles reparieren (${Texts.mio(total)})", maxLines = 1) }
+            }
             broken.forEach { (name, order) ->
                 val cost = GameEngine.orderCost(state, order)
                 val running = GameEngine.isBeingRepaired(state, order)
@@ -282,7 +291,7 @@ fun BuildMenu(
         }
 
         SectionTitle("Neu bauen")
-        TreeNode("Kraftwerke", "am Umspannwerk, speisen ins Netz ein", startOpen = true) {
+        TreeNode("Kraftwerke und Speicher", "zentral am Umspannwerk. Dach-PV wächst über die Politik", startOpen = true) {
             substations.forEach { uw ->
                 PlantType.entries.filter { Placement.plantRange(it, uw.kind) != null }.forEach { type ->
                     val range = Placement.plantRange(type, uw.kind)!!
@@ -291,11 +300,6 @@ fun BuildMenu(
                         onRequest(BuildRequest(DialogKind.PLANT, uw.id, type))
                     }
                 }
-            }
-        }
-        TreeNode("Solardächer", "kleine Anlagen in den Ortsnetzen") {
-            secondary.forEach { st ->
-                TreeLeaf(st.name, stationDetail(st, report)) { onRequest(BuildRequest(DialogKind.PLANT, st.id, PlantType.SOLAR)) }
             }
         }
         TreeNode("Leitungen", "von welcher Station soll sie ausgehen?") {
@@ -430,6 +434,7 @@ fun CostMenu(state: GameState, report: MonthReport?, history: List<MonthReport>,
                 CostLine("Steuern aus neuen Betrieben und Einwohnern", report.taxMio)
                 CostLine("Klimaprämie (weniger CO₂ als zu Beginn)", report.premiumMio)
                 CostLine("Dividende an die Bürger-Genossenschaft", -report.dividendMio)
+                if (report.debtMio > 0) CostLine("Raten für Kredite und Bürgerbeteiligung", -report.debtMio)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Bp.GridMajor))
                 CostLine("Ergebnis", report.netMio, bold = true)
             }
@@ -713,7 +718,7 @@ fun SubTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 fun TechMenu(
     state: GameState,
     onResearch: (Tech) -> RejectReason?,
-    onAutomation: (repair: Boolean, upgrade: Boolean, reserveMio: Double) -> Unit,
+    onAutomation: (repair: Boolean, reserveMio: Double) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -725,17 +730,29 @@ fun TechMenu(
             if (!state.has(Tech.SMART_METER)) {
                 Text("Wird mit „Smart Meter und Leitsystem“ freigeschaltet.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
             } else {
-                Text("Die Automatik arbeitet am Monatsanfang und lässt die Geldreserve unangetastet.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Text(
+                    "Der Wartungsvertrag repariert Defektes am Monatsanfang, solange die Geldreserve bleibt. Ausbau und Umbau entscheidest du selbst.",
+                    style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(state.autoRepair, { onAutomation(!state.autoRepair, state.autoUpgrade, state.reserveMio) }, label = { Text("Reparieren") })
-                    FilterChip(state.autoUpgrade, { onAutomation(state.autoRepair, !state.autoUpgrade, state.reserveMio) }, label = { Text("Ausbauen") })
+                    FilterChip(state.autoRepair, { onAutomation(!state.autoRepair, state.reserveMio) }, label = { Text("Wartungsvertrag") })
                 }
                 Text("Geldreserve in Mio. €", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.0, 2.0, 5.0, 10.0).forEach { r ->
-                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, state.autoUpgrade, r) }, label = { Text("${r.toInt()}", maxLines = 1) })
+                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, r) }, label = { Text("${r.toInt()}", maxLines = 1) })
                     }
                 }
+            }
+        }
+        SectionTitle("Energiewende verstehen (${state.lessons.size} von ${Lessons.all.size})")
+        Card {
+            if (state.lessons.isEmpty()) {
+                Text("Hier erscheinen Erklärungen, sobald im Spiel ein typisches Problem auftritt.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            }
+            Lessons.all.filter { it.id in state.lessons }.forEach { l ->
+                Text(l.title, style = MaterialTheme.typography.titleSmall, color = Pop.Sun)
+                Text(l.text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             }
         }
         SectionTitle("Forschung")

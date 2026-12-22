@@ -198,6 +198,9 @@ object Society {
         PlantType.SOLAR -> 0.0
         PlantType.BATTERY -> 60.0
         PlantType.SEASONAL -> 30.0
+        PlantType.HYDRO -> 5.0
+        PlantType.BIOGAS -> 100.0
+        PlantType.GEOTHERMAL -> 40.0
     }
 
     private fun mwh(kw: Double) = kw / 1000.0 * Rules.HOURS_PER_MONTH * Rules.LOAD_FACTOR
@@ -232,7 +235,7 @@ object Society {
             val kw = (plantProdKw[p.id] ?: 0).toDouble()
             elec += mwh(kw) * gramsPerKwh(p.type) / 1000.0
             local += kw
-            if (p.type == PlantType.WIND || p.type == PlantType.SOLAR) renewable += kw
+            if (p.type.isRenewable) renewable += kw
         }
         val total = elec + heatTrafficTons(state)
         val servedMwh = mwh(servedKw.toDouble())
@@ -307,6 +310,7 @@ object Society {
 
     private fun angerFactor(state: GameState, cause: AngerCause): Double {
         var f = if (state.campaignMonthsLeft > 0) 0.6 else 1.0
+        if (cause == AngerCause.BUILDING && state.debts.any { it.citizens }) f *= 0.7
         if (state.cooperative) f *= if (cause == AngerCause.POLLUTION || cause == AngerCause.BUILDING) 0.5 else 0.8
         return f
     }
@@ -345,6 +349,7 @@ object Society {
         // Abwanderung aus unterversorgten Gebieten kostet Vertrauen: Schrumpfen ist kein Ausweg.
         t -= min(12.0, state.starved.values.count { it >= 3 } * 3.0)
         t -= neglect(state)
+        t += min(3.0, state.debts.count { it.citizens } * 1.0)
         return t
     }
 
@@ -593,6 +598,12 @@ object Society {
                 "${order.capacityKw} kW Wasserstoffspeicher: Sommerstrom wird für den Winter aufgehoben. Er braucht Überschuss aus Wind und Solar.", big = true)
             PlantType.COAL -> NewsItem(month, NewsIcon.FLAME, NewsTone.WARN, "Kohlekraftwerk in Betrieb",
                 "${order.capacityKw} kW billiger Strom, aber viel CO₂ und Dreck für die Nachbarn.")
+            PlantType.HYDRO -> NewsItem(month, NewsIcon.LEAF, NewsTone.GOOD, "Wasserkraftwerk am Netz",
+                "${order.capacityKw} kW gleichmäßiger Strom ohne CO₂, im Winter und Frühjahr am stärksten.")
+            PlantType.BIOGAS -> NewsItem(month, NewsIcon.LEAF, NewsTone.INFO, "Biogasanlage läuft",
+                "${order.capacityKw} kW regelbarer Strom aus Gülle und Pflanzen. Fast klimaneutral, aber nicht überall beliebt.")
+            PlantType.GEOTHERMAL -> NewsItem(month, NewsIcon.FLAME, NewsTone.GOOD, "Geothermie liefert Grundlast",
+                "${order.capacityKw} kW rund um die Uhr, ohne Wind und Sonne. Teuer gebaut, aber verlässlich.", big = true)
         }
         is BuildOrder.UpgradeTransformer -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Trafo ausgebaut",
             "+${order.addKw} kW Durchleitung. Neue Ansiedlungen finden hier Reserven.")

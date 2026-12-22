@@ -106,7 +106,13 @@ enum class PlantType(
     /** Großbatterie: speist zu Spitzenzeiten ein, lädt bei Überschuss. Stabilisiert das Netz. */
     BATTERY("Großbatterie", "B", 0.6, 0.002, 15, 9, 0.0, 0.0),
     /** Saisonspeicher (Wasserstoff): Sommerstrom für den Winter. Braucht Erzeugungsüberschuss zum Laden. */
-    SEASONAL("Saisonspeicher", "H", 1.8, 0.003, 50, 18, 0.0, 0.0);
+    SEASONAL("Saisonspeicher", "H", 1.8, 0.003, 50, 18, 0.0, 0.0),
+    /** Laufwasserkraft: gleichmäßig, im Winter und Frühjahr stärker, aber nur wo ein Fluss ist. */
+    HYDRO("Wasserkraft", "L", 2.2, 0.002, 0, 24, 0.3, 500.0),
+    /** Biogas: regelbar und fast klimaneutral, aber Geruch und Brennstoff (Mais, Gülle) kosten. */
+    BIOGAS("Biogasanlage", "M", 1.4, 0.004, 55, 15, 1.2, 1200.0),
+    /** Geothermie: Grundlast ohne CO₂, aber sehr teuer und langsam zu bauen. */
+    GEOTHERMAL("Geothermie", "E", 4.5, 0.003, 8, 36, 0.4, 800.0);
 
     /** Lebensdauer in Spielmonaten (die Spielzeit ist gerafft). Danach fällt die Anlage öfter aus und liefert weniger. */
     val lifetimeMonths: Int
@@ -117,9 +123,18 @@ enum class PlantType(
             SOLAR -> 96
             BATTERY -> 60
             SEASONAL -> 96
+            HYDRO -> 180
+            BIOGAS -> 96
+            GEOTHERMAL -> 240
         }
 
     val isStorage: Boolean get() = this == BATTERY || this == SEASONAL
+
+    /** Erneuerbar und damit mit Bürgerbeteiligung finanzierbar (Speicher gelten als grüne Technik). */
+    val isGreen: Boolean get() = this != COAL && this != GAS
+
+    /** Erzeugt Strom aus erneuerbaren Quellen. */
+    val isRenewable: Boolean get() = this == WIND || this == SOLAR || this == HYDRO || this == BIOGAS || this == GEOTHERMAL
 
     /** Anteil der Nennleistung, der im Durchschnitt des jeweiligen Monats nutzbar ist. */
     fun availability(monthOfYear: Int): Double {
@@ -130,6 +145,9 @@ enum class PlantType(
             SOLAR -> 0.12 - 0.08 * season
             BATTERY -> 0.40
             SEASONAL -> (0.25 + 0.30 * season).coerceAtLeast(0.0)
+            HYDRO -> 0.55 + 0.15 * season
+            BIOGAS -> 0.85
+            GEOTHERMAL -> 0.92
         }
     }
 }
@@ -149,12 +167,12 @@ object Placement {
             PlantType.SOLAR -> KwRange(500, 60_000, 500)
             PlantType.BATTERY -> KwRange(1_000, 100_000, 1_000)
             PlantType.SEASONAL -> KwRange(2_000, 100_000, 2_000)
+            PlantType.HYDRO -> KwRange(500, 20_000, 500)
+            PlantType.BIOGAS -> KwRange(500, 15_000, 500)
+            PlantType.GEOTHERMAL -> KwRange(2_000, 40_000, 1_000)
         }
-        StationKind.SECONDARY -> when (type) {
-            PlantType.SOLAR -> KwRange(20, 1_000, 20)
-            PlantType.BATTERY -> KwRange(50, 2_000, 50)
-            else -> null
-        }
+        // Kraftwerke und Speicher stehen zentral am Umspannwerk. In den Ortsnetzen wächst nur Dach-PV (Politik).
+        StationKind.SECONDARY -> null
         StationKind.INFEED -> null
     }
 
@@ -272,6 +290,25 @@ data class Plant(
     val remainingMonths: Int get() = type.lifetimeMonths - ageMonths
 }
 
+/** Wie eine Anlage bezahlt wird. */
+enum class Financing(val label: String) {
+    CASH("Bar"),
+    /** Bankkredit für große Anlagen: 20 % sofort, der Rest als Rate über 5 Jahre. */
+    LOAN("Kredit"),
+    /** Bürgerbeteiligung für grüne Technik: Anwohner zahlen 40 %, bekommen Zinsen und sind der Anlage gewogen. */
+    CITIZENS("Bürgerbeteiligung"),
+}
+
+/** Eine laufende Rückzahlung (Kredit oder Bürgerbeteiligung). */
+data class Debt(
+    val id: Int,
+    val label: String,
+    val remainingMio: Double,
+    val monthlyMio: Double,
+    val monthsLeft: Int,
+    val citizens: Boolean,
+)
+
 sealed interface BuildOrder {
     /** Kraftwerk erneuern (Repowering) oder auf eine andere Technik umbauen. Es läuft bis zur Fertigstellung weiter. */
     data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int) : BuildOrder
@@ -280,7 +317,7 @@ sealed interface BuildOrder {
     /** Rückbau: die Anlage wird abgerissen. */
     data class Decommission(val plantId: Int) : BuildOrder
     data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
-    data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int) : BuildOrder
+    data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
     data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
     /** Bestehende Leitung verstärken: mehr Kapazität ohne neue Trasse. */
     data class UpgradeLine(val lineId: Int, val addKw: Int) : BuildOrder
@@ -397,7 +434,6 @@ data class GameState(
     /** Laufende Forschung: Technik und verbleibende Monate. */
     val research: Map<Tech, Int> = emptyMap(),
     val autoRepair: Boolean = false,
-    val autoUpgrade: Boolean = false,
     /** Geld, das die Automatik nicht antastet (Mio. Euro). */
     val reserveMio: Double = 2.0,
     val lastLineUtil: Map<Int, Double> = emptyMap(),
@@ -406,6 +442,13 @@ data class GameState(
     val starved: Map<String, Int> = emptyMap(),
     /** Ein Nachbarort bittet um Anschluss (Zonenerweiterung): du entscheidest. */
     val zoneOffer: Boolean = false,
+    val debts: List<Debt> = emptyList(),
+    /** Im laufenden Monat: Faktor auf Wind und Sonne (Dunkelflaute < 1). */
+    val renewFactor: Double = 1.0,
+    /** Monate, in denen der Gaspreis noch erhöht ist. */
+    val gasShockMonths: Int = 0,
+    /** Bereits erklärte Lerninhalte zur Energiewende. */
+    val lessons: Set<String> = emptySet(),
 ) {
     fun has(t: Tech) = t in techs
     /** Faktor auf das organische Lastwachstum: jede Runde wächst die Last schneller. */

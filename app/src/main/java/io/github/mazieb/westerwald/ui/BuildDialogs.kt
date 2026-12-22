@@ -30,6 +30,7 @@ import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.KwRange
 import io.github.mazieb.westerwald.game.Placement
 import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.Financing
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.Station
 import io.github.mazieb.westerwald.game.StationKind
@@ -64,13 +65,20 @@ fun BuildPlantDialog(
     val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
     var kw by remember { mutableFloatStateOf(Placement.plantRange(type, station.kind)?.min?.toFloat() ?: 0f) }
     val quality = Quality.SOLID
-    val order = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
+    var financing by remember { mutableStateOf(Financing.CASH) }
+    val baseOrder = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
+    val fullCost = GameEngine.orderCost(state, baseOrder) ?: 0.0
+    val share = GameEngine.financingShare(financing, type, fullCost)
+    val fin = if (share < 0) Financing.CASH else financing
+    val order = baseOrder.copy(financing = fin)
+    val upfront = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost))
 
     BuildDialog(
-        title = if (station.kind == StationKind.SECONDARY) "Solardächer bei ${station.name}" else "Kraftwerk bei ${station.name}",
+        title = "Kraftwerk bei ${station.name}",
         state = state,
         order = order,
         quality = quality,
+        upfrontMio = upfront,
         onDismiss = onDismiss,
         onConfirm = { onConfirm(order, quality) },
     ) {
@@ -87,6 +95,32 @@ fun BuildPlantDialog(
             }
         }
         KwSlider("Leistung", range, kw) { kw = it }
+        Text("Finanzierung", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Financing.entries.forEach { f ->
+                val ok = GameEngine.financingShare(f, type, fullCost) >= 0
+                androidx.compose.material3.FilterChip(
+                    selected = fin == f, onClick = { financing = f }, enabled = ok,
+                    label = { Text(if (f == Financing.CITIZENS) "Bürger" else f.label, maxLines = 1) },
+                )
+            }
+        }
+        Text(
+            when (fin) {
+                Financing.CASH -> "Alles sofort bezahlen. Kredit gibt es ab ${GameEngine.LOAN_MIN_COST_MIO.toInt()} Mio. €, Bürgerbeteiligung nur für grüne Technik ab ${GameEngine.CITIZENS_MIN_COST_MIO.toInt()} Mio. €."
+                Financing.LOAN -> {
+                    val n = GameEngine.LOAN_MONTHS
+                    val rate = GameEngine.annuity(fullCost * 0.8, GameEngine.LOAN_RATE, n)
+                    "Kredit: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (6 % Zinsen)."
+                }
+                Financing.CITIZENS -> {
+                    val n = GameEngine.CITIZENS_MONTHS
+                    val rate = GameEngine.annuity(fullCost * 0.4, GameEngine.CITIZENS_RATE, n)
+                    "Bürger zahlen 40 %: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (3,5 % Zinsen). Das bringt Rückhalt und weniger Ärger beim Bauen."
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
@@ -178,12 +212,13 @@ private fun BuildDialog(
     quality: Quality,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    upfrontMio: Double? = null,
     content: @Composable () -> Unit,
 ) {
     val cost = GameEngine.orderCost(state, order)
     val months = GameEngine.buildMonths(state, order, quality) ?: 0
     val valid = cost != null
-    val affordable = valid && cost!! <= state.budgetMio
+    val affordable = valid && (upfrontMio ?: cost!!) <= state.budgetMio
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

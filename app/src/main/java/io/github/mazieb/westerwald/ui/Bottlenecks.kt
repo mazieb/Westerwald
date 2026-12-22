@@ -192,6 +192,18 @@ fun BottleneckMenu(
             "Der Schaltplan zeigt das ganze Netz. Rot ist voll, gelb knapp, grün frei. Dicke Linien sind starke Leitungen. Tippe auf eine Station, um sie auf der Karte zu sehen.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
+        val critical = remember(list) { list.filter { !it.broken && ((it.util ?: 0.0) >= 0.9 || it.forecastMonth != null) } }
+        val picks = critical.mapNotNull { b -> b.fixes.firstOrNull { it.order is BuildOrder.UpgradeLine || it.order is BuildOrder.UpgradeTransformer } }
+            .filter { f -> state.projects.none { it.order == f.order || (it.order as? BuildOrder.UpgradeLine)?.lineId == (f.order as? BuildOrder.UpgradeLine)?.lineId && f.order is BuildOrder.UpgradeLine ||
+                (it.order as? BuildOrder.UpgradeTransformer)?.stationId == (f.order as? BuildOrder.UpgradeTransformer)?.stationId && f.order is BuildOrder.UpgradeTransformer } }
+        if (picks.isNotEmpty()) {
+            val total = picks.sumOf { GameEngine.orderCost(state, it.order) ?: 0.0 }
+            Button(
+                onClick = { picks.forEach { onPlace(it.order, Quality.SOLID) } },
+                enabled = total <= state.budgetMio,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Alle kritischen Engpässe ausbauen (${picks.size}, ${Texts.mio(total)})", maxLines = 2) }
+        }
         GridSchematic(state, report, onSelectStation = { onShow(Selection.OfStation(it)) })
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(Bp.Ok to "frei", Bp.Warn to "knapp", Bp.Bad to "voll", Bp.Disabled to "defekt").forEach { (c, t) ->

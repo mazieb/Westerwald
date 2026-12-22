@@ -41,7 +41,7 @@ class GameEngineTest {
     }
 
     @Test fun placingChargesMoneyAndShoddyIsFasterButRiskier() {
-        val order = BuildOrder.BuildPlant(PlantType.SOLAR, ons.id, 100)
+        val order = BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 1000)
         val normal = GameEngine.place(fresh(), order, Quality.SOLID) as PlaceResult.Placed
         val shoddy = GameEngine.place(fresh(), order, Quality.SHODDY) as PlaceResult.Placed
         assertTrue(normal.state.budgetMio < fresh().budgetMio)
@@ -63,11 +63,11 @@ class GameEngineTest {
     }
 
     @Test fun projectFinishesAndPlantProduces() {
-        var s = (GameEngine.place(fresh(), BuildOrder.BuildPlant(PlantType.SOLAR, ons.id, 150), Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(fresh(), BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 1000), Quality.SOLID) as PlaceResult.Placed).state
         val n = s.projects.single().monthsLeft
         repeat(n) { s = GameEngine.endMonth(s, noFailures()).state }
         assertTrue(s.projects.isEmpty())
-        assertEquals(1, s.plants.count { it.stationId == ons.id && it.type == PlantType.SOLAR })
+        assertEquals(1, s.plants.count { it.stationId == uw.id && it.type == PlantType.SOLAR && it.capacityKw >= 1000 && it.id !in fresh().plants.map { p -> p.id } || it.stationId == uw.id && it.type == PlantType.SOLAR && it.capacityKw > fresh().plants.filter { p -> p.stationId == uw.id && p.type == PlantType.SOLAR }.maxOf { p -> p.capacityKw } })
     }
 
     @Test fun transformerUpgradeRaisesCapacity() {
@@ -216,7 +216,7 @@ class GameEngineTest {
     }
 
     @Test fun autopilotDoesNotRepowerOnItsOwn() {
-        val s0 = fresh().let { s -> s.copy(budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoUpgrade = true, reserveMio = 0.0,
+        val s0 = fresh().let { s -> s.copy(budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoRepair = true, reserveMio = 0.0,
             plants = s.plants.map { it.copy(ageMonths = it.type.lifetimeMonths - 3) }) }
         val after = GameEngine.autopilot(s0).first
         assertTrue(after.projects.none { it.order is BuildOrder.Repower || it.order is BuildOrder.Decommission })

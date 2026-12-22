@@ -79,8 +79,8 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         state = GameEngine.answerZone(state, accept)
     }
 
-    fun setAutomation(repair: Boolean, upgrade: Boolean, reserveMio: Double) {
-        state = GameEngine.setAutomation(state, repair, upgrade, reserveMio)
+    fun setAutomation(repair: Boolean, reserveMio: Double) {
+        state = GameEngine.setAutomation(state, repair, reserveMio)
     }
 
     fun setFee(fee: Int) {

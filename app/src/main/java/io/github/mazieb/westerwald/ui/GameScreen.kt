@@ -109,7 +109,7 @@ fun GameScreen(
     onMeasure: (Measure) -> RejectReason? = { null },
     onZone: (Boolean) -> Unit = {},
     onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
-    onAutomation: (Boolean, Boolean, Double) -> Unit = { _, _, _ -> },
+    onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     initialMenu: Menu? = null,
     initialSub: Int = 0,
 ) {
@@ -381,6 +381,9 @@ private fun shortName(type: PlantType): String = when (type) {
     PlantType.SOLAR -> "Solar"
     PlantType.BATTERY -> "Akku"
     PlantType.SEASONAL -> "H₂-Speicher"
+    PlantType.HYDRO -> "Wasser"
+    PlantType.BIOGAS -> "Biogas"
+    PlantType.GEOTHERMAL -> "Erdwärme"
 }
 
 @Composable

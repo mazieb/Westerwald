@@ -39,7 +39,7 @@ class TechTest {
     }
 
     @Test fun automationNeedsSmartMeter() {
-        val s = GameEngine.setAutomation(fresh(), repair = true, upgrade = true)
+        val s = GameEngine.setAutomation(fresh(), repair = true)
         assertFalse(s.autoRepair)
     }
 
@@ -66,15 +66,18 @@ class TechTest {
         assertEquals(s.projects.size, GameEngine.autopilot(s).first.projects.size)
     }
 
-    @Test fun autopilotUpgradesFullTransformer() {
+    @Test fun autopilotNoLongerBuildsOnItsOwn() {
         val base = fresh()
         val st = base.stations.first { it.kind == StationKind.SUBSTATION }
-        val s = base.copy(
-            budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoUpgrade = true, reserveMio = 0.0,
-            lastTrafoUtil = mapOf(st.id to 0.95),
-        )
-        val after = GameEngine.autopilot(s).first
-        assertTrue(after.projects.any { (it.order as? BuildOrder.UpgradeTransformer)?.stationId == st.id })
+        val s = base.copy(budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoRepair = true, reserveMio = 0.0, lastTrafoUtil = mapOf(st.id to 0.99))
+        assertTrue(GameEngine.autopilot(s).first.projects.isEmpty())
+    }
+
+    @Test fun repairAllFixesEverythingAffordable() {
+        val base = fresh().copy(budgetMio = 50.0)
+        val broken = base.copy(plants = base.plants.map { it.copy(outageMonthsLeft = 2) })
+        val after = GameEngine.repairAll(broken)
+        assertEquals(base.plants.size, after.projects.count { it.order is BuildOrder.RepairPlant })
     }
 
     @Test fun biggerRangesAllowLateGameBuilds() {
@@ -87,16 +90,79 @@ class MergePlantsTest {
     private val level = TestLevels.goldhausen()
 
     @Test fun newPlantAtSameStationIsMerged() {
-        val s0 = GameEngine.start(level)
-        val st = level.stations.first { it.kind == StationKind.SECONDARY }
-        var s = s0.copy(budgetMio = 50.0)
-        repeat(2) { s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.SOLAR, st.id, 100), Quality.SOLID) as PlaceResult.Placed).state }
-        val before = s.plants.count { it.stationId == st.id && it.type == PlantType.SOLAR }
-        val kwBefore = s.plants.filter { it.stationId == st.id && it.type == PlantType.SOLAR }.sumOf { it.capacityKw }
-        repeat(12) { s = GameEngine.endMonth(s, kotlin.random.Random(1)).state }
-        val mine = s.plants.filter { it.stationId == st.id && it.type == PlantType.SOLAR }
-        assertTrue(mine.size <= maxOf(1, before))
-        assertEquals(kwBefore + 200, mine.sumOf { it.capacityKw })
+        val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
+        var s = GameEngine.start(level).copy(budgetMio = 80.0)
+        repeat(2) { s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000), Quality.SOLID) as PlaceResult.Placed).state }
+        repeat(30) { s = GameEngine.endMonth(s.copy(mayorTrust = 90.0, termMonths = 999), kotlin.random.Random(1)).state }
+        val mine = s.plants.filter { it.stationId == uw.id && it.type == PlantType.WIND }
+        assertEquals(1, mine.size)
+        assertEquals(6000, mine.single().capacityKw)
+    }
+
+    @Test fun rooftopPlantsCannotBeBuiltAnymore() {
+        assertTrue(Placement.plantRange(PlantType.SOLAR, StationKind.SECONDARY) == null)
+        assertTrue(Placement.plantRange(PlantType.BATTERY, StationKind.SECONDARY) == null)
+    }
+}
+
+class FinancingTest {
+    private val level = TestLevels.goldhausen()
+    private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
+    private fun fresh() = GameEngine.start(level).copy(budgetMio = 20.0)
+
+    @Test fun loanPaysOnlyAShareUpfrontAndCreatesRates() {
+        val full = BuildOrder.BuildPlant(PlantType.COAL, uw.id, 10_000)
+        val cost = GameEngine.orderCost(fresh(), full)!!
+        val r = GameEngine.place(fresh(), full.copy(financing = Financing.LOAN), Quality.SOLID) as PlaceResult.Placed
+        assertEquals(20.0 - cost * 0.2, r.state.budgetMio, 1e-6)
+        assertEquals(1, r.state.debts.size)
+        assertTrue(r.state.debts.single().monthlyMio > 0)
+        val m = GameEngine.endMonth(r.state, kotlin.random.Random(1))
+        assertTrue(m.report.debtMio > 0)
+    }
+
+    @Test fun citizensOnlyForGreenTechnology() {
+        val coal = BuildOrder.BuildPlant(PlantType.COAL, uw.id, 10_000, Financing.CITIZENS)
+        assertTrue(GameEngine.place(fresh(), coal, Quality.SOLID) is PlaceResult.Rejected)
+        val wind = BuildOrder.BuildPlant(PlantType.WIND, uw.id, 6_000, Financing.CITIZENS)
+        val r = GameEngine.place(fresh(), wind, Quality.SOLID) as PlaceResult.Placed
+        assertTrue(r.state.debts.single().citizens)
+    }
+
+    @Test fun smallPlantsCannotBeLoaned() {
+        val small = BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 500, Financing.LOAN)
+        assertTrue(GameEngine.place(fresh(), small, Quality.SOLID) is PlaceResult.Rejected)
+    }
+
+    @Test fun debtsAreRepaidEventually() {
+        val o = BuildOrder.BuildPlant(PlantType.WIND, uw.id, 6_000, Financing.CITIZENS)
+        var s = (GameEngine.place(fresh().copy(budgetMio = 500.0), o, Quality.SOLID) as PlaceResult.Placed).state
+        repeat(GameEngine.CITIZENS_MONTHS + 1) { s = GameEngine.endMonth(s.copy(budgetMio = 500.0, mayorTrust = 90.0, termMonths = 999), kotlin.random.Random(1)).state }
+        assertTrue(s.debts.isEmpty())
+    }
+}
+
+class NewPlantTypesTest {
+    @Test fun newTypesAreRegisteredWithRanges() {
+        for (t in listOf(PlantType.HYDRO, PlantType.BIOGAS, PlantType.GEOTHERMAL)) {
+            assertTrue(Placement.plantRange(t, StationKind.SUBSTATION) != null)
+            assertTrue(t.lifetimeMonths > 0 && t.isGreen)
+        }
+    }
+
+    @Test fun lessonsAreExplainedOnce() {
+        val s = GameEngine.start(TestLevels.goldhausen())
+        val ctx = Lessons.Context(dunkelflaute = true, congested = false, demandKw = 1000, buildingAnger = 0)
+        val first = Lessons.due(s, ctx)
+        assertEquals("dunkelflaute", first.single().id)
+        assertTrue(Lessons.due(s.copy(lessons = setOf("dunkelflaute")), ctx).none { it.id == "dunkelflaute" })
+    }
+
+    @Test fun darkDoldrumsCutWindAndSolar() {
+        val s = GameEngine.start(TestLevels.goldhausen())
+        val dark = s.copy(renewFactor = 0.25)
+        assertEquals(GameEngine.avail(s, PlantType.WIND) * 0.25, GameEngine.avail(dark, PlantType.WIND), 1e-9)
+        assertEquals(GameEngine.avail(s, PlantType.COAL), GameEngine.avail(dark, PlantType.COAL), 1e-9)
     }
 }
 
@@ -182,13 +248,4 @@ class LifecycleTest {
         assertTrue(news.isNotEmpty())
     }
 
-    @Test fun autopilotExpandsInfeedConnection() {
-        val infeed = fresh().stations.first { it.kind == StationKind.INFEED }
-        val s = fresh().copy(
-            budgetMio = 50.0, techs = setOf(Tech.SMART_METER), autoUpgrade = true, reserveMio = 0.0,
-            lastTrafoUtil = mapOf(infeed.id to 0.97),
-        )
-        val after = GameEngine.autopilot(s).first
-        assertTrue(after.projects.any { (it.order as? BuildOrder.UpgradeTransformer)?.stationId == infeed.id })
-    }
 }
