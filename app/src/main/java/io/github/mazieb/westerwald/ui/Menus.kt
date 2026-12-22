@@ -523,7 +523,7 @@ private fun PlantLifeCard(state: GameState, p: io.github.mazieb.westerwald.game.
                     onClick = { onPlace(extend, Quality.SOLID) },
                     enabled = c <= state.budgetMio,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Laufzeit +3 Jahre (${Texts.mio(c)})", maxLines = 1) }
+                ) { Text("Revision +3 J. (${Texts.mio(c)})", maxLines = 1) }
             }
             Text("Oder umbauen auf andere Technik:", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
