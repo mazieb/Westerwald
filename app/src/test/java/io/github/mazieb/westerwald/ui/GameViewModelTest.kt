@@ -31,7 +31,7 @@ class GameViewModelTest {
     fun placingAnOrderCostsMoney() {
         val vm = GameViewModel(level)
         val before = vm.state.budgetMio
-        assertNull(vm.place(BuildOrder.BuildPlant(PlantType.SOLAR, ons, 20), Quality.SOLID))
+        assertNull(vm.place(BuildOrder.BuildPlant(PlantType.SOLAR, uw, 1000), Quality.SOLID))
         assertTrue(vm.state.budgetMio < before)
         assertEquals(1, vm.state.projects.size)
     }

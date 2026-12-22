@@ -123,7 +123,7 @@ class GameScreenScreenshotTest {
         val (state, report) = played(3) { s0 ->
             var s = s0
             val orders = listOf(
-                BuildOrder.BuildPlant(PlantType.SOLAR, st.id, 100) to Quality.SOLID,
+                BuildOrder.BuildPlant(PlantType.BIOGAS, uw.id, 2000) to Quality.SOLID,
                 BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000) to Quality.SOLID,
                 BuildOrder.UpgradeTransformer(uw.id, 5000) to Quality.SHODDY,
             )
