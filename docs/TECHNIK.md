@@ -49,6 +49,9 @@ Unter **Netz › Analyse** wird der Restbedarf (Verbrauch minus Wind und Sonne) 
 geglättet. Das ist eine Veranschaulichung mit Beispielwetter. Im Spielzug selbst wirken Speicher als Leistung am Umspannwerk, und Speicher mit
 5 bis 100 Stunden Vorrat überbrücken bis zur Hälfte einer Dunkelflaute.
 
+Der **Lastgang der Erzeuger** zeigt einen typischen Tag: Wind (als Tagesmittel) und Sonne liefern zuerst, Speicher glätten den Rest, danach kommt
+je Stunde die günstigste Quelle zum Zug, auch das Überlandnetz. Wetter und Engpässe einzelner Leitungen sind darin nicht berücksichtigt.
+
 ## Netzentgelte und Regulierung
 
 - **Leistungspreis:** Du zahlst für die höchste Bezugsspitze der letzten 12 Monate.

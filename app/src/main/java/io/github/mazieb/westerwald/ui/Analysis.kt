@@ -21,7 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,10 +37,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.Generation
 import io.github.mazieb.westerwald.game.Horizon
 import io.github.mazieb.westerwald.game.LoadShift
 import io.github.mazieb.westerwald.game.Profiles
 import io.github.mazieb.westerwald.game.ShiftCurve
+import io.github.mazieb.westerwald.game.Source
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -51,15 +52,36 @@ private val BusinessColor = Color(0xFFC98500)
 private val CarColor = Color(0xFF9085E9)
 private val HeatPumpColor = Color(0xFFD95926)
 
+/** Farben der Stromquellen. Auch geprüft, wenn eine Quelle fehlt und andere Flächen aneinandergrenzen. */
+private fun sourceColor(s: Source) = when (s) {
+    Source.STEADY -> Color(0xFF008300)
+    Source.NUCLEAR -> Color(0xFF9085E9)
+    Source.FOSSIL -> Color(0xFFE66767)
+    Source.WIND -> Color(0xFF3987E5)
+    Source.SOLAR -> Color(0xFFC98500)
+    Source.STORAGE -> Color(0xFF199E70)
+    Source.GRID -> Color(0xFFD95926)
+}
+
+/** Gewählte Zeit, gemeinsam für Verbraucher und Erzeuger. */
+private data class TimePick(val year: Boolean = false, val moy: Int = 0, val at: Int? = null) {
+    fun label(i: Int) = if (year) Texts.monthNames[i] else "$i Uhr"
+    fun axis(i: Int) = if (year) Texts.monthNames[i] else "$i h"
+    val season: String get() = seasonChips.first { it.second == moy }.first
+}
+
 private data class Layer(val label: String, val color: Color, val values: List<Double>)
 
-/** Auswertung der Lastgänge: wer verbraucht wann, und wie weit lässt sich Strom verschieben? */
+/** Auswertung der Lastgänge: wer verbraucht und wer liefert wann, und wie weit lässt sich Strom verschieben? */
 @Composable
 fun AnalysisMenu(state: GameState) {
     var scope by remember { mutableStateOf<String?>(null) }
+    var time by remember { mutableStateOf(TimePick()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScopeChips(state, scope) { scope = it }
-        LoadPanel(state, scope)
+        ScopeChips(state, scope) { scope = it; time = time.copy(at = null) }
+        TimeChips(time) { time = it }
+        LoadPanel(state, scope, time) { time = it }
+        SupplyPanel(state, scope, time) { time = it }
         ShiftPanel(state, scope)
     }
 }
@@ -72,20 +94,23 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(
 
 private fun scopeName(state: GameState, scope: String?) = scope?.let { state.station(it)?.name } ?: "Gesamtnetz"
 
+/** Jahreszeit oder ganzes Jahr, gilt für Verbraucher und Erzeuger. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeChips(time: TimePick, onTime: (TimePick) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    seasonChips.forEach { (label, m) ->
+        FilterChip(selected = !time.year && time.moy == m, onClick = { onTime(TimePick(moy = m)) }, label = { Text(label) })
+    }
+    FilterChip(selected = time.year, onClick = { onTime(TimePick(year = true)) }, label = { Text("Jahr") })
+}
+
 /** Gestapelter Lastgang nach Verbrauchern, als Tag oder als Spitzen über das Jahr. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LoadPanel(state: GameState, scope: String?) = Panel {
-    var yearMode by remember { mutableStateOf(false) }
-    var moy by remember { mutableIntStateOf(0) }
-    var picked by remember(yearMode, moy, scope) { mutableStateOf<Int?>(null) }
+private fun LoadPanel(state: GameState, scope: String?, time: TimePick, onTime: (TimePick) -> Unit) = Panel {
+    val yearMode = time.year
+    val moy = time.moy
     Text("Lastgang: wer verbraucht wann?", style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        seasonChips.forEach { (label, m) ->
-            FilterChip(selected = !yearMode && moy == m, onClick = { yearMode = false; moy = m }, label = { Text(label) })
-        }
-        FilterChip(selected = yearMode, onClick = { yearMode = true }, label = { Text("Jahr") })
-    }
     val layers = remember(state, scope, yearMode, moy) {
         val d = if (yearMode) null else Profiles.day(state, scope, moy)
         // Im Jahr zählt je Monat die Stunde mit der höchsten Last.
@@ -98,15 +123,14 @@ private fun LoadPanel(state: GameState, scope: String?) = Panel {
         )
     }
     val totals = layers.first().values.indices.map { i -> layers.sumOf { it.values[i] } }
-    val at = (picked ?: totals.indices.maxBy { totals[it] }).coerceIn(totals.indices)
-    val xLabel: (Int) -> String = { if (yearMode) Texts.monthNames[it] else "$it h" }
+    val at = (time.at ?: totals.indices.maxBy { totals[it] }).coerceIn(totals.indices)
     Text(
-        scopeName(state, scope) + if (yearMode) " · höchste Last je Monat" else " · typischer Tag im ${seasonChips.first { it.second == moy }.first}",
+        scopeName(state, scope) + if (yearMode) " · höchste Last je Monat" else " · typischer Tag im ${time.season}",
         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
     )
-    StackChart(layers, totals, at, xLabel, if (yearMode) 2 else 4) { picked = it }
+    StackChart(layers, totals, at, time::axis, if (yearMode) 2 else 4) { onTime(time.copy(at = it)) }
     Text(
-        "${if (yearMode) Texts.monthNames[at] else "$at Uhr"}: ${Texts.power(totals[at].roundToInt())}" + if (picked == null) " (Spitze)" else "",
+        "${time.label(at)}: ${Texts.power(totals[at].roundToInt())}" + if (time.at == null) " (Spitze)" else "",
         style = MaterialTheme.typography.bodySmall,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -115,8 +139,50 @@ private fun LoadPanel(state: GameState, scope: String?) = Panel {
     Text("Tippe in das Diagramm, um andere Zeiten abzulesen.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
 }
 
+/** Gestapelter Lastgang nach Stromquellen. Die Linie zeigt den Verbrauch. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabel: (Int) -> String, labelEvery: Int, onPick: (Int) -> Unit) {
+private fun SupplyPanel(state: GameState, scope: String?, time: TimePick, onTime: (TimePick) -> Unit) = Panel {
+    Text("Lastgang: wer liefert wann?", style = MaterialTheme.typography.titleSmall)
+    val s = remember(state, scope, time.year, time.moy) { if (time.year) Generation.year(state, scope) else Generation.day(state, scope, time.moy) }
+    val layers = s.sources.filterValues { v -> v.any { it >= 0.5 } }
+        .map { (src, v) -> Layer(if (src == Source.GRID && scope != null) "aus dem Netz" else src.label, sourceColor(src), v) }
+    val totals = s.load.indices.map { i -> layers.sumOf { it.values[i] } }
+    val at = (time.at ?: s.load.indices.maxBy { s.load[it] }).coerceIn(s.load.indices)
+    Text(
+        scopeName(state, scope) + if (time.year) " · Durchschnitt je Monat" else " · typischer Tag im ${time.season}",
+        style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+    )
+    if (layers.isEmpty()) {
+        Text("Hier liefert gerade nichts Strom.", style = MaterialTheme.typography.bodySmall, color = Bp.Bad)
+        return@Panel
+    }
+    StackChart(layers, totals, at, time::axis, if (time.year) 2 else 4, line = s.load) { onTime(time.copy(at = it)) }
+    Text(
+        "${time.label(at)}: ${Texts.power(totals[at].roundToInt())} geliefert, ${Texts.power(s.load[at].roundToInt())} verbraucht",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        layers.forEach { LegendDot(it.color, "${it.label} ${Texts.power(it.values[at].roundToInt())}") }
+        LegendDot(Bp.Text, "Verbrauch (Linie)")
+    }
+    val gap = s.gap[at].roundToInt()
+    val charging = s.charging[at].roundToInt()
+    val surplus = s.surplus[at].roundToInt()
+    if (gap > 0) Text("Es fehlen ${Texts.power(gap)}: Hier droht ein Stromausfall.", style = MaterialTheme.typography.bodySmall, color = Bp.Bad)
+    if (charging > 0) Text("${Texts.power(charging)} laden Speicher.", style = MaterialTheme.typography.bodySmall, color = Bp.Ok)
+    if (surplus > 0) Text(
+        "${Texts.power(surplus)} sind übrig" + if (scope == null) ". Speicher könnten sie nutzen." else " und fließen ins Netz.",
+        style = MaterialTheme.typography.bodySmall, color = Bp.Warn,
+    )
+    Text(
+        "Flächen über der Linie laden Speicher oder sind Überschuss. Wind und Sonne liefern zuerst, danach die jeweils günstigste Quelle. Beispielwetter zur Veranschaulichung.",
+        style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+    )
+}
+
+@Composable
+private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabel: (Int) -> String, labelEvery: Int, line: List<Double>? = null, onPick: (Int) -> Unit) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 9.sp, color = Bp.TextDim, fontFamily = FontFamily.Monospace)
     val n = totals.size
@@ -130,7 +196,7 @@ private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabe
     ) {
         val left = 46.dp.toPx()
         val h = size.height - 16.dp.toPx()
-        val top = max(totals.max(), 1.0) * 1.1
+        val top = max(max(totals.max(), line?.max() ?: 0.0), 1.0) * 1.1
         fun x(i: Int) = left + (size.width - left) * i / (n - 1)
         fun y(v: Double) = (h - h * v / top).toFloat()
         for (v in listOf(0.0, top / 2, top)) {
@@ -153,6 +219,13 @@ private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabe
                 drawPath(edge, Bp.SurfaceHigh, style = Stroke(1.5.dp.toPx()))
             }
             base = upper
+        }
+        if (line != null) {
+            val p = Path()
+            line.forEachIndexed { i, v -> if (i == 0) p.moveTo(x(i), y(v)) else p.lineTo(x(i), y(v)) }
+            // Dunkler Rand, damit die Linie auf jeder Fläche lesbar ist.
+            drawPath(p, Bp.Background, style = Stroke(5.dp.toPx()))
+            drawPath(p, Bp.Text, style = Stroke(2.dp.toPx()))
         }
         drawLine(Bp.Text, Offset(x(at), 0f), Offset(x(at), h), 1.dp.toPx())
         for (i in 0 until n step labelEvery) {

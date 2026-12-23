@@ -4,6 +4,9 @@ Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://git
 
 ## v0.7.3
 
+**Neu**
+- Netz › Analyse zeigt neben den Verbrauchern jetzt auch die Erzeuger: welche Quelle zu welcher Stunde liefert, wann Speicher laden und wann Strom übrig ist oder fehlt.
+
 **Verbessert**
 - Netz › Engpässe erklärt jeden Stromausfall: wie viel fehlte, welche Orte betroffen waren, woran es lag und was hilft.
 - Der Berater fasst einen Ausfall in einer Meldung zusammen, statt jede Station einzeln zu nennen.

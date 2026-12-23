@@ -25,6 +25,8 @@ data class DayProfile(
     val cars: List<Double> = emptyList(),
     /** Windanteil von [otherGeneration] in kW. */
     val windKw: Double = 0.0,
+    /** Speicher für Stunden bis Tage, die im Gebiet laden und entladen. */
+    val stores: List<LoadShift.Store> = emptyList(),
 ) {
     val peakHour: Int get() = net.indices.maxByOrNull { net[it] } ?: 0
     val peakNet: Double get() = net.max()
@@ -144,7 +146,7 @@ object Profiles {
         val capacity = if (scope == null) state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { GameEngine.effTrafoKw(state, it) }.toDouble()
         else (state.station(scope)?.let { GameEngine.effTrafoKw(state, it) } ?: 0).toDouble()
         return DayProfile(moy, load, solar, other, storage, net, capacity,
-            part(res, RESIDENTIAL), part(biz, BUSINESS), part(hp, HEAT_PUMP), part(wb, WALLBOX), windKw)
+            part(res, RESIDENTIAL), part(biz, BUSINESS), part(hp, HEAT_PUMP), part(wb, WALLBOX), windKw, storages)
     }
 
     fun season(state: GameState, scope: String?): SeasonProfile {
