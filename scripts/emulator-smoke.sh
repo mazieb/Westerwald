@@ -4,6 +4,7 @@
 set -uo pipefail
 
 OUT=emulator-out
+API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 mkdir -p "$OUT"
 adb logcat -c || true
 
@@ -18,7 +19,7 @@ sleep 5
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 adb shell am start -n io.github.mazieb.westerwald/.MainActivity >/dev/null 2>&1 || true
 sleep 3
-adb exec-out screencap -p > "$OUT/home.png" || true
+adb exec-out screencap -p > "$OUT/home_$API.png" || true
 
 # Die Release-Fassung ist verkleinert (R8) und verhält sich dadurch manchmal anders: einen Monat
 # spielen, App beenden und prüfen, ob der Spielstand wieder da ist. Signiert mit einem Wegwerf-Schlüssel.
@@ -26,7 +27,7 @@ APP=io.github.mazieb.westerwald
 dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null; }
 wait_for() { # Text
   for _ in $(seq 1 15); do dump | grep -q "$1" && return 0; sleep 2; done
-  echo "Nicht gefunden: $1" >&2; adb exec-out screencap -p > "$OUT/release_fehler.png"; return 1
+  echo "Nicht gefunden: $1" >&2; adb exec-out screencap -p > "$OUT/release_fehler_$API.png"; return 1
 }
 tap() { # Text
   wait_for "$1" || return 1
@@ -50,6 +51,40 @@ release_check() {
   echo "Release-Fassung: Spielstand nach Neustart vorhanden"
 }
 release_check || status=1
+
+# Zurück-Geste vom Bildschirmrand: schließt erst das Menü, die App bleibt offen. Beim zweiten Mal verlässt sie die App.
+wait_gone() { # Text
+  for _ in $(seq 1 15); do dump | grep -q "$1" || return 0; sleep 2; done
+  echo "Noch da: $1" >&2; adb exec-out screencap -p > "$OUT/release_fehler_$API.png"; return 1
+}
+back_swipe() { adb shell input swipe 2 1200 700 1200 250; sleep 2; }
+back_check() {
+  adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
+  sleep 5
+  wait_for "Feb · Jahr 1" && tap "Bauen" && wait_for "Reparaturen" || return 1
+  back_swipe
+  wait_gone "Reparaturen" && wait_for "Feb · Jahr 1" || return 1
+  back_swipe
+  wait_gone "Feb · Jahr 1" || return 1
+  echo "Zurück-Geste: schließt erst das Menü, dann die App"
+}
+back_check || status=1
+
+# Tablet hoch und quer (800 x 1280 dp): Kopf und Knopf müssen sichtbar bleiben.
+tablet_check() {
+  adb shell wm density 320
+  for size in 1600x2560 2560x1600; do
+    adb shell wm size "$size"
+    sleep 5
+    adb shell am start -W -n "$APP/.MainActivity" || return 1
+    wait_for "Feb · Jahr 1" && wait_for "Nächster Monat" || return 1
+    adb exec-out screencap -p > "$OUT/tablet_${size}_$API.png"
+  done
+  echo "Tablet: hoch und quer benutzbar"
+}
+tablet_check || status=1
+adb shell wm size reset
+adb shell wm density reset
 adb logcat -d > "$OUT/logcat.txt" || true
 
 # Nur Abstürze/ANRs unserer App melden (Google-Systemapps im Emulator rauschen oft)

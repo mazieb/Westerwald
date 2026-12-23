@@ -17,7 +17,7 @@ android {
     defaultConfig {
         applicationId = "io.github.mazieb.westerwald"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Die Release-Pipeline setzt Version und Build-Nummer aus dem Git-Tag (z. B. v0.2.0).
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("VERSION_NAME") ?: "0.0.0-dev"
