@@ -203,10 +203,12 @@ class GameScreenScreenshotTest {
         composeRule.onAllNodesWithText("Neubau")[0].performScrollTo().performClick()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/rebuild_dialog.png")
         composeRule.onAllNodesWithText("Windpark").onLast().performClick()
+        composeRule.onAllNodesWithText("+").onLast().performScrollTo().performClick()
         composeRule.onNodeWithText("Regel speichern").performClick()
         val rule = vm.state.plants.first { it.id == p.id }.rule
         assertEquals(LifeRule.REBUILD, rule.kind)
         assertEquals(PlantType.WIND, rule.type)
+        assertEquals(3000, rule.capacityKw)
     }
 
     /** Die Legende ist eingeklappt und lässt sich öffnen und schließen. */
