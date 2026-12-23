@@ -2,6 +2,17 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
+## v0.7.3
+
+**Verbessert**
+- Netz › Engpässe erklärt jeden Stromausfall: wie viel fehlte, welche Orte betroffen waren, woran es lag und was hilft.
+- Der Berater fasst einen Ausfall in einer Meldung zusammen, statt jede Station einzeln zu nennen.
+- Der Schaltplan markiert Orte ohne Strom mit einem roten Ring.
+
+**Behoben**
+- Nach einer Störung im Überlandnetz nannte das Spiel die falsche Ursache, und unter Engpässe stand nichts.
+- Bei einem Stromausfall zeigte die Eigenversorgung fälschlich bis zu 100 %.
+
 ## v0.7.2
 
 Am Spiel selbst hat sich seit v0.7.0 nichts geändert.

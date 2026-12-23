@@ -50,6 +50,8 @@ data class MonthReport(
     /** Auslastung 0..1 des Transformators je Station. */
     val transformerUtilization: Map<String, Double>,
     val events: List<GameEvent>,
+    /** Leitungen, die in diesem Monat außer Betrieb waren. */
+    val brokenLines: Set<Int> = emptySet(),
     /** Erzeugung je Kraftwerk in kW im Monat. */
     val plantProductionKw: Map<Int, Int> = emptyMap(),
     /** Erzeugung der Dach-PV in kW. */
@@ -86,7 +88,7 @@ data class MonthReport(
     /** Nur die Summen für den Kostenverlauf. So bleibt die Liste auch nach Jahrzehnten klein. */
     fun totalsOnly() = copy(
         stations = emptyList(), lineUtilization = emptyMap(), transformerUtilization = emptyMap(),
-        events = emptyList(), plantProductionKw = emptyMap(), news = emptyList(), metrics = Metrics(),
+        events = emptyList(), brokenLines = emptySet(), plantProductionKw = emptyMap(), news = emptyList(), metrics = Metrics(),
     )
 }
 
@@ -507,7 +509,7 @@ object GameEngine {
 
     // ---- Netzmodell ------------------------------------------------------------------------
 
-    private fun bus(stationId: String, v: Voltage) = "$stationId:${v.name}"
+    internal fun bus(stationId: String, v: Voltage) = "$stationId:${v.name}"
 
     private fun trendKw(state: GameState, trend: Trend, stationId: String): Double =
         state.trendKw[trend]?.get(stationId) ?: 0.0
@@ -779,7 +781,7 @@ object GameEngine {
         val policyCost = policyCostMio(state)
         val pvProducedKw = pvSupplyIds.values.sumOf { flow.producedKw[it] ?: 0 }
         val plantProd = state.plants.associate { it.id to (flow.producedKw[it.id] ?: 0) }
-        val climate = Society.climate(state, plantProd, importKw, pvProducedKw, servedTotal)
+        val climate = Society.climate(state, plantProd, importKw, pvProducedKw, servedTotal, demandTotal)
         val taxMio = Society.taxMio(state)
         val premiumMio = Society.premiumMio(state, climate)
         val dividendMio = Society.dividendMio(state, revenue)
@@ -1117,6 +1119,7 @@ object GameEngine {
             lineUtilization = lineUtil,
             transformerUtilization = trafoUtil,
             events = events,
+            brokenLines = state.lines.filter { it.outageMonthsLeft > 0 }.map { it.id }.toSet(),
             plantProductionKw = state.plants.associate { it.id to (flow.producedKw[it.id] ?: 0) },
             pvKw = pvProducedKw,
             importCostMio = importCost,

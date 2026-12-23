@@ -243,7 +243,7 @@ object Society {
         return heatTrafficTons(state) + mwh(town + ext) * IMPORT_G / 1000.0
     }
 
-    fun climate(state: GameState, plantProdKw: Map<Int, Int>, importKw: Int, pvKw: Int, servedKw: Int): Climate {
+    fun climate(state: GameState, plantProdKw: Map<Int, Int>, importKw: Int, pvKw: Int, servedKw: Int, demandKw: Int): Climate {
         var elec = mwh(importKw.toDouble()) * IMPORT_G * state.market.greyness / 1000.0
         var local = pvKw.toDouble()
         var renewable = pvKw.toDouble()
@@ -260,7 +260,8 @@ object Society {
         return Climate(
             co2Tons = total,
             intensityG = if (servedMwh > 0) elec * 1000.0 / servedMwh else 0.0,
-            autarky = if (servedKw > 0) min(1.0, local / servedKw) else 0.0,
+            // Gemessen am Bedarf: Ein Stromausfall darf nicht wie Unabhängigkeit aussehen.
+            autarky = if (demandKw > 0) min(1.0, local / demandKw) else 0.0,
             renewableShare = if (servedKw > 0) min(1.0, renewable / servedKw) else 0.0,
             savedPowerTons = servedMwh * IMPORT_G * state.market.greyness / 1000.0 - elec,
             reductionPct = if (base > 0) (1.0 - total / base) * 100.0 else 0.0,

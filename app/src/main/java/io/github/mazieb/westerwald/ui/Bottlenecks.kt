@@ -55,6 +55,8 @@ import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.Line
 import io.github.mazieb.westerwald.game.MonthReport
+import io.github.mazieb.westerwald.game.Outage
+import io.github.mazieb.westerwald.game.Outages
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Station
 import io.github.mazieb.westerwald.game.StationKind
@@ -107,6 +109,7 @@ fun GridSchematic(state: GameState, report: MonthReport?, onSelectStation: (Stri
     val measurer = rememberTextMeasurer()
     val lineUtil = report?.lineUtilization.orEmpty()
     val trafoUtil = report?.transformerUtilization.orEmpty()
+    val dark = report?.stations?.filter { it.servedKw < it.demandKw }?.map { it.stationId }?.toSet().orEmpty()
     val core = state.stations.filter { it.kind != StationKind.INFEED }
     val minX = core.minOf { it.x }
     val maxX = core.maxOf { it.x }
@@ -163,6 +166,7 @@ fun GridSchematic(state: GameState, report: MonthReport?, onSelectStation: (Stri
             }
             val r = (if (st.kind == StationKind.SECONDARY) 7f else 10f) * density
             if (st.kind == StationKind.SECONDARY) drawCircle(color, r, c) else drawRect(color, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r))
+            if (st.id in dark) drawCircle(Bp.Bad, r + 4 * density, c, style = Stroke(2.5f * density))
             val label = when (st.kind) {
                 StationKind.SECONDARY -> st.id.removePrefix("ons")
                 StationKind.SUBSTATION -> "UW"
@@ -179,6 +183,28 @@ fun GridSchematic(state: GameState, report: MonthReport?, onSelectStation: (Stri
     }
 }
 
+/** Stromausfall im letzten Monat: wer betroffen war, warum, und was hilft. */
+@Composable
+private fun OutageCard(state: GameState, o: Outage, onPlace: (BuildOrder) -> RejectReason?, onShow: (Selection) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("Stromausfall im letzten Monat: ${Texts.power(o.missingKw)} fehlten", style = MaterialTheme.typography.titleSmall, color = Bp.Bad)
+        Text(o.reason, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        Text(o.advice, style = MaterialTheme.typography.bodySmall)
+        val names = o.stationIds.mapNotNull { state.station(it)?.name }
+        Text(
+            if (names.isEmpty()) "Betroffen: das Umland am Umspannwerk."
+            else "Betroffen: " + names.take(4).joinToString(", ") + (if (names.size > 4) " und ${names.size - 4} weitere" else "") + ".",
+            style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+        )
+        o.fixes.forEach { FixButton(state, it, onPlace) }
+        val target = o.lineId?.let { Selection.OfLine(it) } ?: (o.causeStationId ?: o.stationIds.firstOrNull())?.let { Selection.OfStation(it) }
+        if (target != null) TextButton(onClick = { onShow(target) }) { Text("Auf der Karte zeigen") }
+    }
+}
+
 @Composable
 fun BottleneckMenu(
     state: GameState,
@@ -187,9 +213,11 @@ fun BottleneckMenu(
     onShow: (Selection) -> Unit,
 ) {
     val list = remember(state, report) { Bottlenecks.analyze(state, report) }
+    val outages = remember(state, report) { Outages.analyze(state, report) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        outages.forEach { OutageCard(state, it, onPlace, onShow) }
         Text(
-            "Der Schaltplan zeigt das ganze Netz. Rot ist voll, gelb knapp, grün frei. Dicke Linien sind starke Leitungen. Tippe auf eine Station, um sie auf der Karte zu sehen.",
+            "Der Schaltplan zeigt das ganze Netz. Rot ist voll, gelb knapp, grün frei, ein roter Ring heißt Stromausfall. Dicke Linien sind starke Leitungen. Tippe auf eine Station, um sie auf der Karte zu sehen.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
         val critical = remember(list) { list.filter { !it.broken && ((it.util ?: 0.0) >= 0.9 || it.forecastMonth != null) } }
@@ -215,10 +243,11 @@ fun BottleneckMenu(
         }
         TimePanel(state, defaultScope = list.firstOrNull { it.kind == BottleneckKind.TRAFO && state.station(it.stationId ?: "")?.kind == SK.SECONDARY }?.stationId)
         Text(
-            if (list.isEmpty()) "Keine Flaschenhälse. Plane trotzdem voraus: der Bedarf wächst."
+            if (list.isEmpty() && outages.isNotEmpty()) "Leitungen und Trafos haben genug Platz. Die Ursache des Stromausfalls steht oben."
+            else if (list.isEmpty()) "Keine Flaschenhälse. Plane trotzdem voraus: der Bedarf wächst."
             else "${list.size} Flaschenhälse, der schlimmste zuerst:",
             style = MaterialTheme.typography.titleSmall,
-            color = if (list.isEmpty()) Bp.Ok else Bp.Warn,
+            color = if (list.isEmpty() && outages.isEmpty()) Bp.Ok else Bp.Warn,
         )
         list.forEach { b ->
             val color = severityColor(b)

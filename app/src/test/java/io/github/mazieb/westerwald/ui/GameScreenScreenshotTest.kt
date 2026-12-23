@@ -294,6 +294,30 @@ class GameScreenScreenshotTest {
         capture("menu_bottlenecks")
     }
 
+    /** Störung im Überlandnetz: Karte und Engpässe müssen dieselbe Ursache nennen, auch wenn sie schon vorbei ist. */
+    private fun gridFault(): GameEngineResult {
+        val (s0, _, _) = playedWithHistory(20)
+        val r = GameEngine.endMonth(s0.copy(stations = s0.stations.map { if (it.kind == StationKind.INFEED) it.copy(outageMonthsLeft = 1) else it }), Random(3))
+        return GameEngineResult(r.state.copy(news = emptyList()), r.report)
+    }
+
+    private class GameEngineResult(val state: GameState, val report: MonthReport)
+
+    @Test
+    fun outageIsExplainedInBottlenecks() {
+        val r = gridFault()
+        show(r.state, r.report, null, menu = Menu.NETWORK)
+        composeRule.onNodeWithText("Das Überlandnetz war gestört, von außen kam kein Strom.").assertExists()
+        capture("outage_bottlenecks")
+    }
+
+    @Test
+    fun outageIsExplainedByAdvisor() {
+        val r = gridFault()
+        show(r.state, r.report, null)
+        capture("outage_map")
+    }
+
     @Test
     fun bottleneckTimeView() {
         val (state, report, _) = playedWithHistory(30) { s0 ->

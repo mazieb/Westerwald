@@ -39,24 +39,22 @@ object Advisor {
 
         if (report != null) {
             val trafoUtil = report.transformerUtilization
-            val fullLines = report.lineUtilization.filterValues { it >= 0.999 }.keys
             val covered = mutableSetOf<String>()
-            val infeedFull = state.stations.any { it.kind == StationKind.INFEED && (trafoUtil[it.id] ?: 0.0) >= 0.999 }
 
-            // 2. Stromausfälle mit Ursache
-            for (sr in report.stations.filter { it.demandKw - it.servedKw > 0 && it.servedKw < it.demandKw * 0.98 }
-                .sortedByDescending { it.demandKw - it.servedKw }) {
-                val st = state.station(sr.stationId) ?: continue
-                val missing = kw(sr.demandKw - sr.servedKw)
-                val fullLine = state.lines.firstOrNull { (it.from == st.id || it.to == st.id) && it.id in fullLines }
-                val text = when {
-                    st.outageMonthsLeft > 0 -> continue
-                    (trafoUtil[st.id] ?: 0.0) >= 0.999 -> { covered += st.id; "Stromausfall bei ${name(st.id)} ($missing fehlen): Trafo zu klein. Trafo ausbauen!" }
-                    fullLine != null -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Leitung zur Station ist voll. Leitung verstärken (Menü Netz › Engpässe)!"
-                    infeedFull -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Der Anschluss ans Überlandnetz ist voll. Ausbauen (Menü Netz › Engpässe) oder eigene Kraftwerke bauen!"
-                    else -> "Stromausfall bei ${name(st.id)} ($missing fehlen): zu wenig Strom im Netz. Kraftwerk oder Speicher bauen, oder Dach-PV fördern (Politik)!"
+            // 2. Stromausfälle mit Ursache. Derselbe Text steht unter Netz › Engpässe.
+            for (o in Outages.analyze(state, report)) {
+                val broken = o.cause == OutageCause.BROKEN
+                val open = state.lines.any { it.id == o.lineId && it.outageMonthsLeft > 0 } || state.stations.any { it.id == o.causeStationId && it.outageMonthsLeft > 0 }
+                // Ist das defekte Teil noch defekt, steht es schon bei den Reparaturen.
+                if (broken && open && out.any { it.kind == AdviceKind.REPAIR && (it.lineId ?: it.stationId) == (o.lineId ?: o.causeStationId) }) continue
+                o.causeStationId?.let { covered += it }
+                val where = when (o.stationIds.size) {
+                    0 -> "im Umland"
+                    1 -> "bei ${name(o.stationIds.first())}"
+                    else -> "in ${o.stationIds.size} Ortsnetzen"
                 }
-                out += Advice(AdviceKind.BLACKOUT, text, stationId = st.id)
+                out += Advice(AdviceKind.BLACKOUT, "Stromausfall $where (${Outages.kw(o.missingKw)} fehlten): ${o.reason} ${o.advice}",
+                    stationId = if (o.lineId != null) null else o.stationIds.firstOrNull() ?: o.causeStationId, lineId = o.lineId)
             }
 
             // 3. Volle und fast volle Trafos
