@@ -527,7 +527,7 @@ private fun RepairButton(state: GameState, order: BuildOrder, label: String, onP
                 !affordable -> "$label (${Texts.mio(cost)}): Geld fehlt"
                 else -> "$label (${Texts.mio(cost)}, 1 Monat)"
             },
-            maxLines = 1,
+            maxLines = 2,
         )
     }
 }
