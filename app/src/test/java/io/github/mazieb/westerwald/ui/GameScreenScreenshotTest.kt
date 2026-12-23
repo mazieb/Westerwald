@@ -25,7 +25,6 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.PlantType
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.Trend
 import io.github.mazieb.westerwald.game.TestLevels
@@ -63,7 +62,7 @@ class GameScreenScreenshotTest {
                     onSelect = {},
                     onEndMonth = {},
                     onFeeChange = {},
-                    onPlace = { _, _ -> null },
+                    onPlace = { null },
                     onRestart = {},
                     focus = focus,
                     showIntro = intro,
@@ -128,12 +127,12 @@ class GameScreenScreenshotTest {
         val (state, report) = played(3) { s0 ->
             var s = s0
             val orders = listOf(
-                BuildOrder.BuildPlant(PlantType.BIOGAS, uw.id, 2000) to Quality.SOLID,
-                BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000) to Quality.SOLID,
-                BuildOrder.UpgradeTransformer(uw.id, 5000) to Quality.SHODDY,
+                BuildOrder.BuildPlant(PlantType.BIOGAS, uw.id, 2000),
+                BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000),
+                BuildOrder.UpgradeTransformer(uw.id, 5000),
             )
-            for ((order, quality) in orders) {
-                s = (GameEngine.place(s, order, quality) as PlaceResult.Placed).state
+            for (order in orders) {
+                s = (GameEngine.place(s, order) as PlaceResult.Placed).state
             }
             s
         }
@@ -178,8 +177,8 @@ class GameScreenScreenshotTest {
         val st = secondary.first()
         val (state, report, _) = playedWithHistory(3) { s0 ->
             var s = s0
-            s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000), Quality.SOLID) as PlaceResult.Placed).state
-            s = (GameEngine.place(s, BuildOrder.UpgradeTransformer(st.id, 100), Quality.SHODDY) as PlaceResult.Placed).state
+            s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000)) as PlaceResult.Placed).state
+            s = (GameEngine.place(s, BuildOrder.UpgradeTransformer(st.id, 100)) as PlaceResult.Placed).state
             s
         }
         val broken = state.copy(plants = state.plants + Plant(9001, PlantType.SOLAR, uw.id, 3000, uw.x + 40, uw.y, outageMonthsLeft = 6))

@@ -1,74 +1,36 @@
-# Konzept: Stromnetz-Spiel (Arbeitstitel)
+# Konzept
 
-Lern- und Strategiespiel für Jugendliche (14 bis 18 Jahre, Jungen und Mädchen), Android,
-Open Source, komplett offline, ohne Konten und Tracker (F-Droid).
+Lern- und Strategiespiel über das Stromnetz für Jugendliche von 14 bis 18 Jahren. Android, Open Source, komplett offline, ohne Konten und Tracker.
 
 ## Idee
-Der Spieler ist Netzplaner einer Gemeinde und arbeitet für den Bürgermeister. Auf einer
-Karte einer echten Region im Westerwald gibt es Orte mit Strombedarf, Leitungen und
-Kraftwerke. Engpässe und Stromausfälle müssen beseitigt werden: mit neuen Leitungen und
-neuen Kraftwerken. Das Geld dafür kommt aus Gebühren der Bewohner. Das kostet Zustimmung
-und gibt Ärger mit dem Bürgermeister.
 
-## Festgelegte Eckpunkte
+Du planst das Netz einer Gemeinde und arbeitest für den Bürgermeister. Auf der Karte einer echten Region wächst der Strombedarf. Du baust Leitungen, Trafos, Kraftwerke und Speicher, bezahlt wird aus der Gebühr der Bewohner. Billig, sauber und sicher gleichzeitig geht selten: Diese Zielkonflikte sind der Kern des Spiels.
+
+## Leitlinien
+
 | Thema | Entscheidung |
 |---|---|
 | Ablauf | Rundenbasiert, eine Runde ist ein Monat |
-| Spielziel | Kampagne mit Wiederwahl, danach freier Modus |
-| Karten | Mehrere kleine reale Regionen im Westerwald, jede ein Level (OpenStreetMap, ODbL) |
-| Darstellung | Stilisierte 2D-Karte, Leitungen farbig nach Auslastung |
-| Lerninhalt | Erzeugungsmix, Lastschwankungen, Netzstabilität, Erklärtexte |
-| Sprache | Deutsch, locker und jugendlich |
-| Technik | Kotlin, Jetpack Compose (Canvas), keine Game-Engine |
+| Ziel | Am Ende der Amtszeit mindestens 75 % Vertrauen des Bürgermeisters, dann folgt die nächste Amtszeit |
+| Bedienung | Wenig Kleinkram: Kraftwerke stehen zentral am Umspannwerk, Regeln übernehmen Wiederkehrendes |
+| Kontrolle | Kraftwerke entstehen nur, wenn du sie beauftragst oder eine Regel dafür festlegst |
+| Karte | Echte Straßen und Gebäude, Details je nach Zoomstufe |
+| Lernen | Erklärungen kommen, wenn das Problem im Spiel auftritt |
+| Sprache | Deutsch, locker |
+| Technik | Kotlin und Jetpack Compose, keine Game-Engine |
 
-## Spielmechanik
+## Mechanik
 
-### Netz
-- **Orte** sind Knoten mit Strombedarf in MW. Der Bedarf wächst langsam und schwankt
-  mit den Jahreszeiten (Winter höher).
-- **Leitungen** verbinden Orte und haben eine Kapazität in MW.
-- **Kraftwerke** stehen in einem Ort und haben eine Nennleistung. Wie viel sie tatsächlich
-  liefern, hängt vom Typ und der Jahreszeit ab (Verfügbarkeit).
-- Jeden Monat wird berechnet, woher der Strom kommt (günstigste Kraftwerke zuerst), wie
-  stark die Leitungen ausgelastet sind und wo Bedarf unversorgt bleibt.
+- **Netz:** Jeden Monat wird berechnet, woher der Strom kommt (günstigste Quelle zuerst), wie stark Leitungen und Trafos ausgelastet sind und wo Strom fehlt.
+- **Bedarf:** Er wächst durch Wallboxen, Wärmepumpen und neue Ansiedlungen und schwankt mit den Jahreszeiten. Die Politik kann Entwicklungen fördern oder bremsen.
+- **Kraftwerke:** Elf Typen einschließlich Speicher. Sie altern, und du entscheidest einmalig oder per Regel über Revision, Neubau oder Abbruch.
+- **Geld:** Einnahmen kommen aus der Gebühr. Ausgaben sind Einkauf, Brennstoff, Unterhalt, Netzentgelte, Raten und Programme. Zu hohe Schulden beenden das Spiel.
+- **Zufriedenheit:** Sie ergibt sich aus Gebühr, Netzsicherheit, CO₂ und Image. Das Vertrauen des Bürgermeisters folgt ihr.
+- **Wutbürger:** Hohe Gebühren, Abgase, Ausfälle und viele Baustellen bringen Leute auf die Palme. Kampagne, Runder Tisch und Genossenschaft helfen.
+- **Zone:** Wer gut wirtschaftet, wird von Nachbarorten um Anschluss gebeten.
 
-### Kraftwerkstypen (Startwerte, werden beim Testen justiert)
-| Typ | Kosten | Laufende Kosten | Verfügbarkeit | Dreck | Bauzeit |
-|---|---|---|---|---|---|
-| Kohle | günstig | günstiger Brennstoff | hoch, konstant | hoch | lang |
-| Gas | mittel | teurer Brennstoff | hoch, konstant | mittel | mittel |
-| Wind | hoch | kein Brennstoff | niedrig, im Winter besser | gering | mittel |
-| Solar | mittel | kein Brennstoff | niedrig, im Sommer besser | keins | kurz |
+Technologiebaum, Märkte, Weltlagen, Netzentgelte und die Simulationen zur Abstimmung stehen in [TECHNIK.md](TECHNIK.md).
 
-### Geld und Gebühren
-- Bauen kostet sofort Geld, laufende Kosten fallen jeden Monat an.
-- Einnahmen sind die Gebühr (Euro pro MWh) mal der gelieferten Strommenge.
-- Hohe Gebühren sind die einfachste Geldquelle, verärgern aber die Bewohner.
+## Ideen für später
 
-### Stimmung und Bürgermeister
-- Jeder Ort hat eine Stimmung (0 bis 100). Sie steigt mit stabiler Versorgung und sinkt
-  durch Ausfälle, hohe Gebühren und Dreck von Kraftwerken in der Nähe.
-- Das Vertrauen des Bürgermeisters folgt der durchschnittlichen Stimmung. Schulden
-  belasten es zusätzlich.
-- Am Ende der Amtszeit ist Wahl: Reicht das Vertrauen nicht, ist das Spiel verloren.
-  Zu hohe Schulden beenden das Spiel sofort.
-
-### Pfusch
-Wer beim Bauen pfuscht, halbiert die Bauzeit, erhöht aber das Ausfallrisiko erheblich.
-Ausfälle legen ein Kraftwerk oder eine Leitung für einige Monate lahm.
-
-Technologiebaum, Märkte, Weltlagen, Netzentgelte und die Simulationen zur Abstimmung: siehe [TECHNIK.md](TECHNIK.md).
-
-## Lerninhalte (werden schrittweise ergänzt)
-- Warum Wind und Sonne schwanken und was Speicher und Reserven leisten.
-- Warum ein Netz nicht nur Erzeugung, sondern auch Leitungen braucht.
-- Was Netzstabilität bedeutet und warum Ausfälle teuer sind.
-- Zielkonflikte: billig, sauber, sicher.
-
-## Umsetzungsstand
-1. Spielkern ohne Oberfläche (Netzberechnung, Wirtschaft, Stimmung) mit Unit-Tests.
-2. Karte und Bedienung auf dem Handy.
-3. Erstes echtes Level (Westerwald-Region) aus OpenStreetMap-Daten.
-4. Kampagne, weitere Level, Lerntexte, freier Modus.
-
-Alle Zahlen im Spielkern sind Startwerte zum Ausprobieren.
+- Weitere Regionen als eigene Level (Import mit `tools/import_overture.py`)

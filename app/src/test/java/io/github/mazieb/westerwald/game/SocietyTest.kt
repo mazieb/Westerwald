@@ -196,9 +196,9 @@ class SocietyTest {
     private fun smartPlayer(s0: GameState): GameState {
         var s = s0
         // Reparieren
-        for (p in s.plants.filter { it.outageMonthsLeft > 0 }) (GameEngine.place(s, BuildOrder.RepairPlant(p.id), Quality.SOLID) as? PlaceResult.Placed)?.let { s = it.state }
-        for (l in s.lines.filter { it.outageMonthsLeft > 0 }) (GameEngine.place(s, BuildOrder.RepairLine(l.id), Quality.SOLID) as? PlaceResult.Placed)?.let { s = it.state }
-        for (st in s.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }) (GameEngine.place(s, BuildOrder.RepairStation(st.id), Quality.SOLID) as? PlaceResult.Placed)?.let { s = it.state }
+        for (p in s.plants.filter { it.outageMonthsLeft > 0 }) (GameEngine.place(s, BuildOrder.RepairPlant(p.id)) as? PlaceResult.Placed)?.let { s = it.state }
+        for (l in s.lines.filter { it.outageMonthsLeft > 0 }) (GameEngine.place(s, BuildOrder.RepairLine(l.id)) as? PlaceResult.Placed)?.let { s = it.state }
+        for (st in s.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }) (GameEngine.place(s, BuildOrder.RepairStation(st.id)) as? PlaceResult.Placed)?.let { s = it.state }
         // Trafos ausbauen, wenn die Last (inkl. Prognose) knapp wird
         val forecast = Planner.stationOverloads(s, 12).map { it.stationId }.toSet()
         for (st in s.stations) {
@@ -209,7 +209,7 @@ class SocietyTest {
             if (!pending && (load > st.transformerKw * 0.85 || st.id in forecast)) {
                 val range = Placement.upgradeRange(st.kind)
                 val add = (st.transformerKw * 0.5).toInt().coerceIn(range.min, range.max)
-                (GameEngine.place(s, BuildOrder.UpgradeTransformer(st.id, add), Quality.SOLID) as? PlaceResult.Placed)?.let { s = it.state }
+                (GameEngine.place(s, BuildOrder.UpgradeTransformer(st.id, add)) as? PlaceResult.Placed)?.let { s = it.state }
             }
         }
         // Wutbürger beruhigen

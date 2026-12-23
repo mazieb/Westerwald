@@ -1,12 +1,12 @@
 package io.github.mazieb.westerwald.game
 
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.random.Random
+import kotlinx.serialization.Serializable
 
 /** Was sich ansiedelt: Wohngebiet, Gewerbe (am Ortsnetz) oder Industrie (am Umspannwerk). */
 enum class SettlementKind(val label: String) {
@@ -16,6 +16,7 @@ enum class SettlementKind(val label: String) {
 }
 
 /** Freie Fläche, auf der sich etwas ansiedeln kann. */
+@Serializable
 data class Site(
     val id: Int,
     val x: Double,
@@ -25,6 +26,7 @@ data class Site(
     val prefers: SettlementKind?,
 )
 
+@Serializable
 data class Settlement(
     val id: Int,
     val kind: SettlementKind,
@@ -44,6 +46,7 @@ enum class NewsTone { GOOD, INFO, WARN, BAD }
 
 enum class NewsIcon { HOUSE, SHOP, FACTORY, SUN, WIND, LEAF, BOLT, FLAME, HEART, MEGAPHONE, ANGRY, CASH, WRENCH, CAR, HEAT, STAR }
 
+@Serializable
 data class NewsItem(
     val month: Int,
     val icon: NewsIcon,
@@ -78,6 +81,7 @@ enum class Measure(val label: String, val costMio: Double, val text: String) {
 }
 
 /** Wie gut das Gebiet für Ansiedlungen dasteht, je Bewertung 0 bis 100. */
+@Serializable
 data class Attractiveness(
     val reliability: Double = 100.0,
     val price: Double = 50.0,
@@ -131,6 +135,7 @@ data class Attractiveness(
     }
 }
 
+@Serializable
 data class Metrics(
     val co2Tons: Double = 0.0,
     /** Gegenüber dem Start in Prozent. Negativ, wenn es schmutziger geworden ist. */
@@ -150,6 +155,7 @@ data class Metrics(
 )
 
 /** Zufriedenheit der Bürger (je 0 bis 100) aus Gebühr, Netzsicherheit, CO₂-Neutralität und Image. */
+@Serializable
 data class Satisfaction(
     val fee: Double = 100.0,
     val security: Double = 100.0,

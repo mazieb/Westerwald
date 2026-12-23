@@ -1,1 +1,5 @@
-Placeholder description. Replace this once the app has a purpose.
+You are the grid planner of a municipality in the Westerwald, Germany, and you keep the lights on. The game is in German.
+
+The map shows a real area with streets, houses, businesses and a substation. Build lines, transformers, power plants and storage, finance them, research 28 technologies and react to gas crises, storms and changing grid fees. At the end of each term there is an election.
+
+No ads, no trackers, no internet access. Map data: Overture Maps Foundation, mostly © OpenStreetMap contributors (ODbL).

@@ -2,7 +2,6 @@ package io.github.mazieb.westerwald.game
 
 import kotlin.math.PI
 import kotlin.math.max
-import kotlin.math.pow
 import kotlin.math.sin
 
 /** Tagesverlauf einer Station (oder des Gesamtnetzes) in kW, jeweils 24 Stunden. */
@@ -144,6 +143,4 @@ object Profiles {
         val run = (if (end >= start) end - start else end + 12 - start) + 1
         return if (run == months.size) (if (run == 1) names[start] else "${names[start]}–${names[end]}") else months.joinToString(", ") { names[it] }
     }
-
-    internal fun maxOf2(a: Double, b: Double) = max(a, b)
 }

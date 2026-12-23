@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Westerwald" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Dunkel wie das Spiel, damit der Start nicht weiß aufblitzt. -->
+    <style name="Theme.Westerwald" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
 </resources>

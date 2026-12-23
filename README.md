@@ -1,59 +1,91 @@
-# Westerwald
+# Westerwald Netz
 
-Android-App (Kotlin, Jetpack Compose), gedacht für die Veröffentlichung über F-Droid.
-Lizenz: GPL-3.0-or-later (siehe `LICENSE`).
+Ein Aufbauspiel über das Stromnetz einer echten Region im Westerwald, für Android. Du planst Leitungen, Trafos, Kraftwerke und Speicher, hältst die Gebühren bezahlbar und musst am Ende der Amtszeit wiedergewählt werden.
 
-## Entwicklung
+Kostenlos, ohne Werbung, ohne Tracker und ohne Internetzugriff. Gedacht für Jugendliche von 14 bis 18 Jahren.
 
-- Gebaut wird mit Gradle (`./gradlew`), Java 17, Android SDK 35.
-- Keine Google-Play-Services, keine Tracker, keine proprietären Abhängigkeiten.
-
-### Tests
-
-| Ebene | Befehl | Wo |
+| Karte | Engpässe | Technik |
 |---|---|---|
-| Unit-Tests | `./gradlew testDebugUnitTest` | lokal oder CI |
-| Screenshots (ohne Emulator) | `./gradlew recordRoborazziDebug` | lokal oder CI, PNGs unter `app/build/outputs/roborazzi/` |
-| Instrumented Tests | `./gradlew connectedDebugAndroidTest` | Emulator/Gerät, in der CI automatisch |
+| ![Karte mit Straßen, Leitungen und Stationen](docs/bilder/karte.png) | ![Menü Netz mit Schaltplan und Engpässen](docs/bilder/engpaesse.png) | ![Technologiebaum](docs/bilder/technik.png) |
 
-Die CI (`.github/workflows/ci.yml`) führt alles bei jedem Push aus und lädt APK, Screenshots,
-Testberichte und Emulator-Logs als Artifacts hoch.
+## Das Spiel
 
-## Installation und Updates mit Obtainium
+- **Echte Karte:** Goldhausen mit Straßen und Gebäuden. Je nach Zoomstufe siehst du 110 kV, 20 kV oder die Hausanschlüsse. Lage und Daten der Ortsnetzstationen sind geschätzt.
+- **Elf Anlagentypen:** von Solar, Wind und Batterien bis zu Geothermie, Kernkraft und Fusion.
+- **Technologiebaum:** 28 Techniken nach echtem Entwicklungsstand, mit Quellen in [docs/TECHNIK.md](docs/TECHNIK.md).
+- **Bewegte Märkte:** Preise für Gas, CO₂, Strom, Löhne und Netzentgelte ändern sich, dazu kommen Krisen und Wetter.
+- **Politik:** Förderprogramme, Wutbürger, Bürgerbeteiligung und Nachbarorte, die sich anschließen wollen.
+- **Lernen nebenbei:** Dunkelflaute, Mittagsspitze oder Netzentgelte werden erklärt, sobald sie auftreten.
 
-1. [Obtainium](https://obtainium.imranr.dev/) installieren (selbst über F-Droid oder GitHub erhältlich).
-2. In Obtainium „App hinzufügen“ und als Quelle `https://github.com/mazieb/Westerwald-` eintragen
-   (Quelle: GitHub, „Vorabversionen berücksichtigen“ einschalten, solange es nur Vorabversionen gibt).
-3. Installieren. Neue Versionen erscheinen dann bei jedem Release automatisch als Update.
+### So spielst du
 
-### Ein Release erzeugen
+1. Tippe auf Stationen und Leitungen, zoome mit zwei Fingern. Der Berater unten sagt, was dringend ist.
+2. Unter **Netz** siehst du Engpässe, unter **Bauen** Reparaturen, Baustellen und Kraftwerke.
+3. Stelle unter **Kosten** die Gebühr ein und behalte **Politik** und **Technik** im Blick.
+4. Tippe auf „Nächster Monat“. Mit mindestens 75 % Vertrauen am Ende der Amtszeit geht es weiter.
+
+Der Spielstand wird gespeichert, sobald du die App verlässt. Neu anfangen kannst du unten im Menü **Politik**.
+
+## Installieren mit Obtainium
+
+Du brauchst Android 8 oder neuer.
+
+1. [Obtainium](https://obtainium.imranr.dev/) installieren.
+2. „App hinzufügen“ wählen und `https://github.com/mazieb/Westerwald-` als Quelle eintragen.
+3. „Vorabversionen berücksichtigen“ einschalten, solange es nur Vorabversionen gibt.
+
+Meldet Android einen Konflikt, wurde die installierte Version anders signiert. Dann hilft nur Deinstallieren und neu Installieren, der Spielstand geht dabei verloren.
+
+## Entwickeln
+
+Du brauchst Java 17 und das Android SDK 35.
+
+| Zweck | Befehl |
+|---|---|
+| Debug-APK bauen | `./gradlew assembleDebug` |
+| Lint und Unit-Tests | `./gradlew lintDebug testDebugUnitTest` |
+| Screenshots ohne Emulator | `./gradlew recordRoborazziDebug` |
+| Tests auf Gerät oder Emulator | `./gradlew connectedDebugAndroidTest` |
+| Balance über 40 Spieljahre simulieren | `BALANCE=1 ./gradlew testDebugUnitTest --tests "*LongRunTest" -i` |
+
+Die CI führt bis auf die Balance-Tabellen alles bei jedem Push aus. Im Emulator prüft sie auch die verkleinerte Release-Fassung samt Spielstand. Die aktuellen Screenshots legt sie auf dem Branch `ci-screenshots` ab. Er wird jedes Mal überschrieben und gehört nicht zum Quellcode.
+
+### Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `app/src/main/java/…/game/` | Spielregeln ohne Oberfläche: `GameEngine`, `PowerFlow`, `Economy`, `Society`, `Tech`, `SaveGame` |
+| `app/src/main/java/…/ui/` | Oberfläche mit Jetpack Compose: Karte, Menüs, Dialoge |
+| `app/src/main/assets/levels/` | Die Region als JSON |
+| `tools/` | Erzeugt Level aus Overture Maps |
+| `docs/` | [Konzept](docs/KONZEPT.md) und [Technik, Märkte, Quellen](docs/TECHNIK.md) |
+| `fastlane/` | Texte für den App-Store |
+
+Ein Level neu erzeugen (braucht Internet, überschreibt die Datei):
 
 ```
-git tag v0.2.0 && git push origin v0.2.0
+pip install -r tools/requirements.txt
+python tools/import_overture.py --out app/src/main/assets/levels/goldhausen.json
+python tools/tighten_level.py app/src/main/assets/levels/goldhausen.json
 ```
 
-`release.yml` baut daraufhin das signierte APK `westerwald-netz-v0.2.0.apk` und hängt es an das
-GitHub-Release. Version und Build-Nummer kommen aus dem Tag.
+## Veröffentlichen
 
-### Fester Signierschlüssel (einmalig)
+Ein Tag wie `v0.7.0` auf `main` genügt, auch über „Create a new release“ auf GitHub. `release.yml` baut das APK, hängt es an das Release, und Obtainium findet das Update.
 
-Android akzeptiert Updates nur, wenn die Signatur gleich bleibt. Dafür:
+**Einmalig: fester Signierschlüssel.** Android nimmt Updates nur mit gleicher Signatur an.
 
-1. `scripts/make-keystore.sh` auf einem Rechner mit Java ausführen. Es schreibt die Schlüsseldatei,
-   eine `.base64`-Datei und zeigt die Passwörter.
-2. Unter GitHub → Settings → Secrets and variables → Actions diese vier Secrets anlegen:
-   `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`.
-3. Schlüsseldatei sicher sichern. Sie gehört **nicht** ins Repository. Geht sie verloren, kann die App
-   nicht mehr aktualisiert werden.
+1. `scripts/make-keystore.sh` auf einem Rechner mit Java ausführen.
+2. Unter Settings → Secrets and variables → Actions die vier angezeigten Secrets anlegen: `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`.
+3. Schlüsseldatei und Passwort sicher aufbewahren und nie ins Repository legen. Ohne sie sind keine Updates mehr möglich.
 
-Ohne diese Secrets signiert die Pipeline mit einem Wegwerf-Schlüssel und markiert das Release als
-Vorabversion. Das APK lässt sich installieren, Updates verlangen dann Deinstallieren und Neuinstallieren.
+Ohne die Secrets entsteht eine Vorabversion mit Wegwerf-Schlüssel, die sich nicht aktualisieren lässt.
 
-Debug-APKs aus der CI sind jedes Mal anders signiert und taugen nicht für Updates.
+Für F-Droid sind die Texte unter `fastlane/` vorbereitet. Eingereicht ist die App dort noch nicht.
 
-## F-Droid
+## Lizenz und Daten
 
-- Store-Texte liegen unter `fastlane/metadata/android/`.
-- Vor der Einreichung: Icon ersetzen und Beschreibung prüfen. Die Kartendaten (ODbL) brauchen die
-  Quellenangabe, die das Spiel anzeigt.
-- Einreichung per Merge Request im Repository `fdroiddata` auf GitLab.
+- Code: [GPL-3.0-or-later](LICENSE)
+- Kartendaten: [Overture Maps Foundation](https://overturemaps.org/), überwiegend © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, [ODbL](https://opendatacommons.org/licenses/odbl/). Die Leveldatei ist daraus abgeleitet und steht ebenfalls unter der ODbL.
+
+Preise, Bauzeiten und Wirkungen sind für den Spielfluss vereinfacht und keine Prognosen.

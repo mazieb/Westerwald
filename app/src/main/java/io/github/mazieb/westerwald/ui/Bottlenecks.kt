@@ -55,7 +55,6 @@ import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.Line
 import io.github.mazieb.westerwald.game.MonthReport
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Station
 import io.github.mazieb.westerwald.game.StationKind
@@ -66,13 +65,13 @@ import kotlin.math.roundToInt
 
 /** Ein-Tipp-Knopf für einen Lösungsvorschlag mit Kosten und Bauzeit. */
 @Composable
-fun FixButton(state: GameState, fix: Fix, onPlace: (BuildOrder, Quality) -> RejectReason?, modifier: Modifier = Modifier) {
+fun FixButton(state: GameState, fix: Fix, onPlace: (BuildOrder) -> RejectReason?, modifier: Modifier = Modifier) {
     val cost = GameEngine.orderCost(state, fix.order) ?: return
-    val months = GameEngine.buildMonths(state, fix.order, Quality.SOLID) ?: 0
+    val months = GameEngine.buildMonths(state, fix.order) ?: 0
     val running = state.projects.any { it.order == fix.order }
     val affordable = cost <= state.budgetMio
     Button(
-        onClick = { onPlace(fix.order, Quality.SOLID) },
+        onClick = { onPlace(fix.order) },
         enabled = !running && affordable,
         modifier = modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = Bp.Accent, contentColor = Color(0xFF00212F)),
@@ -90,7 +89,7 @@ fun FixButton(state: GameState, fix: Fix, onPlace: (BuildOrder, Quality) -> Reje
 
 /** Zwei einfache Knöpfe zum Verstärken einer Leitung statt Stationen und Regler. */
 @Composable
-fun LineUpgradeButtons(state: GameState, line: Line, onPlace: (BuildOrder, Quality) -> RejectReason?) {
+fun LineUpgradeButtons(state: GameState, line: Line, onPlace: (BuildOrder) -> RejectReason?) {
     Bottlenecks.lineFixes(state, line).forEach { FixButton(state, it, onPlace) }
 }
 
@@ -183,7 +182,7 @@ fun GridSchematic(state: GameState, report: MonthReport?, onSelectStation: (Stri
 fun BottleneckMenu(
     state: GameState,
     report: MonthReport?,
-    onPlace: (BuildOrder, Quality) -> RejectReason?,
+    onPlace: (BuildOrder) -> RejectReason?,
     onShow: (Selection) -> Unit,
 ) {
     val list = remember(state, report) { Bottlenecks.analyze(state, report) }
@@ -199,7 +198,7 @@ fun BottleneckMenu(
         if (picks.isNotEmpty()) {
             val total = picks.sumOf { GameEngine.orderCost(state, it.order) ?: 0.0 }
             Button(
-                onClick = { picks.forEach { onPlace(it.order, Quality.SOLID) } },
+                onClick = { picks.forEach { onPlace(it.order) } },
                 enabled = total <= state.budgetMio,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Alle kritischen Engpässe ausbauen (${picks.size}, ${Texts.mio(total)})", maxLines = 2) }

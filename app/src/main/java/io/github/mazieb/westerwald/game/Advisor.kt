@@ -20,6 +20,10 @@ object Advisor {
 
         // 1. Defektes reparieren
         for (st in state.stations.filter { it.outageMonthsLeft > 0 }) {
+            if (st.kind == StationKind.INFEED) {
+                out += Advice(AdviceKind.BLACKOUT, "Störung im Überlandnetz: Diesen Monat kommt kein Strom von außen. Das behebt sich von selbst.", stationId = st.id)
+                continue
+            }
             val o = BuildOrder.RepairStation(st.id)
             if (GameEngine.isBeingRepaired(state, o)) continue
             out += Advice(AdviceKind.REPAIR, "Trafo defekt: ${name(st.id)}. Reparieren!", stationId = st.id)

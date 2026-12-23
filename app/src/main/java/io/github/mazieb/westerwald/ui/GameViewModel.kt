@@ -10,16 +10,16 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.GameEngine
-import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.LevelConfig
 import io.github.mazieb.westerwald.game.Measure
 import io.github.mazieb.westerwald.game.MonthReport
+import io.github.mazieb.westerwald.game.SaveGame
+import io.github.mazieb.westerwald.game.SaveStore
 import io.github.mazieb.westerwald.game.Scenario
 import io.github.mazieb.westerwald.game.Society
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.PlantRule
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Trend
 
@@ -30,18 +30,25 @@ sealed interface Selection {
     data class OfSettlement(val id: Int) : Selection
 }
 
-class GameViewModel(val level: LevelConfig) : ViewModel() {
-    var state by mutableStateOf(GameEngine.start(level))
+class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null) : ViewModel() {
+    private val saved = store?.load(level.name)
+
+    var state by mutableStateOf(saved?.state ?: GameEngine.start(level))
         private set
-    var report by mutableStateOf<MonthReport?>(null)
+    var report by mutableStateOf(saved?.report)
         private set
     var selection by mutableStateOf<Selection?>(null)
         private set
-    var showIntro by mutableStateOf(true)
+    var showIntro by mutableStateOf(saved == null)
         private set
 
-    /** Berichte aller bisher gespielten Monate für das Kostenmenü. */
-    val history = mutableStateListOf<MonthReport>()
+    /** Summen aller bisher gespielten Monate für das Kostenmenü. */
+    val history = mutableStateListOf<MonthReport>().apply { saved?.history?.let(::addAll) }
+
+    /** Speichert den Spielstand. Wird aufgerufen, sobald die App in den Hintergrund geht. */
+    fun save() {
+        if (!showIntro) store?.save(SaveGame(state, report, history.toList()))
+    }
 
     fun dismissIntro() {
         showIntro = false
@@ -55,7 +62,7 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         val result = GameEngine.endMonth(state)
         state = result.state
         report = result.report
-        history += result.report
+        history += result.report.totalsOnly()
     }
 
     fun setPolicy(trend: Trend, level: Int) {
@@ -99,8 +106,8 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
     }
 
     /** Gibt null zurück, wenn der Auftrag angenommen wurde, sonst den Ablehnungsgrund. */
-    fun place(order: BuildOrder, quality: Quality): RejectReason? =
-        when (val r = GameEngine.place(state, order, quality)) {
+    fun place(order: BuildOrder): RejectReason? =
+        when (val r = GameEngine.place(state, order)) {
             is PlaceResult.Placed -> {
                 state = r.state
                 null
@@ -123,10 +130,10 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
     }
 
     companion object {
-        fun factory(loadLevel: () -> LevelConfig): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun factory(store: SaveStore, loadLevel: () -> LevelConfig): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T =
-                GameViewModel(loadLevel()) as T
+                GameViewModel(loadLevel(), store) as T
         }
     }
 }

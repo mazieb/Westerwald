@@ -24,7 +24,7 @@ class BottleneckTest {
         assertTrue(cost > 0)
         val newLineCost = GameEngine.orderCost(s0, BuildOrder.BuildLine(line.from, line.to, 1000))!!
         assertTrue("Verstärken ist günstiger als neu bauen", cost < newLineCost)
-        var s = (GameEngine.place(s0, order, Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(s0, order) as PlaceResult.Placed).state
         assertEquals(20.0 - cost, s.budgetMio, 1e-9)
         val months = s.projects.single().monthsLeft
         repeat(months) { s = GameEngine.endMonth(s, noFailures()).state }
@@ -33,8 +33,8 @@ class BottleneckTest {
 
     @Test fun upgradeLineRejectsNonsense() {
         val s = fresh()
-        assertTrue(GameEngine.place(s, BuildOrder.UpgradeLine(-5, 1000), Quality.SOLID) is PlaceResult.Rejected)
-        assertTrue(GameEngine.place(s, BuildOrder.UpgradeLine(s.lines.first().id, 0), Quality.SOLID) is PlaceResult.Rejected)
+        assertTrue(GameEngine.place(s, BuildOrder.UpgradeLine(-5, 1000)) is PlaceResult.Rejected)
+        assertTrue(GameEngine.place(s, BuildOrder.UpgradeLine(s.lines.first().id, 0)) is PlaceResult.Rejected)
     }
 
     @Test fun findsFullLinesAndTrafosWithPlacableFixes() {
@@ -48,7 +48,7 @@ class BottleneckTest {
         val fixes = list.flatMap { it.fixes }
         assertTrue(fixes.isNotEmpty())
         for (f in fixes) {
-            val result = GameEngine.place(s, f.order, Quality.SOLID)
+            val result = GameEngine.place(s, f.order)
             assertTrue("${f.label} -> $result", result is PlaceResult.Placed)
         }
         // Trafos bieten Batterie und Solar an, Leitungen nur Verstärkung

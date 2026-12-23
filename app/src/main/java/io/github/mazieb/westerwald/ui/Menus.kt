@@ -16,8 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
 import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.Lessons
@@ -56,7 +57,6 @@ import io.github.mazieb.westerwald.game.Placement
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Planner
 import io.github.mazieb.westerwald.game.Policy
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Rules
 import io.github.mazieb.westerwald.game.Station
@@ -221,14 +221,14 @@ fun BuildMenu(
     state: GameState,
     report: MonthReport?,
     onRequest: (BuildRequest) -> Unit,
-    onPlace: (BuildOrder, Quality) -> RejectReason?,
+    onPlace: (BuildOrder) -> RejectReason?,
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
 ) {
     val substations = state.stations.filter { it.kind == StationKind.SUBSTATION }
     val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
         .sortedByDescending { report?.transformerUtilization?.get(it.id) ?: 0.0 }
     val broken = buildList<Pair<String, BuildOrder>> {
-        state.stations.filter { it.outageMonthsLeft > 0 }.forEach { add("Trafo ${it.name}" to BuildOrder.RepairStation(it.id)) }
+        state.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }.forEach { add("Trafo ${it.name}" to BuildOrder.RepairStation(it.id)) }
         state.plants.filter { it.outageMonthsLeft > 0 }.forEach { p ->
             add("${p.type.label} (${Texts.power(p.capacityKw)}) bei ${state.station(p.stationId)?.name}" to BuildOrder.RepairPlant(p.id))
         }
@@ -247,8 +247,8 @@ fun BuildMenu(
             if (broken.size > 1) {
                 val total = broken.sumOf { (_, o) -> if (GameEngine.isBeingRepaired(state, o)) 0.0 else GameEngine.orderCost(state, o) ?: 0.0 }
                 Button(
-                    onClick = { broken.forEach { (_, o) -> if (!GameEngine.isBeingRepaired(state, o)) onPlace(o, Quality.SOLID) } },
-                    enabled = total > 0.0 && total <= state.budgetMio,
+                    onClick = { broken.forEach { (_, o) -> if (!GameEngine.isBeingRepaired(state, o)) onPlace(o) } },
+                    enabled = total > 0.0 && GameEngine.canPayRepair(state, total),
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Alles reparieren (${Texts.mio(total)})", maxLines = 1) }
             }
@@ -258,8 +258,8 @@ fun BuildMenu(
                 Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(name, style = MaterialTheme.typography.bodySmall)
                     Button(
-                        onClick = { onPlace(order, Quality.SOLID) },
-                        enabled = !running && cost != null && cost <= state.budgetMio,
+                        onClick = { onPlace(order) },
+                        enabled = !running && cost != null && GameEngine.canPayRepair(state, cost),
                         colors = ButtonDefaults.buttonColors(containerColor = Bp.Warn, contentColor = Color(0xFF1A1200)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -295,12 +295,12 @@ fun BuildMenu(
                     Text(Texts.projectName(p.order, state), style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator(
                         progress = { done.toFloat() / p.totalMonths.coerceAtLeast(1) },
-                        color = if (p.quality == Quality.SHODDY) Bp.Warn else Bp.Accent,
+                        color = Bp.Accent,
                         trackColor = Bp.Background,
                         modifier = Modifier.fillMaxWidth().height(5.dp),
                     )
                     Text(
-                        "noch ${p.monthsLeft} von ${p.totalMonths} Monaten · ${Texts.mio(p.costMio)}" + if (p.quality == Quality.SHODDY) " · Pfusch" else "",
+                        "noch ${p.monthsLeft} von ${p.totalMonths} Monaten · ${Texts.mio(p.costMio)}",
                         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
                     )
                 }
@@ -524,7 +524,7 @@ private fun CostLine(label: String, mio: Double, income: Boolean = false, bold: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlantLifeCard(state: GameState, p: Plant, onPlace: (BuildOrder, Quality) -> RejectReason?, onRule: (Int, PlantRule) -> Unit) {
+private fun PlantLifeCard(state: GameState, p: Plant, onPlace: (BuildOrder) -> RejectReason?, onRule: (Int, PlantRule) -> Unit) {
     val st = state.station(p.stationId) ?: return
     val left = p.remainingMonths
     val color = when {
@@ -574,7 +574,7 @@ private fun PlantLifeCard(state: GameState, p: Plant, onPlace: (BuildOrder, Qual
             listOf("Revision +3 J." to BuildOrder.Extend(p.id), "Abbruch" to BuildOrder.Decommission(p.id)).forEach { (label, o) ->
                 GameEngine.orderCost(state, o)?.let { c ->
                     Button(
-                        onClick = { onPlace(o, Quality.SOLID) },
+                        onClick = { onPlace(o) },
                         enabled = c <= state.budgetMio,
                         colors = ButtonDefaults.buttonColors(containerColor = Bp.Surface, contentColor = Bp.Text),
                         modifier = Modifier.fillMaxWidth(),
@@ -589,7 +589,7 @@ private fun PlantLifeCard(state: GameState, p: Plant, onPlace: (BuildOrder, Qual
                 val same = o.type == p.type && o.capacityKw == p.capacityKw
                 onRule(p.id, PlantRule(LifeRule.REBUILD, if (same) null else o.type, if (same) null else o.capacityKw, o.financing))
             } else {
-                onPlace(o, Quality.SOLID)
+                onPlace(o)
             }
             dialogForRule = null
         }
@@ -600,7 +600,7 @@ private fun PlantLifeCard(state: GameState, p: Plant, onPlace: (BuildOrder, Qual
 
 /** Politik auf einer Seite: Anfragen, Bürger, Programme und Hintergründe, zum Auf- und Zuklappen. */
 @Composable
-fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Boolean) -> Unit, onMeasure: (Measure) -> RejectReason?) {
+fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Boolean) -> Unit, onMeasure: (Measure) -> RejectReason?, onRestart: () -> Unit = {}) {
     val m = state.metrics
     val a = m.attractiveness
     val forecast = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.forecast(state, 36) }
@@ -805,7 +805,21 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                 state.news.takeLast(15).reversed().forEach { NewsRow(it) }
             }
         }
+        RestartButton(onRestart)
     }
+}
+
+@Composable
+private fun RestartButton(onRestart: () -> Unit) {
+    var ask by remember { mutableStateOf(false) }
+    TextButton(onClick = { ask = true }, modifier = Modifier.fillMaxWidth()) { Text("Neues Spiel beginnen") }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("Neues Spiel?") },
+        text = { Text("Dein jetziger Spielstand geht verloren.") },
+        confirmButton = { TextButton(onClick = { ask = false; onRestart() }) { Text("Neu beginnen") } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Abbrechen") } },
+    )
 }
 
 /** Was eine Entwicklung heute schon bringt: CO₂, Prämie, Stimmung. */

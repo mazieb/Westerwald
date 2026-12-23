@@ -5,7 +5,6 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 
 /** Farben im Stil eines technischen Schaltplans: dunkler Grund, Spannungsebenen als Leitungsfarben. */
@@ -47,7 +46,6 @@ private fun Typography.mono() = copy(
     labelSmall = labelSmall.copy(fontFamily = Mono),
 )
 
-val MonoLabel = TextStyle(fontFamily = Mono)
 
 /** Das Spiel hat nur ein Aussehen: dunkel und technisch. */
 @Composable

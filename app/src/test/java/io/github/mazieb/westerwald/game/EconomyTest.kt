@@ -29,8 +29,8 @@ class TechTreeTest {
     @Test fun reactorsNeedResearch() {
         val s = GameEngine.start(level).copy(budgetMio = 1000.0)
         val o = BuildOrder.BuildPlant(PlantType.SMR, "uw", 10_000)
-        assertTrue(GameEngine.place(s, o, Quality.SOLID) is PlaceResult.Rejected)
-        assertTrue(GameEngine.place(s.copy(techs = setOf(Tech.SMR)), o, Quality.SOLID) is PlaceResult.Placed)
+        assertTrue(GameEngine.place(s, o) is PlaceResult.Rejected)
+        assertTrue(GameEngine.place(s.copy(techs = setOf(Tech.SMR)), o) is PlaceResult.Placed)
     }
 }
 
@@ -51,7 +51,7 @@ class EconomyTest {
         val c = s.copy(market = s.market.copy(events = mapOf(MarketEvent.LABOR_SHORTAGE to 5)))
         val o = BuildOrder.BuildPlant(PlantType.WIND, "uw", 3_000)
         assertTrue(GameEngine.orderCost(c, o)!! > GameEngine.orderCost(s, o)!!)
-        assertTrue(GameEngine.buildMonths(c, o, Quality.SOLID)!! > GameEngine.buildMonths(s, o, Quality.SOLID)!!)
+        assertTrue(GameEngine.buildMonths(c, o)!! > GameEngine.buildMonths(s, o)!!)
     }
 
     @Test fun gridFeeFollowsTheHighestPeakOfTheYear() {
@@ -79,7 +79,7 @@ class EconomyTest {
 
     @Test fun repairsArePossibleWithAnEmptyAccount() {
         val s = fresh().let { f -> f.copy(budgetMio = 0.0, plants = f.plants.map { it.copy(outageMonthsLeft = 3) }) }
-        assertTrue(GameEngine.place(s, BuildOrder.RepairPlant(s.plants.first().id), Quality.SOLID) is PlaceResult.Placed)
-        assertTrue(GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, "uw", 3_000), Quality.SOLID) is PlaceResult.Rejected)
+        assertTrue(GameEngine.place(s, BuildOrder.RepairPlant(s.plants.first().id)) is PlaceResult.Placed)
+        assertTrue(GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, "uw", 3_000)) is PlaceResult.Rejected)
     }
 }

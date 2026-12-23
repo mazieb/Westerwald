@@ -3,8 +3,8 @@ package io.github.mazieb.westerwald.ui
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.LevelConfig
 import io.github.mazieb.westerwald.game.PlantType
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
+import io.github.mazieb.westerwald.game.SaveStore
 import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.TestLevels
 import org.junit.Assert.assertEquals
@@ -31,7 +31,7 @@ class GameViewModelTest {
     fun placingAnOrderCostsMoney() {
         val vm = GameViewModel(level)
         val before = vm.state.budgetMio
-        assertNull(vm.place(BuildOrder.BuildPlant(PlantType.SOLAR, uw, 1000), Quality.SOLID))
+        assertNull(vm.place(BuildOrder.BuildPlant(PlantType.SOLAR, uw, 1000)))
         assertTrue(vm.state.budgetMio < before)
         assertEquals(1, vm.state.projects.size)
     }
@@ -39,7 +39,7 @@ class GameViewModelTest {
     @Test
     fun tooExpensiveOrderIsRejected() {
         val vm = GameViewModel(level)
-        assertEquals(RejectReason.NOT_ENOUGH_MONEY, vm.place(BuildOrder.BuildPlant(PlantType.COAL, uw, 50_000), Quality.SOLID))
+        assertEquals(RejectReason.NOT_ENOUGH_MONEY, vm.place(BuildOrder.BuildPlant(PlantType.COAL, uw, 50_000)))
         assertTrue(vm.state.projects.isEmpty())
     }
 
@@ -71,6 +71,23 @@ class GameViewModelTest {
         assertTrue(!vm.showIntro)
         vm.restart()
         assertTrue(vm.showIntro)
+    }
+
+    @Test
+    fun savedGameContinuesAfterRestartOfTheApp() {
+        val file = java.io.File.createTempFile("spielstand", ".json").apply { delete() }
+        val vm = GameViewModel(level, SaveStore(file))
+        vm.save()
+        assertTrue("Vor dem ersten Zug gibt es nichts zu speichern", !file.exists())
+        vm.dismissIntro()
+        vm.endMonth()
+        vm.save()
+        val again = GameViewModel(level, SaveStore(file))
+        assertEquals(vm.state, again.state)
+        assertEquals(vm.report, again.report)
+        assertEquals(1, again.history.size)
+        assertTrue(!again.showIntro)
+        file.delete()
     }
 
     @Test

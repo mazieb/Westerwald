@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -37,9 +38,7 @@ import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.PlantCost
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Financing
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.Station
-import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.distanceM
 
 /** Schieberegler über einem Leistungsbereich mit festen Schritten. */
@@ -70,14 +69,13 @@ fun BuildPlantDialog(
     state: GameState,
     station: Station,
     onDismiss: () -> Unit,
-    onConfirm: (BuildOrder, Quality) -> Unit,
+    onConfirm: (BuildOrder) -> Unit,
     initialType: PlantType? = null,
 ) {
     val options = PlantType.entries.filter { Placement.plantRange(it, station.kind) != null && GameEngine.unlocked(state, it) }
     var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
     val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
     var kw by remember { mutableFloatStateOf(Placement.plantRange(type, station.kind)?.min?.toFloat() ?: 0f) }
-    val quality = Quality.SOLID
     var financing by remember { mutableStateOf(Financing.CASH) }
     val baseOrder = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
     val fullCost = GameEngine.orderCost(state, baseOrder) ?: 0.0
@@ -90,10 +88,9 @@ fun BuildPlantDialog(
         title = "Kraftwerk bei ${station.name}",
         state = state,
         order = order,
-        quality = quality,
         upfrontMio = upfront,
         onDismiss = onDismiss,
-        onConfirm = { onConfirm(order, quality) },
+        onConfirm = { onConfirm(order) },
     ) {
         options.forEach { option ->
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +118,7 @@ private fun FinancingPicker(state: GameState, type: PlantType, fullCost: Double,
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Financing.entries.forEach { f ->
             val ok = GameEngine.financingShare(f, type, fullCost) >= 0
-            androidx.compose.material3.FilterChip(
+            FilterChip(
                 selected = fin == f, onClick = { onChange(f) }, enabled = ok,
                 label = { Text(if (f == Financing.CITIZENS) "Bürger" else f.label, maxLines = 1) },
             )
@@ -184,7 +181,6 @@ fun RebuildDialog(
         title = if (asRule) "Regel: Neubau am Lebensende" else "Neubau statt ${plant.type.label}",
         state = state,
         order = order,
-        quality = Quality.SOLID,
         upfrontMio = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost)),
         confirmLabel = if (asRule) "Regel speichern" else "Bauen",
         needsMoney = !asRule,
@@ -194,7 +190,7 @@ fun RebuildDialog(
         Text("Heute: ${plant.type.label}, ${Texts.power(plant.capacityKw)}. Was soll dort neu entstehen?", style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { t ->
-                androidx.compose.material3.FilterChip(
+                FilterChip(
                     selected = t == type,
                     onClick = {
                         type = t
@@ -222,7 +218,7 @@ fun BuildLineDialog(
     state: GameState,
     from: Station,
     onDismiss: () -> Unit,
-    onConfirm: (BuildOrder, Quality) -> Unit,
+    onConfirm: (BuildOrder) -> Unit,
 ) {
     val others = state.stations
         .filter { it.id != from.id && Placement.lineVoltage(from.kind, it.kind) != null }
@@ -232,16 +228,14 @@ fun BuildLineDialog(
     val voltage = target?.let { Placement.lineVoltage(from.kind, it.kind) }
     val range = voltage?.let { Placement.lineRange(it) } ?: KwRange(1000, 1000, 1000)
     var kw by remember { mutableFloatStateOf(range.min.toFloat()) }
-    val quality = Quality.SOLID
     val order = BuildOrder.BuildLine(from.id, targetId, kw.roundToInt().coerceIn(range.min, range.max))
 
     BuildDialog(
         title = "Leitung ab ${from.name}",
         state = state,
         order = order,
-        quality = quality,
         onDismiss = onDismiss,
-        onConfirm = { onConfirm(order, quality) },
+        onConfirm = { onConfirm(order) },
     ) {
         Text("Ziel:", style = MaterialTheme.typography.labelLarge)
         Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
@@ -260,7 +254,7 @@ fun BuildLineDialog(
         val steps = listOf("Klein" to range.min, "Mittel" to (range.min + range.max) / 2 / range.step * range.step, "Groß" to range.max)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             steps.forEach { (name, v) ->
-                androidx.compose.material3.FilterChip(
+                FilterChip(
                     selected = kw.roundToInt() == v, onClick = { kw = v.toFloat() },
                     label = { Text("$name ${Texts.power(v)}", maxLines = 1) },
                 )
@@ -274,20 +268,18 @@ fun UpgradeTransformerDialog(
     state: GameState,
     station: Station,
     onDismiss: () -> Unit,
-    onConfirm: (BuildOrder, Quality) -> Unit,
+    onConfirm: (BuildOrder) -> Unit,
 ) {
     val range = Placement.upgradeRange(station.kind)
     var kw by remember { mutableFloatStateOf(range.min.toFloat()) }
-    val quality = Quality.SOLID
     val order = BuildOrder.UpgradeTransformer(station.id, kw.roundToInt().coerceIn(range.min, range.max))
 
     BuildDialog(
         title = "Trafo ausbauen: ${station.name}",
         state = state,
         order = order,
-        quality = quality,
         onDismiss = onDismiss,
-        onConfirm = { onConfirm(order, quality) },
+        onConfirm = { onConfirm(order) },
     ) {
         Text(
             "Heute ${Texts.power(station.transformerKw)}. Ein größerer Trafo beseitigt Engpässe zwischen den Spannungsebenen.",
@@ -302,7 +294,6 @@ private fun BuildDialog(
     title: String,
     state: GameState,
     order: BuildOrder,
-    quality: Quality,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     upfrontMio: Double? = null,
@@ -311,7 +302,7 @@ private fun BuildDialog(
     content: @Composable () -> Unit,
 ) {
     val cost = GameEngine.orderCost(state, order)
-    val months = GameEngine.buildMonths(state, order, quality) ?: 0
+    val months = GameEngine.buildMonths(state, order) ?: 0
     val valid = cost != null
     val affordable = valid && (upfrontMio ?: cost!!) <= state.budgetMio
     AlertDialog(

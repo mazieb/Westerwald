@@ -1,13 +1,14 @@
 package io.github.mazieb.westerwald.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.Trend
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import io.github.mazieb.westerwald.game.Measure
 import io.github.mazieb.westerwald.game.NewsIcon
 import io.github.mazieb.westerwald.game.Society
-import io.github.mazieb.westerwald.game.SettlementKind
 import kotlinx.coroutines.delay
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.Advisor
@@ -37,7 +38,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +63,6 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Outcome
 import io.github.mazieb.westerwald.game.PlantRule
 import io.github.mazieb.westerwald.game.PlantType
-import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Rules
 
@@ -103,7 +102,7 @@ fun GameScreen(
     onSelect: (Selection?) -> Unit,
     onEndMonth: () -> Unit,
     onFeeChange: (Int) -> Unit,
-    onPlace: (BuildOrder, Quality) -> RejectReason?,
+    onPlace: (BuildOrder) -> RejectReason?,
     onRestart: () -> Unit,
     modifier: Modifier = Modifier,
     onNextRound: () -> Unit = onRestart,
@@ -114,7 +113,7 @@ fun GameScreen(
     onPolicy: (Trend, Int) -> Unit = { _, _ -> },
     onMeasure: (Measure) -> RejectReason? = { null },
     onZone: (Boolean) -> Unit = {},
-    onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
+    onResearch: (Tech) -> RejectReason? = { null },
     onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
     onLoan: () -> Unit = {},
@@ -147,6 +146,11 @@ fun GameScreen(
                 jump = MapFocus(l.path[(n / 2) * 2], l.path[(n / 2) * 2 + 1], 12f, ++jumpCount)
             }
         }
+    }
+
+    // Die Zurück-Taste schließt erst das Menü, dann die Auswahl, und erst danach die App.
+    BackHandler(enabled = menu != null || selection != null) {
+        if (menu != null) menu = null else onSelect(null)
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -191,7 +195,7 @@ fun GameScreen(
                                 }
                             }
                             Menu.COSTS -> CostMenu(state, report, history, onFeeChange, onLoan)
-                            Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
+                            Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure, onRestart = { menu = null; onRestart() })
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
                         }
@@ -212,8 +216,8 @@ fun GameScreen(
         if (st == null) {
             request = null
         } else {
-            val confirm: (BuildOrder, Quality) -> Unit = { order, quality ->
-                onPlace(order, quality)
+            val confirm: (BuildOrder) -> Unit = { order ->
+                onPlace(order)
                 request = null
             }
             when (r.kind) {
@@ -326,7 +330,7 @@ private fun InfoPanel(
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
     onUpgrade: () -> Unit,
-    onPlace: (BuildOrder, Quality) -> RejectReason?,
+    onPlace: (BuildOrder) -> RejectReason?,
     onSelect: (Selection) -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
@@ -370,7 +374,7 @@ private fun MapLegend(state: GameState, modifier: Modifier = Modifier) {
                 LegendItem(utilizationColor(1.0), "voll", line = true)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                PlantType.entries.filter { io.github.mazieb.westerwald.game.GameEngine.unlocked(state, it) }.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
+                PlantType.entries.filter { GameEngine.unlocked(state, it) }.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Pop.Housing, "Wohnen")
@@ -415,7 +419,7 @@ private fun SelectionInfo(
     onBuildPlant: () -> Unit,
     onBuildLine: () -> Unit,
     onUpgrade: () -> Unit,
-    onPlace: (BuildOrder, Quality) -> RejectReason?,
+    onPlace: (BuildOrder) -> RejectReason?,
 ) {
     when (selection) {
         is Selection.OfStation -> {
@@ -493,8 +497,7 @@ private fun SelectionInfo(
             Text(
                 "${line.voltage.label} · ${Texts.power(line.capacityKw)} · ${Texts.distance(line.lengthM)}" +
                     (util?.let { " · Auslastung ${Texts.percent(it)}" } ?: "") +
-                    (if (line.outageMonthsLeft > 0) " · defekt" else "") +
-                    (if (line.quality == Quality.SHODDY) " · Pfusch" else ""),
+                    (if (line.outageMonthsLeft > 0) " · defekt" else ""),
                 style = MaterialTheme.typography.bodySmall,
             )
             if (line.outageMonthsLeft > 0) RepairButton(state, BuildOrder.RepairLine(line.id), "Leitung reparieren", onPlace)
@@ -508,12 +511,12 @@ private fun SelectionInfo(
 }
 
 @Composable
-private fun RepairButton(state: GameState, order: BuildOrder, label: String, onPlace: (BuildOrder, Quality) -> RejectReason?) {
+private fun RepairButton(state: GameState, order: BuildOrder, label: String, onPlace: (BuildOrder) -> RejectReason?) {
     val cost = GameEngine.orderCost(state, order) ?: return
     val running = GameEngine.isBeingRepaired(state, order)
-    val affordable = cost <= state.budgetMio
+    val affordable = GameEngine.canPayRepair(state, cost)
     Button(
-        onClick = { onPlace(order, Quality.SOLID) },
+        onClick = { onPlace(order) },
         enabled = !running && affordable,
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = Bp.Warn, contentColor = Color(0xFF1A1200)),

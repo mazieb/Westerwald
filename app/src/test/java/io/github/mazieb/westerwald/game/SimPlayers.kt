@@ -19,7 +19,7 @@ enum class Style {
 
 object SimPlayers {
     private fun GameState.tryPlace(o: BuildOrder): GameState =
-        (GameEngine.place(this, o, Quality.SOLID) as? PlaceResult.Placed)?.state ?: this
+        (GameEngine.place(this, o) as? PlaceResult.Placed)?.state ?: this
 
     private fun repair(s0: GameState): GameState {
         var s = s0

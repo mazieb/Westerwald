@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlinx.serialization.Serializable
 
 /** Feste Spielregeln und Startwerte. Alles hier ist zum Ausprobieren gedacht und wird noch justiert. */
 object Rules {
@@ -12,11 +13,8 @@ object Rules {
     /** Mittlere Auslastung gegenüber der Spitzenlast. Damit wird aus Leistung die Energie für Umsatz und Kosten. */
     const val LOAD_FACTOR = 0.6
 
-    /** Gebühr in Euro pro MWh, bei der Bewohner neutral sind. */
-    const val REFERENCE_FEE = 120
     const val MIN_FEE = 0
     const val MAX_FEE = 300
-
 
     const val FEE_PENALTY_MAX = 40.0
     const val POLLUTION_PENALTY_MAX = 40.0
@@ -35,11 +33,7 @@ object Rules {
     const val REELECTION_TRUST = 75.0
     const val BANKRUPTCY_LIMIT_MIO = -5.0
 
-    /** Pfusch: Bauzeit wird mit diesem Faktor multipliziert, das Ausfallrisiko mit dem anderen. */
-    const val SHODDY_TIME_FACTOR = 0.5
-    const val SHODDY_RISK_FACTOR = 6.0
-
-    /** Monatliche Grundwahrscheinlichkeit eines Ausfalls bei solider Bauweise. */
+    /** Monatliche Grundwahrscheinlichkeit eines Ausfalls. */
     const val PLANT_FAILURE_RISK = 0.004
     const val LINE_FAILURE_RISK = 0.003
     const val TRANSFORMER_FAILURE_RISK = 0.002
@@ -197,8 +191,6 @@ enum class PlantType(
     }
 }
 
-enum class Quality { SOLID, SHODDY }
-
 data class KwRange(val min: Int, val max: Int, val step: Int)
 
 /** Wo welche Anlagen gebaut werden dürfen und mit welchen Größen. */
@@ -282,6 +274,7 @@ data class Building(
     val residents: Double = 0.0,
 )
 
+@Serializable
 data class Station(
     val id: String,
     val kind: StationKind,
@@ -293,12 +286,12 @@ data class Station(
     val transformerKw: Int,
     /** Last benachbarter Orte, die über dieses Umspannwerk versorgt werden (an der 20-kV-Schiene). */
     val externalLoadKw: Int = 0,
-    val quality: Quality = Quality.SOLID,
     val outageMonthsLeft: Int = 0,
     /** Position oder Aufbau stammt nicht direkt aus Kartendaten, sondern ist geschätzt. */
     val estimated: Boolean = false,
 )
 
+@Serializable
 data class Line(
     val id: Int,
     val voltage: Voltage,
@@ -308,17 +301,17 @@ data class Line(
     val lengthM: Double,
     /** Verlauf als x0,y0,x1,y1,... in Metern. */
     val path: DoubleArray,
-    val quality: Quality = Quality.SOLID,
     val outageMonthsLeft: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean =
         other is Line && id == other.id && voltage == other.voltage && from == other.from && to == other.to &&
             capacityKw == other.capacityKw && lengthM == other.lengthM && path.contentEquals(other.path) &&
-            quality == other.quality && outageMonthsLeft == other.outageMonthsLeft
+            outageMonthsLeft == other.outageMonthsLeft
 
     override fun hashCode(): Int = id * 31 + capacityKw
 }
 
+@Serializable
 data class Plant(
     val id: Int,
     val type: PlantType,
@@ -327,7 +320,6 @@ data class Plant(
     val x: Double,
     val y: Double,
     val name: String? = null,
-    val quality: Quality = Quality.SOLID,
     val outageMonthsLeft: Int = 0,
     val estimated: Boolean = false,
     /** Alter in Monaten. */
@@ -348,6 +340,7 @@ enum class LifeRule(val label: String) {
 }
 
 /** Regel fürs Lebensende. Bei Neubau heißt type/capacityKw == null: wie die bestehende Anlage. */
+@Serializable
 data class PlantRule(
     val kind: LifeRule = LifeRule.ASK,
     val type: PlantType? = null,
@@ -370,6 +363,7 @@ enum class Financing(val label: String) {
 }
 
 /** Eine laufende Rückzahlung (Kredit oder Bürgerbeteiligung). */
+@Serializable
 data class Debt(
     val id: Int,
     val label: String,
@@ -380,27 +374,28 @@ data class Debt(
     val yearlyRate: Double,
 )
 
+@Serializable
 sealed interface BuildOrder {
     /** Kraftwerk erneuern (Repowering) oder auf eine andere Technik umbauen. Es läuft bis zur Fertigstellung weiter. */
-    data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
+    @Serializable data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
     /** Revision: verlängert die Lebensdauer um 3 Jahre, billiger als ein Neubau. */
-    data class Extend(val plantId: Int) : BuildOrder
+    @Serializable data class Extend(val plantId: Int) : BuildOrder
     /** Rückbau: die Anlage wird abgerissen. */
-    data class Decommission(val plantId: Int) : BuildOrder
-    data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
-    data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
-    data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
+    @Serializable data class Decommission(val plantId: Int) : BuildOrder
+    @Serializable data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
+    @Serializable data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
+    @Serializable data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
     /** Bestehende Leitung verstärken: mehr Kapazität ohne neue Trasse. */
-    data class UpgradeLine(val lineId: Int, val addKw: Int) : BuildOrder
-    data class RepairPlant(val plantId: Int) : BuildOrder
-    data class RepairLine(val lineId: Int) : BuildOrder
-    data class RepairStation(val stationId: String) : BuildOrder
+    @Serializable data class UpgradeLine(val lineId: Int, val addKw: Int) : BuildOrder
+    @Serializable data class RepairPlant(val plantId: Int) : BuildOrder
+    @Serializable data class RepairLine(val lineId: Int) : BuildOrder
+    @Serializable data class RepairStation(val stationId: String) : BuildOrder
 }
 
+@Serializable
 data class Project(
     val id: Int,
     val order: BuildOrder,
-    val quality: Quality,
     val monthsLeft: Int,
     val costMio: Double,
     val totalMonths: Int = monthsLeft,
@@ -450,6 +445,7 @@ data class LevelConfig(
     val sites: List<Site> = emptyList(),
 )
 
+@Serializable
 data class GameState(
     val levelName: String,
     /** Anzahl bereits gespielter Monate. 0 entspricht dem Januar. */
@@ -477,8 +473,6 @@ data class GameState(
     val trendKw: Map<Trend, Map<String, Double>> = emptyMap(),
     /** Anteil der Last, der durch Stromsparen wegfällt (0 bis 0,25). */
     val savingFraction: Double = 0.0,
-    /** Zusätzliche Last durch neue Gewerbegebiete im Umland in kW. */
-    val commerceKw: Double = 0.0,
     /** Bisher ausgegebenes Geld für Bauaufträge in Mio. Euro. */
     val spentOnBuildingMio: Double = 0.0,
     val sites: List<Site> = emptyList(),
@@ -496,7 +490,7 @@ data class GameState(
     val metrics: Metrics = Metrics(),
     val milestones: Set<String> = emptySet(),
     val spentOnMeasuresMio: Double = 0.0,
-    /** Amtszeit-Runde: nach Wiederwahl beginnt die nächste, mit schnellerem Wachstum. */
+    /** Amtszeit-Runde: nach Wiederwahl beginnt die nächste, mit neuer Weltlage. */
     val round: Int = 1,
     /** Wie oft die verwaltete Zone schon gewachsen ist. */
     val zone: Int = 0,
@@ -532,18 +526,6 @@ data class GameState(
     val monthOfYear: Int get() = month % 12
 
     fun station(id: String): Station? = stations.firstOrNull { it.id == id }
-
-    /** Mit der Einwohnerzahl gewichtete Durchschnittsstimmung. */
-    val averageMood: Double
-        get() {
-            val weights = mood.keys.associateWith { (residents[it] ?: 1.0).coerceAtLeast(1.0) }
-            val total = weights.values.sum()
-            if (total == 0.0) return 0.0
-            return mood.entries.sumOf { it.value * weights.getValue(it.key) } / total
-        }
-
-    /** Ärger des Bürgermeisters: das Gegenstück zum Vertrauen. */
-    val mayorAnger: Double get() = 100.0 - mayorTrust
 }
 
 fun distanceM(a: Station, b: Station): Double = hypot(a.x - b.x, a.y - b.y)

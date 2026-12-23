@@ -2,6 +2,12 @@ Du bist Netzplaner einer Gemeinde im Westerwald und sorgst dafür, dass der Stro
 
 Die Karte zeigt ein echtes Gebiet mit Straßen, Häusern, Gewerbe und Umspannwerk. Je nach Zoomstufe siehst du die Spannungsebenen: 110 kV Überlandnetz und Kraftwerke, 20 kV Ortsnetz mit Ortsnetzstationen, 0,4 kV Hausanschlüsse.
 
-Beseitige Engpässe mit neuen Leitungen, größeren Trafos, Solaranlagen und Kraftwerken. Bezahlt wird über Gebühren, die die Bewohner ärgern. Kohle ist billig, macht aber Dreck. Mit Pfusch am Bau geht es schneller, aber es fällt häufiger etwas aus. Am Ende der Amtszeit entscheidet die Wahl.
+* Baue Leitungen, Trafos, Kraftwerke und Speicher, bevor es eng wird.
+* Finanziere sie bar, mit Kredit oder mit Bürgerbeteiligung.
+* Erforsche 28 Techniken, vom Smart Meter bis zur Kernfusion.
+* Reagiere auf Gaskrisen, Dunkelflauten, Orkane und neue Netzentgelte.
+* Halte Bewohner und Bürgermeister bei Laune: Am Ende der Amtszeit ist Wahl.
+
+Wenn ein typisches Problem der Energiewende auftritt, erklärt das Spiel es dir.
 
 Ohne Werbung, ohne Tracker, ohne Internetzugriff. Kartendaten: Overture Maps Foundation, überwiegend © OpenStreetMap-Mitwirkende (ODbL).

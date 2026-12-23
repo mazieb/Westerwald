@@ -28,6 +28,10 @@ jobs:
       - name: Debug-APK bauen, Lint und Unit-Tests
         run: ./gradlew assembleDebug assembleRelease lintDebug testDebugUnitTest --stacktrace
 
+      - name: Lint-Ergebnis zeigen
+        if: always()
+        run: cat app/build/reports/lint-results-debug.txt || true
+
       - name: Screenshots rendern (Robolectric/Roborazzi)
         run: ./gradlew recordRoborazziDebug --stacktrace
 

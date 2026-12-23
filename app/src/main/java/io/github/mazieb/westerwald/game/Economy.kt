@@ -3,6 +3,7 @@ package io.github.mazieb.westerwald.game
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
+import kotlinx.serialization.Serializable
 
 /** Wie sich die Welt außerhalb des Netzgebiets entwickelt. Änderungsraten gelten pro Spieljahr. */
 enum class Scenario(
@@ -48,9 +49,11 @@ enum class MarketEvent(
 }
 
 /** Preise in einem Monat, für den Verlauf im Kostenmenü. */
+@Serializable
 data class PricePoint(val month: Int, val importEur: Int, val gasEur: Int, val co2Eur: Int, val wage: Double)
 
 /** Zustand der Märkte. Die Werte ohne Einheit sind Faktoren, 1 = Spielbeginn. */
+@Serializable
 data class Market(
     val gas: Double = 1.0,
     val coal: Double = 1.0,
@@ -79,6 +82,7 @@ data class Market(
 }
 
 /** Laufendes Geschäftsjahr für die Regulierungsbehörde. */
+@Serializable
 data class RegulatoryYear(
     val revenueMio: Double = 0.0, val netMio: Double = 0.0, val spentAtStartMio: Double = 0.0,
     /** Geglätteter Monatsumsatz als Maß für die Größe des Betriebs. */

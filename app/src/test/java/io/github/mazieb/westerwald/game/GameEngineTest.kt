@@ -40,17 +40,34 @@ class GameEngineTest {
         assertTrue(high.report.stations.first().mood < low.report.stations.first().mood)
     }
 
-    @Test fun placingChargesMoneyAndShoddyIsFasterButRiskier() {
-        val order = BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 1000)
-        val normal = GameEngine.place(fresh(), order, Quality.SOLID) as PlaceResult.Placed
-        val shoddy = GameEngine.place(fresh(), order, Quality.SHODDY) as PlaceResult.Placed
-        assertTrue(normal.state.budgetMio < fresh().budgetMio)
-        assertTrue(shoddy.state.projects.single().monthsLeft < normal.state.projects.single().monthsLeft)
-        assertTrue(GameEngine.failureRisk(true, Quality.SHODDY) > GameEngine.failureRisk(true, Quality.SOLID))
+    @Test fun placingChargesMoneyAndStartsAProject() {
+        val placed = GameEngine.place(fresh(), BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 1000)) as PlaceResult.Placed
+        assertTrue(placed.state.budgetMio < fresh().budgetMio)
+        assertEquals(PlantType.SOLAR.buildMonths, placed.state.projects.single().monthsLeft)
+    }
+
+    /** Neuer Zubau darf nicht mit einer Anlage verschwinden, die gerade abgerissen oder umgebaut wird. */
+    @Test fun newCapacitySurvivesWhenTheOldPlantIsRemoved() {
+        val old = Plant(9000, PlantType.WIND, uw.id, 3000, uw.x, uw.y, ageMonths = 10)
+        var s = fresh().copy(budgetMio = 100.0, plants = listOf(old))
+        s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 6000)) as PlaceResult.Placed).state
+        s = s.copy(projects = s.projects.map { it.copy(monthsLeft = 1) })
+        s = (GameEngine.place(s, BuildOrder.Decommission(old.id)) as PlaceResult.Placed).state
+        assertEquals(listOf(6000), GameEngine.endMonth(s, noFailures()).state.plants.map { it.capacityKw })
+    }
+
+    @Test fun expandingAnOldPlantMakesItYounger() {
+        val old = Plant(9000, PlantType.WIND, uw.id, 3000, uw.x, uw.y, ageMonths = 119)
+        var s = fresh().copy(budgetMio = 100.0, plants = listOf(old))
+        s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000)) as PlaceResult.Placed).state
+        s = s.copy(projects = s.projects.map { it.copy(monthsLeft = 1) })
+        val p = GameEngine.endMonth(s, noFailures()).state.plants.single()
+        assertEquals(6000, p.capacityKw)
+        assertEquals(60, p.ageMonths)
     }
 
     @Test fun rejectsInvalidOrders() {
-        fun reason(o: BuildOrder) = (GameEngine.place(fresh(), o, Quality.SOLID) as PlaceResult.Rejected).reason
+        fun reason(o: BuildOrder) = (GameEngine.place(fresh(), o) as PlaceResult.Rejected).reason
         assertEquals(RejectReason.UNKNOWN_STATION, reason(BuildOrder.BuildPlant(PlantType.SOLAR, "gibtsnicht", 100)))
         assertEquals(RejectReason.SAME_STATION, reason(BuildOrder.BuildLine(ons.id, ons.id, 1000)))
         assertEquals(RejectReason.NOT_ALLOWED, reason(BuildOrder.BuildLine(infeed.id, ons.id, 1000)))
@@ -58,12 +75,12 @@ class GameEngineTest {
         assertEquals(RejectReason.NOT_ENOUGH_MONEY, reason(BuildOrder.BuildPlant(PlantType.COAL, uw.id, Placement.plantRange(PlantType.COAL, uw.kind)!!.max)).let {
             // Budget künstlich leeren
             val broke = fresh().copy(budgetMio = 0.0)
-            (GameEngine.place(broke, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 5000), Quality.SOLID) as PlaceResult.Rejected).reason
+            (GameEngine.place(broke, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 5000)) as PlaceResult.Rejected).reason
         })
     }
 
     @Test fun projectFinishesAndPlantProduces() {
-        var s = (GameEngine.place(fresh(), BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 1000), Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(fresh(), BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 1000)) as PlaceResult.Placed).state
         val n = s.projects.single().monthsLeft
         repeat(n) { s = GameEngine.endMonth(s, noFailures()).state }
         assertTrue(s.projects.isEmpty())
@@ -72,7 +89,7 @@ class GameEngineTest {
 
     @Test fun transformerUpgradeRaisesCapacity() {
         val add = Placement.upgradeRange(ons.kind).min
-        var s = (GameEngine.place(fresh(), BuildOrder.UpgradeTransformer(ons.id, add), Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(fresh(), BuildOrder.UpgradeTransformer(ons.id, add)) as PlaceResult.Placed).state
         repeat(s.projects.single().monthsLeft) { s = GameEngine.endMonth(s, noFailures()).state }
         assertEquals(ons.transformerKw + add, s.station(ons.id)!!.transformerKw)
     }
@@ -88,7 +105,7 @@ class GameEngineTest {
 
     @Test fun coalPlantPollutesNeighboursNearby() {
         val base = fresh()
-        val near = base.copy(plants = base.plants + Plant(9000, PlantType.COAL, uw.id, 8000, ons.x + 50, ons.y, quality = Quality.SOLID))
+        val near = base.copy(plants = base.plants + Plant(9000, PlantType.COAL, uw.id, 8000, ons.x + 50, ons.y))
         val a = GameEngine.endMonth(base, noFailures()).report.stations.first { it.stationId == ons.id }
         val b = GameEngine.endMonth(near, noFailures()).report.stations.first { it.stationId == ons.id }
         assertTrue(b.pollutionPenalty > a.pollutionPenalty)
@@ -132,7 +149,7 @@ class GameEngineTest {
         val order = BuildOrder.RepairPlant(p.id)
         val cost = GameEngine.orderCost(s, order)!!
         assertTrue(cost >= Rules.REPAIR_COST_MIN_MIO)
-        val placed = (GameEngine.place(s, order, Quality.SHODDY) as PlaceResult.Placed).state
+        val placed = (GameEngine.place(s, order) as PlaceResult.Placed).state
         assertEquals(s.budgetMio - cost, placed.budgetMio, 1e-9)
         val after = GameEngine.endMonth(placed, noFailures()).state
         assertEquals(0, after.plants.first { it.id == p.id }.outageMonthsLeft)
@@ -142,9 +159,9 @@ class GameEngineTest {
     @Test fun cannotRepairWhatIsNotBrokenOrAlreadyBeingRepaired() {
         val (s, p) = withBrokenSolar()
         val healthy = fresh().plants.first()
-        assertEquals(RejectReason.NOT_ALLOWED, (GameEngine.place(fresh(), BuildOrder.RepairPlant(healthy.id), Quality.SOLID) as PlaceResult.Rejected).reason)
-        val placed = (GameEngine.place(s, BuildOrder.RepairPlant(p.id), Quality.SOLID) as PlaceResult.Placed).state
-        assertEquals(RejectReason.NOT_ALLOWED, (GameEngine.place(placed, BuildOrder.RepairPlant(p.id), Quality.SOLID) as PlaceResult.Rejected).reason)
+        assertEquals(RejectReason.NOT_ALLOWED, (GameEngine.place(fresh(), BuildOrder.RepairPlant(healthy.id)) as PlaceResult.Rejected).reason)
+        val placed = (GameEngine.place(s, BuildOrder.RepairPlant(p.id)) as PlaceResult.Placed).state
+        assertEquals(RejectReason.NOT_ALLOWED, (GameEngine.place(placed, BuildOrder.RepairPlant(p.id)) as PlaceResult.Rejected).reason)
     }
 
     @Test fun repairsLinesAndTransformers() {
@@ -154,8 +171,8 @@ class GameEngineTest {
             lines = base.lines.map { if (it.id == line.id) it.copy(outageMonthsLeft = 6) else it },
             stations = base.stations.map { if (it.id == ons.id) it.copy(outageMonthsLeft = 6) else it },
         )
-        var s = (GameEngine.place(broken, BuildOrder.RepairLine(line.id), Quality.SOLID) as PlaceResult.Placed).state
-        s = (GameEngine.place(s, BuildOrder.RepairStation(ons.id), Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(broken, BuildOrder.RepairLine(line.id)) as PlaceResult.Placed).state
+        s = (GameEngine.place(s, BuildOrder.RepairStation(ons.id)) as PlaceResult.Placed).state
         s = GameEngine.endMonth(s, noFailures()).state
         assertEquals(0, s.lines.first { it.id == line.id }.outageMonthsLeft)
         assertEquals(0, s.station(ons.id)!!.outageMonthsLeft)
@@ -182,7 +199,7 @@ class GameEngineTest {
         assertEquals(AdviceKind.REPAIR, advice.first().kind)
         assertEquals(uw.id, advice.first().stationId)
         // Läuft die Reparatur schon, verschwindet der Hinweis.
-        val placed = (GameEngine.place(s, BuildOrder.RepairPlant(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        val placed = (GameEngine.place(s, BuildOrder.RepairPlant(p.id)) as PlaceResult.Placed).state
         assertTrue(Advisor.advise(placed, null).none { it.kind == AdviceKind.REPAIR })
     }
 
@@ -210,7 +227,7 @@ class GameEngineTest {
     @Test fun extendGivesThreeMoreYears() {
         val s0 = fresh().let { s -> s.copy(budgetMio = 50.0, plants = s.plants.map { it.copy(ageMonths = it.type.lifetimeMonths - 10) }) }
         val p = s0.plants.first()
-        var s = (GameEngine.place(s0, BuildOrder.Extend(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(s0, BuildOrder.Extend(p.id)) as PlaceResult.Placed).state
         repeat(3) { s = GameEngine.endMonth(s, kotlin.random.Random(1)).state }
         assertTrue(s.plants.first { it.id == p.id }.remainingMonths > 24)
     }

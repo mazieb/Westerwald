@@ -92,7 +92,7 @@ class MergePlantsTest {
     @Test fun newPlantAtSameStationIsMerged() {
         val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
         var s = GameEngine.start(level).copy(budgetMio = 80.0)
-        repeat(2) { s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000), Quality.SOLID) as PlaceResult.Placed).state }
+        repeat(2) { s = (GameEngine.place(s, BuildOrder.BuildPlant(PlantType.WIND, uw.id, 3000)) as PlaceResult.Placed).state }
         repeat(30) { s = GameEngine.endMonth(s.copy(mayorTrust = 90.0, termMonths = 999), kotlin.random.Random(1)).state }
         val mine = s.plants.filter { it.stationId == uw.id && it.type == PlantType.WIND }
         assertEquals(1, mine.size)
@@ -113,7 +113,7 @@ class FinancingTest {
     @Test fun loanPaysOnlyAShareUpfrontAndCreatesRates() {
         val full = BuildOrder.BuildPlant(PlantType.COAL, uw.id, 10_000)
         val cost = GameEngine.orderCost(fresh(), full)!!
-        val r = GameEngine.place(fresh(), full.copy(financing = Financing.LOAN), Quality.SOLID) as PlaceResult.Placed
+        val r = GameEngine.place(fresh(), full.copy(financing = Financing.LOAN)) as PlaceResult.Placed
         assertEquals(20.0 - cost * 0.2, r.state.budgetMio, 1e-6)
         assertEquals(1, r.state.debts.size)
         assertTrue(r.state.debts.single().monthlyMio > 0)
@@ -123,20 +123,20 @@ class FinancingTest {
 
     @Test fun citizensOnlyForGreenTechnology() {
         val coal = BuildOrder.BuildPlant(PlantType.COAL, uw.id, 10_000, Financing.CITIZENS)
-        assertTrue(GameEngine.place(fresh(), coal, Quality.SOLID) is PlaceResult.Rejected)
+        assertTrue(GameEngine.place(fresh(), coal) is PlaceResult.Rejected)
         val wind = BuildOrder.BuildPlant(PlantType.WIND, uw.id, 6_000, Financing.CITIZENS)
-        val r = GameEngine.place(fresh(), wind, Quality.SOLID) as PlaceResult.Placed
+        val r = GameEngine.place(fresh(), wind) as PlaceResult.Placed
         assertTrue(r.state.debts.single().citizens)
     }
 
     @Test fun smallPlantsCannotBeLoaned() {
         val small = BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 500, Financing.LOAN)
-        assertTrue(GameEngine.place(fresh(), small, Quality.SOLID) is PlaceResult.Rejected)
+        assertTrue(GameEngine.place(fresh(), small) is PlaceResult.Rejected)
     }
 
     @Test fun debtsAreRepaidEventually() {
         val o = BuildOrder.BuildPlant(PlantType.WIND, uw.id, 6_000, Financing.CITIZENS)
-        var s = (GameEngine.place(fresh().copy(budgetMio = 500.0), o, Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(fresh().copy(budgetMio = 500.0), o) as PlaceResult.Placed).state
         repeat(GameEngine.CITIZENS_MONTHS + 1) { s = GameEngine.endMonth(s.copy(budgetMio = 500.0, mayorTrust = 90.0, termMonths = 999), kotlin.random.Random(1)).state }
         assertTrue(s.debts.isEmpty())
     }
@@ -218,7 +218,7 @@ class LifecycleTest {
         if (r == null) return
         val cap = p.capacityKw.coerceIn(r.min, r.max)
         var s = fresh().copy(budgetMio = 50.0)
-        s = (GameEngine.place(s, BuildOrder.Repower(p.id, PlantType.GAS, cap), Quality.SOLID) as PlaceResult.Placed).state
+        s = (GameEngine.place(s, BuildOrder.Repower(p.id, PlantType.GAS, cap)) as PlaceResult.Placed).state
         repeat(20) { s = GameEngine.endMonth(s, noFailures()).state }
         val after = s.plants.first { it.id == p.id }
         assertEquals(PlantType.GAS, after.type)
@@ -234,7 +234,7 @@ class LifecycleTest {
 
     @Test fun decommissionRemovesPlant() {
         val p = fresh().plants.first()
-        var s = (GameEngine.place(fresh(), BuildOrder.Decommission(p.id), Quality.SOLID) as PlaceResult.Placed).state
+        var s = (GameEngine.place(fresh(), BuildOrder.Decommission(p.id)) as PlaceResult.Placed).state
         repeat(2) { s = GameEngine.endMonth(s, noFailures()).state }
         assertTrue(s.plants.none { it.id == p.id })
     }
