@@ -378,7 +378,7 @@ class GameScreenScreenshotTest {
         show(state, null, null, menu = Menu.NETWORK, sub = 1)
         capture("analysis_load")
         composeRule.onNodeWithText("Verbrauch (Linie)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Überlandnetz ", substring = true).assertExists()
+        composeRule.onNodeWithText("MW geliefert, ", substring = true).assertExists()
         capture("analysis_supply")
         composeRule.onNodeWithText("Sommer").performScrollTo().performClick()
         composeRule.onNodeWithText("Verbrauch (Linie)").performScrollTo()
@@ -395,6 +395,24 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Langfristig").performScrollTo().performClick()
         composeRule.onNodeWithText("Saisonspeicher: ", substring = true).performScrollTo().assertIsDisplayed()
         capture("analysis_long")
+    }
+
+    @Test
+    fun bottleneckTimeShowsAllSources() {
+        val (s, _, _) = grown()
+        fun p(id: Int, t: PlantType, kw: Int) = Plant(id, t, uw.id, kw, uw.x, uw.y)
+        val state = s.copy(plants = s.plants + listOf(
+            p(9401, PlantType.WIND, 6_000), p(9402, PlantType.BATTERY, 2_000), p(9403, PlantType.PUMPED, 5_000), p(9405, PlantType.BIOGAS, 1_000), p(9406, PlantType.GAS, 2_000), p(9407, PlantType.SOLAR, 6_000),
+        ))
+        composeRule.setContent {
+            WesterwaldTheme { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(8.dp)) { TimePanel(state, null) } }
+        }
+        composeRule.onNodeWithText("Trafo-Grenze (Linie)").assertExists()
+        capture("bottleneck_sources_winter")
+        composeRule.onNodeWithText("Sommer").performClick()
+        capture("bottleneck_sources_summer")
+        composeRule.onNodeWithText("Jahr").performClick()
+        capture("bottleneck_sources_year")
     }
 
     @Test

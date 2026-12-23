@@ -25,7 +25,7 @@ data class ShiftCurve(val horizon: Horizon, val before: List<Double>, val after:
 /** Verschiebung von Last über Stunden, Tage und Monate. Rechnet nur zur Veranschaulichung, nicht im Spielzug. */
 object LoadShift {
     /** Speicher mit Leistung, Vorrat (kW mal Zeitschritte) und Wirkungsgrad. */
-    data class Store(val powerKw: Double, val energy: Double, val efficiency: Double)
+    data class Store(val powerKw: Double, val energy: Double, val efficiency: Double, val label: String = "")
 
     /**
      * Glättet [net]: entlädt in den höchsten Zeitschritten und lädt in den niedrigsten, einschließlich der Verluste.
@@ -58,9 +58,14 @@ object LoadShift {
 
     /** Mehrere Speicher nacheinander, jeder glättet, was der vorige übrig lässt. */
     fun levelAll(net: List<Double>, stores: List<Store>): List<Double> {
+        val each = levelEach(net, stores)
+        return net.indices.map { i -> each.sumOf { it[i] } }
+    }
+
+    /** Wie [levelAll], aber einzeln für jeden Speicher. */
+    fun levelEach(net: List<Double>, stores: List<Store>): List<List<Double>> {
         var rest = net
-        for (s in stores) { val x = level(rest, s); rest = rest.zip(x) { a, b -> a - b } }
-        return net.zip(rest) { a, b -> a - b }
+        return stores.map { s -> level(rest, s).also { x -> rest = rest.zip(x) { a, b -> a - b } } }
     }
 
     private const val STEPS = 30

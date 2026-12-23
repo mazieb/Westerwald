@@ -27,6 +27,8 @@ data class DayProfile(
     val windKw: Double = 0.0,
     /** Speicher für Stunden bis Tage, die im Gebiet laden und entladen. */
     val stores: List<LoadShift.Store> = emptyList(),
+    /** Anteil der Dächer an [solar] (0..1), der Rest sind Solarparks. */
+    val rooftopShare: Double = 1.0,
 ) {
     val peakHour: Int get() = net.indices.maxByOrNull { net[it] } ?: 0
     val peakNet: Double get() = net.max()
@@ -116,7 +118,7 @@ object Profiles {
         var solarKw = pvTrend
         var otherKw = 0.0
         var windKw = 0.0
-        val storages = mutableListOf(LoadShift.Store(shave, shave * HOME_STORAGE_HOURS, 0.9))
+        val storages = mutableListOf(LoadShift.Store(shave, shave * HOME_STORAGE_HOURS, 0.9, "Heimspeicher"))
         val charge = GameEngine.seasonalCharge(state)
         for (p in state.plants.filter { it.stationId in ids && it.outageMonthsLeft == 0 }) {
             when (p.type) {
@@ -124,7 +126,7 @@ object Profiles {
                 PlantType.SEASONAL -> otherKw += p.capacityKw * p.type.availability(moy) * charge
                 else -> if (p.type.isStorage) {
                     val kw = p.capacityKw * 0.8 * GameEngine.techYield(state, p.type)
-                    storages += LoadShift.Store(kw, kw * p.type.storageHours, p.type.storageEfficiency)
+                    storages += LoadShift.Store(kw, kw * p.type.storageHours, p.type.storageEfficiency, p.type.label)
                 } else {
                     val kw = p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type)
                     otherKw += kw
@@ -146,12 +148,13 @@ object Profiles {
         val capacity = if (scope == null) state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { GameEngine.effTrafoKw(state, it) }.toDouble()
         else (state.station(scope)?.let { GameEngine.effTrafoKw(state, it) } ?: 0).toDouble()
         return DayProfile(moy, load, solar, other, storage, net, capacity,
-            part(res, RESIDENTIAL), part(biz, BUSINESS), part(hp, HEAT_PUMP), part(wb, WALLBOX), windKw, storages)
+            part(res, RESIDENTIAL), part(biz, BUSINESS), part(hp, HEAT_PUMP), part(wb, WALLBOX), windKw, storages,
+            if (solarKw > 0) pvTrend / solarKw else 1.0)
     }
 
     fun season(state: GameState, scope: String?): SeasonProfile {
-        val days = (0 until 12).map { day(state, scope, it) }
-        return SeasonProfile(days.map { it.peakNet }, days.map { it.minNet }, days.map { it.peakHour }, days.first().capacityKw)
+        val days = (0 until 12).map { Generation.day(state, scope, it) }
+        return SeasonProfile(days.map { it.trafo.max() }, days.map { it.trafo.min() }, days.map { it.peakHour }, days.first().capacityKw)
     }
 
     /** Monatsnamen kompakt: zusammenhängende Monate als Bereich (zum Beispiel Nov–Feb). */

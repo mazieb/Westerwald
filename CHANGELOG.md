@@ -6,6 +6,7 @@ Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://git
 
 **Neu**
 - Netz › Analyse zeigt neben den Verbrauchern jetzt auch die Erzeuger: welche Quelle zu welcher Stunde liefert, wann Speicher laden und wann Strom übrig ist oder fehlt.
+- Der Zeitverlauf unter Netz › Engpässe zeigt alle Energieformen, Kraftwerke und Speicher zusammen mit der Trafo-Grenze. Tippe hinein, um die Werte zu einer Stunde zu sehen.
 
 **Verbessert**
 - Netz › Engpässe erklärt jeden Stromausfall: wie viel fehlte, welche Orte betroffen waren, woran es lag und was hilft.

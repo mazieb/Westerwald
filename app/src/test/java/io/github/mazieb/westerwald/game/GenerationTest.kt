@@ -21,7 +21,24 @@ class GenerationTest {
             val supplied = p.sources.values.sumOf { it[i] }
             assertEquals(p.load[i] + p.charging[i] + p.surplus[i], supplied + p.gap[i], 1e-6)
             assertTrue(p.sources.values.all { it[i] >= 0 } && p.gap[i] >= 0)
+            for ((src, v) in p.sources) assertEquals("$src", v[i], p.details.getValue(src).values.sumOf { it[i] }, 1e-6)
         }
+    }
+
+    /** Der Verlauf am Trafo muss zu dem passen, was das Spiel im selben Monat rechnet. */
+    @Test fun trafoLoadMatchesTheGame() {
+        val r = GameEngine.endMonth(fresh, kotlin.random.Random(1)).report
+        for (st in listOf(uw, ons)) {
+            val d = Generation.day(fresh, if (st == uw) null else st.id, fresh.monthOfYear)
+            assertEquals(r.transformerUtilization.getValue(st.id), d.trafo.max() / d.capacityKw, 0.05)
+        }
+    }
+
+    @Test fun storesAndRooftopsAreListedSeparately() {
+        val s = with(PlantType.SOLAR to 20_000, PlantType.BATTERY to 2_000, PlantType.PUMPED to 5_000).copy(trendKw = mapOf(Trend.PV to mapOf(ons.id to 400.0)))
+        val d = Generation.day(s, null, 6)
+        assertEquals(setOf("Dach-PV", "Solarparks"), d.details.getValue(Source.SOLAR).keys)
+        assertTrue(d.details.getValue(Source.STORAGE).keys.containsAll(listOf(PlantType.BATTERY.label, PlantType.PUMPED.label)))
     }
 
     @Test fun cheapestSourceRunsFirst() {

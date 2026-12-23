@@ -14,7 +14,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Path
@@ -53,6 +52,7 @@ import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.Fix
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.Generation
 import io.github.mazieb.westerwald.game.Line
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Outage
@@ -357,89 +357,61 @@ internal fun ScopeChips(state: GameState, scope: String?, onPick: (String?) -> U
     )
 }
 
-/** Zeitliche Sicht: Tagesverlauf je Jahreszeit und Jahresverlauf für das Gesamtnetz oder eine Station. */
+/** Zeitliche Sicht: welche Quellen liefern wann, und reicht der Trafo? Tag je Jahreszeit oder Spitzen über das Jahr. */
 @Composable
 fun TimePanel(state: GameState, defaultScope: String?) {
     var scope by remember { mutableStateOf(defaultScope.takeIf { zonesMeasured(state) }) }
-    var yearMode by remember { mutableStateOf(false) }
-    var moy by remember { mutableIntStateOf(0) }
+    var time by remember { mutableStateOf(TimePick()) }
     Column(
         Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Zeitverlauf: wann wird es eng?", style = MaterialTheme.typography.titleSmall)
-        ScopeChips(state, scope) { scope = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = !yearMode, onClick = { yearMode = false }, label = { Text("Tag") })
-            FilterChip(selected = yearMode, onClick = { yearMode = true }, label = { Text("Jahr") })
-        }
-        val name = scope?.let { state.station(it)?.name } ?: "Gesamtnetz am Umspannwerk"
-        if (!yearMode) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                seasonChips.forEach { (label, m) -> FilterChip(selected = moy == m, onClick = { moy = m }, label = { Text(label) }) }
-            }
-            val d = remember(state, scope, moy) { Profiles.day(state, scope, moy) }
-            Text("$name · typischer Tag im ${seasonChips.first { it.second == moy }.first}", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-            ProfileChart(
-                listOf(
-                    Series(d.load, Bp.TextDim, dashed = true),
-                    Series(d.solar, Pop.Sun),
-                    Series(d.net, Bp.Accent, width = 3f),
-                    Series(List(24) { d.capacityKw }, Bp.Bad, dashed = true),
-                ),
-                xLabel = { "$it h" }, labelEvery = 4,
-            )
-            ChartLegend()
-            val peakPct = (d.peakUtil * 100).roundToInt()
-            Text(
-                "Spitze gegen ${d.peakHour} Uhr: ${Texts.power(d.peakNet.roundToInt())} = $peakPct % des Trafos.",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (d.peakUtil > 1.0) Bp.Bad else if (d.peakUtil > 0.85) Bp.Warn else Bp.Ok,
-            )
-            if (d.minNet < -0.1 * d.capacityKw) Text("Mittags fließen ${Texts.power((-d.minNet).roundToInt())} Solarstrom zurück ins Netz.", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
-            Text(dayAdvice(d), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-        } else {
+        ScopeChips(state, scope) { scope = it; time = time.copy(at = null) }
+        TimeChips(time) { time = it }
+        val s = remember(state, scope, time.year, time.moy) { if (time.year) Generation.yearPeaks(state, scope) else Generation.day(state, scope, time.moy) }
+        val at = (time.at ?: s.peakHour).coerceIn(s.load.indices)
+        Text(
+            (scope?.let { state.station(it)?.name } ?: "Gesamtnetz am Umspannwerk") +
+                if (time.year) " · Stunde mit der höchsten Trafo-Last je Monat" else " · typischer Tag im ${time.season}",
+            style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+        )
+        SupplyChart(
+            s, scope, time, at,
+            lines = listOf(
+                "Last am Trafo" to Series(s.trafo, Bp.Accent, width = 3f),
+                "Trafo-Grenze" to Series(List(s.load.size) { s.capacityKw }, Bp.Bad, dashed = true),
+            ),
+        ) { time = it }
+        val peak = s.trafo[s.peakHour]
+        val util = if (s.capacityKw <= 0) 0.0 else peak / s.capacityKw
+        Text(
+            if (peak <= 0) "Der Trafo wird nicht gebraucht, die eigene Erzeugung reicht."
+            else "Höchste Last am Trafo: ${time.label(s.peakHour)}, ${Texts.power(peak.roundToInt())} = ${(util * 100).roundToInt()} %.",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (util > 1.0) Bp.Bad else if (util > 0.85) Bp.Warn else Bp.Ok,
+        )
+        if (time.year) {
             val y = remember(state, scope) { Profiles.season(state, scope) }
-            Text("$name · Spitze und Minimum je Monat (unter 0 = Rückspeisung)", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-            ProfileChart(
-                listOf(
-                    Series(y.peakNet, Bp.Accent, width = 3f),
-                    Series(y.minNet, Pop.Sun),
-                    Series(List(12) { y.capacityKw }, Bp.Bad, dashed = true),
-                ),
-                xLabel = { Texts.monthNames[it] }, labelEvery = 2,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LegendDot(Bp.Accent, "Spitze"); LegendDot(Pop.Sun, "Minimum"); LegendDot(Bp.Bad, "Trafo")
-            }
-            val over = y.overloadMonths
-            Text(
-                if (over.isEmpty()) "Der Trafo reicht in allen Monaten." else "Zu klein im: ${Profiles.monthsText(over, Texts.monthNames)}, am schlimmsten ${Texts.monthNames[y.worstMonth]} gegen ${y.peakHour[y.worstMonth]} Uhr.",
-                style = MaterialTheme.typography.bodySmall, color = if (over.isEmpty()) Bp.Ok else Bp.Bad,
-            )
-            val back = y.backflowMonths
-            if (back.isNotEmpty()) Text("Rückspeisung im: ${Profiles.monthsText(back, Texts.monthNames)} (viel PV, wenig Verbrauch).", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
-            Text(
-                "Typisch: Im Winter ist es abends am engsten (Wärmepumpen, kaum Sonne). Im Sommer ist mittags Überschuss. Saisonspeicher und Wind helfen im Winter, Batterien am Tag.",
-                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
-            )
+            if (y.overloadMonths.isNotEmpty()) Text("Zu klein im: ${Profiles.monthsText(y.overloadMonths, Texts.monthNames)}.", style = MaterialTheme.typography.bodySmall, color = Bp.Bad)
+            if (y.backflowMonths.isNotEmpty()) Text("Rückspeisung im: ${Profiles.monthsText(y.backflowMonths, Texts.monthNames)} (viel Wind und Sonne, wenig Verbrauch).", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
+        } else {
+            val back = -s.trafo.min()
+            if (back > 0.1 * s.capacityKw) Text("Zeitweise fließen ${Texts.power(back.roundToInt())} zurück ins Netz.", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
+            Text(dayAdvice(util, s.peakHour, back > 0.1 * s.capacityKw), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         }
-        Text("Veranschaulichung: skaliert auf die Spitzenlast, mit der das Spiel rechnet.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        Text(
+            "Gerechnet mit der Spitzenlast des Spiels und durchschnittlichem Wind. Bei Dunkelflaute oder Störungen kommt weniger an.",
+            style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+        )
     }
 }
 
-private fun dayAdvice(d: io.github.mazieb.westerwald.game.DayProfile): String = when {
-    d.peakUtil > 0.85 && d.peakHour in 16..22 -> "Abendspitze: Batterie oder Heimspeicher verschieben Strom vom Mittag in den Abend. PV hilft hier kaum."
-    d.peakUtil > 0.85 -> "Tagesspitze: größerer Trafo oder Leitung verstärken. Dezentrale Erzeugung in der Nähe entlastet."
-    d.minNet < -0.1 * d.capacityKw -> "Überschuss am Mittag: Batterie, Wallboxen und Speicher nutzen den Solarstrom."
+private fun dayAdvice(util: Double, peakHour: Int, backflow: Boolean): String = when {
+    util > 0.85 && peakHour in 16..22 -> "Abendspitze: Batterie oder Heimspeicher verschieben Strom vom Mittag in den Abend. PV hilft hier kaum."
+    util > 0.85 -> "Tagesspitze: größerer Trafo oder Leitung verstärken. Dezentrale Erzeugung in der Nähe entlastet."
+    backflow -> "Überschuss: Batterie, Wallboxen und Speicher nutzen den eigenen Strom."
     else -> "An diesem Tag reicht der Trafo."
-}
-
-@Composable
-private fun ChartLegend() {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LegendDot(Bp.TextDim, "Last"); LegendDot(Pop.Sun, "Solar"); LegendDot(Bp.Accent, "Netto am Trafo"); LegendDot(Bp.Bad, "Trafo")
-    }
 }
 
 @Composable
