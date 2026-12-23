@@ -49,7 +49,12 @@ object MapLayers {
             else {
                 val use = (1 - state.savingFraction) * mwhPerKw
                 if (all.isEmpty()) spread(state.baseLoadKw[st.id].orEmpty().entries.sumOf { (t, kw) -> kw * GameEngine.growth(t.growthPerMonth, state.month) } * use)
-                else all.forEach { add(it.x, it.y, it.peakKw * GameEngine.growth(it.type.growthPerMonth, state.month) * use) }
+                else for ((type, houses) in all.groupBy { it.type }) {
+                    // Nach dem Spielstand skaliert: Bei schlechter Versorgung ziehen Bewohner und Betriebe weg.
+                    val now = (state.baseLoadKw[st.id]?.get(type) ?: 0.0) * GameEngine.growth(type.growthPerMonth, state.month)
+                    val sum = houses.sumOf { it.peakKw }
+                    houses.forEach { add(it.x, it.y, now * it.peakKw / sum * use) }
+                }
                 // Wärmepumpen laufen übers Jahr im Mittel mit halber Leistung.
                 spread((trend(Trend.HEAT_PUMP) * 0.5 + trend(Trend.WALLBOX)) * use)
             }

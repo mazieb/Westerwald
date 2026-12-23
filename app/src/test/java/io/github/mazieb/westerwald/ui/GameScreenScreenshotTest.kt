@@ -349,7 +349,7 @@ class GameScreenScreenshotTest {
         fun p(id: Int, t: PlantType, kw: Int) = Plant(id, t, uw.id, kw, uw.x, uw.y)
         val state = s.copy(
             techs = setOf(io.github.mazieb.westerwald.game.Tech.SMART_METER, io.github.mazieb.westerwald.game.Tech.DYNAMIC_TARIFF),
-            plants = s.plants + listOf(p(9401, PlantType.WIND, 45_000), p(9402, PlantType.BATTERY, 2000), p(9403, PlantType.PUMPED, 10_000), p(9404, PlantType.SEASONAL, 4000)),
+            plants = s.plants + listOf(p(9401, PlantType.WIND, 21_000), p(9402, PlantType.BATTERY, 2000), p(9403, PlantType.PUMPED, 10_000), p(9404, PlantType.SEASONAL, 4000)),
         )
         show(state, null, null, menu = Menu.NETWORK, sub = 1)
         capture("analysis_load")

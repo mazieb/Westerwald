@@ -287,8 +287,9 @@ internal fun ProfileChart(series: List<Series>, xLabel: (Int) -> String, labelEv
         val h = size.height - bottom
         fun x(i: Int) = left + w * i / (n - 1)
         fun y(v: Double) = (h - h * ((v - bottomV) / (top - bottomV))).toFloat()
-        for (v in listOf(bottomV, 0.0, top / 2, top)) {
-            if (v < bottomV - 1e-9) continue
+        val marks = mutableListOf(0.0)
+        for (v in listOf(top, bottomV, top / 2, bottomV / 2)) if (marks.all { kotlin.math.abs(y(it) - y(v)) > 14.dp.toPx() }) marks += v
+        for (v in marks) {
             drawLine(if (v == 0.0) Bp.GridMajor else Bp.Grid, Offset(left, y(v)), Offset(size.width, y(v)), 1f)
             val t = measurer.measure(Texts.power(v.roundToInt()), style)
             drawText(t, topLeft = Offset(left - 4.dp.toPx() - t.size.width, y(v) - t.size.height / 2f))

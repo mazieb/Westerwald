@@ -29,6 +29,7 @@ object LoadShift {
 
     /**
      * Glättet [net]: entlädt in den höchsten Zeitschritten und lädt in den niedrigsten, einschließlich der Verluste.
+     * Entladen wird nur, solange Bedarf besteht (über null).
      * Geladen wird nur bis zur Höhe [fillUpTo] (0 heißt: nur echter Überschuss). Positiv ist Entladen, negativ Laden.
      */
     fun level(net: List<Double>, store: Store, fillUpTo: Double = Double.MAX_VALUE): List<Double> {
@@ -36,6 +37,7 @@ object LoadShift {
         if (p <= 0 || store.energy <= 0 || net.size < 2) return List(net.size) { 0.0 }
         val lo = net.min()
         val hi = net.max()
+        if (hi <= 0) return List(net.size) { 0.0 }
         fun cut(top: Double) = net.sumOf { min(p, max(0.0, it - top)) }
         fun fill(bottom: Double) = net.sumOf { min(p, max(0.0, bottom - it)) }
         /** Findet die Höhe, bei der [f] den Wert [target] erreicht. */
@@ -45,7 +47,7 @@ object LoadShift {
             return (a + b) / 2
         }
         var good = 0.0
-        var bad = min(store.energy, min(cut(lo), fill(min(hi, fillUpTo)) * store.efficiency))
+        var bad = min(store.energy, min(cut(max(lo, 0.0)), fill(min(hi, fillUpTo)) * store.efficiency))
         fun levels(e: Double) = solve(e, false, ::cut) to solve(e / store.efficiency, true, ::fill)
         if (levels(bad).let { it.second <= it.first }) good = bad
         else repeat(STEPS) { val m = (good + bad) / 2; if (levels(m).let { it.second <= it.first }) good = m else bad = m }

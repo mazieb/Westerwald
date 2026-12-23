@@ -3,7 +3,6 @@ package io.github.mazieb.westerwald.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -81,7 +80,7 @@ private fun LoadPanel(state: GameState, scope: String?) = Panel {
     var moy by remember { mutableIntStateOf(0) }
     var picked by remember(yearMode, moy, scope) { mutableStateOf<Int?>(null) }
     Text("Lastgang: wer verbraucht wann?", style = MaterialTheme.typography.titleSmall)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         seasonChips.forEach { (label, m) ->
             FilterChip(selected = !yearMode && moy == m, onClick = { yearMode = false; moy = m }, label = { Text(label) })
         }
@@ -164,11 +163,12 @@ private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabe
 }
 
 /** Lastverschiebung auf drei Zeitskalen: Restbedarf vorher und nachher. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ShiftPanel(state: GameState, scope: String?) = Panel {
     var horizon by remember { mutableStateOf(Horizon.SHORT) }
     Text("Lastverschiebung: wie weit kommst du?", style = MaterialTheme.typography.titleSmall)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Horizon.entries.forEach { h -> FilterChip(selected = horizon == h, onClick = { horizon = h }, label = { Text(h.label) }) }
     }
     val c = remember(state, scope, horizon) { LoadShift.curve(state, scope, horizon) }
@@ -202,6 +202,7 @@ private fun ShiftPanel(state: GameState, scope: String?) = Panel {
 }
 
 private fun shiftAdvice(scope: String?, c: ShiftCurve): String = when {
+    c.peakBefore <= 0 -> "Wind und Sonne decken hier schon alles, es gibt nur Überschuss. Verschieben bringt nichts mehr."
     scope != null && c.horizon != Horizon.SHORT -> "In einer einzelnen Zone stehen nur Heimspeicher. Speicher für Tage und Monate stehen am Umspannwerk, sieh dir dafür das Gesamtnetz an."
     c.horizon == Horizon.SHORT -> "Über Stunden helfen dynamische Tarife, Heimspeicher, Auto-Akkus und Batterien."
     c.horizon == Horizon.MEDIUM -> "Über Tage zählt der Vorrat, nicht die Leistung: Pumpspeicher, Redox-Flow, Flüssigluft, Carnot-Batterie oder Eisen-Luft-Akkus."

@@ -40,7 +40,7 @@ class LoadShiftTest {
     }
 
     @Test fun eachStorageWorksOnItsOwnHorizon() {
-        val wind = plant(1, PlantType.WIND, 60_000)
+        val wind = plant(1, PlantType.WIND, 24_000)
         fun moved(p: Plant, h: Horizon) = LoadShift.curve(start.copy(plants = listOf(wind, p)), null, h).movedKwh
         val battery = plant(2, PlantType.BATTERY, 5000)
         val pumped = plant(3, PlantType.PUMPED, 5000)
@@ -51,6 +51,17 @@ class LoadShiftTest {
         assertEquals(0.0, moved(hydrogen, Horizon.SHORT), 0.0)
         assertTrue(moved(hydrogen, Horizon.LONG) > 0)
         assertEquals(0.0, LoadShift.curve(start.copy(plants = listOf(hydrogen)), null, Horizon.LONG).movedKwh, 0.0)
+    }
+
+    @Test fun nothingIsShiftedWhenThereIsOnlySurplus() {
+        assertTrue(LoadShift.level(listOf(-30.0, -10.0, -5.0), LoadShift.Store(50.0, 500.0, 0.9)).all { it == 0.0 })
+        val x = LoadShift.level(listOf(-30.0, -10.0, 5.0), LoadShift.Store(50.0, 500.0, 0.9))
+        assertEquals(5.0, x.sumOf { max(0.0, it) }, 0.1)
+    }
+
+    @Test fun energyLayerFollowsPeopleLeaving() {
+        val half = start.copy(baseLoadKw = start.baseLoadKw.mapValues { (_, m) -> m.mapValues { it.value / 2 } })
+        assertEquals(MapLayers.grid(start, level.map, MapLayer.ENERGY).total / 2, MapLayers.grid(half, level.map, MapLayer.ENERGY).total, 1.0)
     }
 
     @Test fun flexibleTariffsShiftLoadInAZone() {
