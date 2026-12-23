@@ -156,7 +156,11 @@ private fun adequacyAdvice(a: Adequacy): List<String> = buildList {
     val many = a.surplusKwh > (if (a.horizon == Horizon.SHORT) a.need else 0.05 * a.need)
     when (a.horizon) {
         Horizon.SHORT -> {
-            if (use != null) add("Deine Speicher werden am besten Tag zu $use % genutzt." + if (use < 40) " Sie sind größer als nötig, mehr Wind und Sonne würde sie füllen." else "")
+            if (use != null) add("Deine Speicher werden am besten Tag zu $use % genutzt." + when {
+                use >= 40 -> ""
+                many -> " Für den Tagesausgleich sind sie groß genug."
+                else -> " Mehr Wind und Sonne würde sie besser füllen."
+            })
             if (many) add("An sonnigen oder windigen Tagen bleiben ${Texts.energy(a.surplusKwh)} übrig." + if (use == null || use >= 40) " Mehr Speicher könnten sie aufnehmen." else "")
         }
         Horizon.MEDIUM -> Unit
