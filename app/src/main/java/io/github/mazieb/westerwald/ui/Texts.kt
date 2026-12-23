@@ -108,7 +108,7 @@ ZIEL: Sorge $termMonths Monate lang dafür, dass der Strom immer reicht. Hat der
 
 SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
-• Oben findest du die Menüs: Bauen, Netz (Engpässe und Zustand), Kosten, Politik und Technik.
+• Oben findest du die Menüs: Bauen, Netz (Engpässe, Analyse und Zustand), Kosten, Politik und Technik.
 • Kraftwerke und Speicher baust du zentral am Umspannwerk. Große Anlagen kannst du über einen Kredit finanzieren, grüne Technik auch mit Bürgerbeteiligung. In den Ortsnetzen wächst Dach-PV über die Politik.
 • Typische Probleme der Energiewende (Dunkelflaute, Mittagsspitze, Engpässe, Akzeptanz) werden erklärt, sobald sie im Spiel auftreten. Nachlesen: Technik › Energiewende verstehen.
 • Kraftwerke altern. Lege unter Bauen › Kraftwerke für jedes eine Regel fest: Revision, Neubau oder Abbruch. Sie gilt, bis du sie änderst.
