@@ -378,7 +378,7 @@ class GameScreenScreenshotTest {
         show(state, null, null, menu = Menu.NETWORK, sub = 1)
         capture("analysis_load")
         composeRule.onNodeWithText("Verbrauch (Linie)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Wind ", substring = true).assertExists()
+        composeRule.onNodeWithText("Überlandnetz ", substring = true).assertExists()
         capture("analysis_supply")
         composeRule.onNodeWithText("Sommer").performScrollTo().performClick()
         composeRule.onNodeWithText("Verbrauch (Linie)").performScrollTo()
