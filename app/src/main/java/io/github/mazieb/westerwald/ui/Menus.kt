@@ -633,7 +633,7 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(c.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            repeat(Society.ANGER_MAX) { i -> GlyphIcon(NewsIcon.ANGRY, if (i < n) Pop.Angry else Bp.Disabled.copy(alpha = 0.5f), 16.dp, Modifier.padding(start = 2.dp)) }
+                            repeat(Society.ANGER_MAX) { i -> GlyphIcon(NewsIcon.ANGRY, if (i < n) Pop.Angry else Bp.Disabled.copy(alpha = 0.5f), size = 16.dp, modifier = Modifier.padding(start = 2.dp)) }
                         }
                         if (n > 0) Text(c.hint, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                     }
