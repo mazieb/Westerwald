@@ -61,6 +61,7 @@ fun WesterwaldTheme(content: @Composable () -> Unit) {
             surfaceVariant = Bp.SurfaceHigh,
             onSurfaceVariant = Bp.TextDim,
             outline = Bp.TextDim,
+            outlineVariant = Bp.TextDim,
             error = Bp.Bad,
         ),
         typography = Typography().mono(),
