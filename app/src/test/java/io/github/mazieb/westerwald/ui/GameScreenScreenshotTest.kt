@@ -202,7 +202,7 @@ class GameScreenScreenshotTest {
         capture("plant_rules")
         composeRule.onAllNodesWithText("Neubau")[0].performScrollTo().performClick()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/rebuild_dialog.png")
-        composeRule.onNodeWithText("Windpark").performClick()
+        composeRule.onAllNodesWithText("Windpark").onLast().performClick()
         composeRule.onNodeWithText("Regel speichern").performClick()
         val rule = vm.state.plants.first { it.id == p.id }.rule
         assertEquals(LifeRule.REBUILD, rule.kind)
