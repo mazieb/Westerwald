@@ -872,7 +872,7 @@ fun TechMenu(
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "Neue Technik wirkt dauerhaft. Tippe ein Feld an, um mehr zu erfahren. Zwei Projekte können gleichzeitig laufen.",
+            "Neue Technik wirkt dauerhaft. Tippe ein Feld an, um mehr zu erfahren, und wische nach links für spätere Technik. Zwei Projekte können gleichzeitig laufen.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
         SectionTitle("Forschung")

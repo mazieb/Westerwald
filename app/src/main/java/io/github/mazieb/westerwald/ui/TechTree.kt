@@ -42,9 +42,9 @@ import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.TechBranch
 import io.github.mazieb.westerwald.game.TechStage
 
-private val nodeW = 156.dp
+private val nodeW = 140.dp
 private val nodeH = 62.dp
-private val colW = 184.dp
+private val colW = 164.dp
 private val laneH = 70.dp
 private val headH = 26.dp
 

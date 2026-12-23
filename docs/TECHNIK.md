@@ -8,19 +8,19 @@ Ein Spieljahr steht grob für drei echte Jahre.
 
 | Technik im Spiel | Stand | Beleg |
 |---|---|---|
-| Freileitungs-Monitoring, Hochtemperatur-Leiterseile | im Einsatz | [NEP 2037/2045](https://www.netzentwicklungsplan.de/sites/default/files/2026-03/NEP_2037_2045_V2025_2_Entwurf_Kap4.pdf) |
+| Leitungs-Sensoren, Hitzefeste Leiterseile | im Einsatz | [NEP 2037/2045](https://www.netzentwicklungsplan.de/sites/default/files/2026-03/NEP_2037_2045_V2025_2_Entwurf_Kap4.pdf) |
 | Netzbooster | im Anlauf | [NEP 2037/2045](https://www.netzentwicklungsplan.de/sites/default/files/2026-03/NEP_2037_2045_V2025_2_Entwurf_Kap4.pdf) |
-| Supraleiter-Kabel | Forschung | [SWM SuperLink](https://www.swm.de/magazin/innovation/supraleiter) |
+| Supraleiter | Forschung | [SWM SuperLink](https://www.swm.de/magazin/innovation/supraleiter) |
 | Smart Meter | im Einsatz, Rollout verzögert | [Bundestag](https://www.bundestag.de/presse/hib/kurzmeldungen-1216244), [BNetzA](https://bundesnetzagentur.de/SharedDocs/Pressemitteilungen/DE/2026/20260327_AufsichtsverfahrenMesswesen.html) |
 | Energy Sharing | im Anlauf | [GÖRG](https://www.goerg.de/aktuelles/veroeffentlichungen/13-04-2026/bald-strom-mit-nachbarn-teilen-ein-ausblick-auf-das-ab-1-juni-2026-geltende-energy-sharing-gemaess-ss-42c-enwg-chancen-und-grenzen) |
 | Auto-Akkus speisen zurück (V2G) | im Anlauf | [electrive](https://electrive.com/2026/08/19/from-promise-to-reality-the-state-of-bidirectional-charging) |
-| Natrium-Batterien | im Anlauf | [Cleanthinking](https://www.cleanthinking.de/catl-hyperstrong-natrium-auftrag-60-gwh/) |
+| Natrium-Akkus | im Anlauf | [Cleanthinking](https://www.cleanthinking.de/catl-hyperstrong-natrium-auftrag-60-gwh/) |
 | Netzbildende Speicher | im Anlauf | [pv magazine](https://www.pv-magazine.de/2026/01/23/neuer-markt-fuer-momentanreserve-gestartet-neue-chancen-fuer-speicher/) |
-| Eisen-Luft-Speicher | im Anlauf | [TechCrunch](https://techcrunch.com/2026/08/12/form-energy-raises-750m-to-build-more-100-hour-batteries-for-the-grid) |
-| Tandem-Solarzellen | im Anlauf | [pv magazine](https://www.pv-magazine.com/2026/11/26/beyond-silicons-ceiling-the-acceleration-of-perovskite-solar/) |
+| Eisen-Luft-Akku | im Anlauf | [TechCrunch](https://techcrunch.com/2026/08/12/form-energy-raises-750m-to-build-more-100-hour-batteries-for-the-grid) |
+| Tandem-Solar | im Anlauf | [pv magazine](https://www.pv-magazine.com/2026/11/26/beyond-silicons-ceiling-the-acceleration-of-perovskite-solar/) |
 | Höhenwind | Forschung | [Euronews](https://de.euronews.com/2026/09/29/365-meter-groesstes-windrad-der-welt-deutschland), [ingenieur.de](https://www.ingenieur.de/technik/fachbereiche/energie/flugdrachen-statt-windrad-wann-wird-daraus-strom/) |
 | Tiefe Geothermie | im Anlauf | [Eavor](https://eavor.com/year-in-review-2025/), [POWER](https://www.powermag.com/fervos-cape-station-starts-commercial-operations-marking-major-enhanced-geothermal-milestone/) |
-| Wasserstoff-Kernnetz | im Anlauf | [pv magazine](https://www.pv-magazine.de/unternehmensmeldungen/zwei-jahre-wasserstoff-kernnetz-aus-dem-plan-entsteht-ein-netz/) |
+| Wasserstoffnetz | im Anlauf | [pv magazine](https://www.pv-magazine.de/unternehmensmeldungen/zwei-jahre-wasserstoff-kernnetz-aus-dem-plan-entsteht-ein-netz/) |
 | SMR | Forschung | [World Nuclear Association](https://world-nuclear.org/information-library/nuclear-power-reactors/smr-designs/bwrx-300) |
 | Kernfusion | Forschung | [Max-Planck-Gesellschaft](https://www.mpg.de/26861952/proxima-fusion-raises-411-million-euros), [Bundesregierung](https://www.bundesregierung.de/breg-de/aktuelles/fusionskraftwerk-deutschland-2386532) |
 

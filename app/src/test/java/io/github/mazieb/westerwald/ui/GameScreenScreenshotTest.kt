@@ -345,7 +345,7 @@ class GameScreenScreenshotTest {
     fun techDetailDialog() {
         val (state, report, _) = playedWithHistory(3) { it }
         show(state, report, null, menu = Menu.TECH)
-        composeRule.onNodeWithText("Freileitungs-Monitoring").performClick()
+        composeRule.onNodeWithText("Leitungs-Sensoren").performClick()
         composeRule.onNodeWithText("Erforschen").assertIsDisplayed()
         composeRule.onNodeWithText("Stand heute: im Einsatz").assertIsDisplayed()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/tech_detail.png")
