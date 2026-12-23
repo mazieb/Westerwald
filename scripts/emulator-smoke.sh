@@ -21,7 +21,7 @@ sleep 3
 adb exec-out screencap -p > "$OUT/home.png" || true
 
 # Die Release-Fassung ist verkleinert (R8) und verhält sich dadurch manchmal anders: einen Monat
-# spielen, App beenden und prüfen, ob der Spielstand wieder da ist. Signiert mit dem Debug-Schlüssel.
+# spielen, App beenden und prüfen, ob der Spielstand wieder da ist. Signiert mit einem Wegwerf-Schlüssel.
 APP=io.github.mazieb.westerwald
 dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null; }
 wait_for() { # Text
@@ -35,8 +35,11 @@ tap() { # Text
 }
 release_check() {
   adb uninstall "$APP" >/dev/null 2>&1
-  SIGNING_KEYSTORE_PATH="$HOME/.android/debug.keystore" SIGNING_STORE_PASSWORD=android \
-    SIGNING_KEY_ALIAS=androiddebugkey SIGNING_KEY_PASSWORD=android ./gradlew installRelease --stacktrace || return 1
+  local ks; ks="$(mktemp -d)/smoke.p12"
+  keytool -genkeypair -keystore "$ks" -storetype PKCS12 -alias smoke -keyalg RSA -keysize 2048 \
+    -dname "CN=Smoke-Test" -storepass smoketest -keypass smoketest || return 1
+  SIGNING_KEYSTORE_PATH="$ks" SIGNING_STORE_PASSWORD=smoketest \
+    SIGNING_KEY_ALIAS=smoke SIGNING_KEY_PASSWORD=smoketest ./gradlew installRelease --stacktrace || return 1
   adb shell am start -W -n "$APP/.MainActivity" || return 1
   tap "Los geht's" && tap "Nächster Monat" && wait_for "Feb · Jahr 1" || return 1
   adb shell input keyevent KEYCODE_HOME
