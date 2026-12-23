@@ -43,7 +43,10 @@ import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.BuildingType
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.LanduseKind
+import io.github.mazieb.westerwald.game.LayerGrid
 import io.github.mazieb.westerwald.game.Line
+import io.github.mazieb.westerwald.game.MapLayer
+import io.github.mazieb.westerwald.game.MapLayers
 import io.github.mazieb.westerwald.game.MapData
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.PlantType
@@ -88,11 +91,27 @@ fun plantColor(type: PlantType): Color = when (type) {
     PlantType.SOLAR -> Color(0xFFFFD84D)
     PlantType.BATTERY -> Color(0xFF69F0AE)
     PlantType.SEASONAL -> Color(0xFFE040FB)
+    PlantType.PUMPED -> Color(0xFF80D8FF)
+    PlantType.FLOW -> Color(0xFF1DE9B6)
+    PlantType.LIQUID_AIR -> Color(0xFFB2EBF2)
+    PlantType.CARNOT -> Color(0xFFFF7043)
     PlantType.HYDRO -> Color(0xFF2979FF)
     PlantType.BIOGAS -> Color(0xFF8BC34A)
     PlantType.GEOTHERMAL -> Color(0xFFFF5252)
     PlantType.SMR -> Color(0xFFB388FF)
     PlantType.FUSION -> Color(0xFFFF80AB)
+}
+
+/** Farbstufen einer Kartenebene: ein Farbton, von dunkel (wenig) nach hell (viel). */
+fun layerColor(layer: MapLayer, step: Int): Color {
+    val hue = when (layer) {
+        MapLayer.PV -> Color(0xFFFFD84D)
+        MapLayer.HEAT_PUMP -> Color(0xFFFF9A6B)
+        MapLayer.CARS -> Color(0xFFC3B8FF)
+        MapLayer.HOME_STORAGE -> Color(0xFF69F0AE)
+        MapLayer.ENERGY -> Color(0xFF7FD6FF)
+    }
+    return lerp(Bp.SurfaceHigh, hue, listOf(0.28f, 0.45f, 0.62f, 0.8f, 1f)[step.coerceIn(0, 4)])
 }
 
 private fun buildingColor(type: BuildingType): Color = when (type) {
@@ -136,6 +155,7 @@ fun MapView(
     jumpTo: MapFocus? = null,
     /** Nur wenn die Karte sichtbar ist, laufen die Animationen. Das spart Akku. */
     animate: Boolean = true,
+    layer: LayerGrid? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -264,6 +284,18 @@ fun MapView(
                     }
                 }
                 fillBuilding(b.x, b.y, b.width, b.height, b.angleDeg, t, buildingColor(b.type), dp)
+            }
+        }
+
+        // Kartenebene: ein Feld je Hektar
+        layer?.let { g ->
+            val side = MapLayers.CELL_M.toFloat() * t.pxPerM
+            val gap = if (side > 8 * dp) 1f * dp else 0f
+            for (cell in g.cells) {
+                val x = t.screenX(cell.x)
+                val y = t.screenY(cell.y) - side
+                if (x > size.width || y > size.height || x + side < 0 || y + side < 0) continue
+                drawRect(layerColor(g.layer, g.layer.step(cell.value)).copy(alpha = if (bld) 0.5f else 0.72f), Offset(x, y), Size(side - gap, side - gap))
             }
         }
 

@@ -23,7 +23,7 @@ Du planst das Netz einer Gemeinde und arbeitest für den Bürgermeister. Auf der
 
 - **Netz:** Jeden Monat wird berechnet, woher der Strom kommt (günstigste Quelle zuerst), wie stark Leitungen und Trafos ausgelastet sind und wo Strom fehlt.
 - **Bedarf:** Er wächst durch Wallboxen, Wärmepumpen und neue Ansiedlungen und schwankt mit den Jahreszeiten. Die Politik kann Entwicklungen fördern oder bremsen.
-- **Kraftwerke:** Elf Typen einschließlich Speicher. Sie altern, und du entscheidest einmalig oder per Regel über Revision, Neubau oder Abbruch.
+- **Kraftwerke:** 15 Typen, davon sechs Speicher. Sie altern, und du entscheidest einmalig oder per Regel über Revision, Neubau oder Abbruch.
 - **Geld:** Einnahmen kommen aus der Gebühr. Ausgaben sind Einkauf, Brennstoff, Unterhalt, Netzentgelte, Raten und Programme. Zu hohe Schulden beenden das Spiel.
 - **Zufriedenheit:** Sie ergibt sich aus Gebühr, Netzsicherheit, CO₂ und Image. Das Vertrauen des Bürgermeisters folgt ihr.
 - **Wutbürger:** Hohe Gebühren, Abgase, Ausfälle und viele Baustellen bringen Leute auf die Palme. Kampagne, Runder Tisch und Genossenschaft helfen.

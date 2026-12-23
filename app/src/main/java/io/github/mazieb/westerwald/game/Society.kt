@@ -209,6 +209,9 @@ object Society {
         PlantType.SOLAR -> 0.0
         PlantType.BATTERY -> 60.0
         PlantType.SEASONAL -> 30.0
+        PlantType.PUMPED -> 25.0
+        PlantType.FLOW -> 50.0
+        PlantType.LIQUID_AIR, PlantType.CARNOT -> 40.0
         PlantType.HYDRO -> 5.0
         PlantType.BIOGAS -> 100.0
         PlantType.GEOTHERMAL -> 40.0
@@ -612,6 +615,14 @@ object Society {
                 "${order.capacityKw} kW Speicher: fängt Lastspitzen ab und füllt sich, wenn Sonne und Wind Überschuss liefern.")
             PlantType.SEASONAL -> NewsItem(month, NewsIcon.LEAF, NewsTone.GOOD, "Saisonspeicher in Betrieb",
                 "${order.capacityKw} kW Wasserstoffspeicher: Sommerstrom wird für den Winter aufgehoben. Er braucht Überschuss aus Wind und Solar.", big = true)
+            PlantType.PUMPED -> NewsItem(month, NewsIcon.LEAF, NewsTone.GOOD, "Pumpspeicherwerk in Betrieb",
+                "${order.capacityKw} kW: Bei Überschuss wird Wasser hochgepumpt, bei Bedarf treibt es Turbinen an. Das hält Jahrzehnte.", big = true)
+            PlantType.FLOW -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Redox-Flow-Speicher am Netz",
+                "${order.capacityKw} kW aus großen Tanks. Der Vorrat reicht für rund zehn Stunden.")
+            PlantType.LIQUID_AIR -> NewsItem(month, NewsIcon.WIND, NewsTone.GOOD, "Flüssigluftspeicher am Netz",
+                "${order.capacityKw} kW aus tiefgekühlter Luft. Der Vorrat reicht für rund zwölf Stunden.")
+            PlantType.CARNOT -> NewsItem(month, NewsIcon.FLAME, NewsTone.GOOD, "Carnot-Batterie am Netz",
+                "${order.capacityKw} kW aus heißem Salz. Sie hält einen ganzen Tag durch, verliert aber viel Energie.", big = true)
             PlantType.COAL -> NewsItem(month, NewsIcon.FLAME, NewsTone.WARN, "Kohlekraftwerk in Betrieb",
                 "${order.capacityKw} kW billiger Strom, aber viel CO₂ und Dreck für die Nachbarn.")
             PlantType.HYDRO -> NewsItem(month, NewsIcon.LEAF, NewsTone.GOOD, "Wasserkraftwerk am Netz",

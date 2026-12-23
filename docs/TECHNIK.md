@@ -17,6 +17,10 @@ Ein Spieljahr steht grob für drei echte Jahre.
 | Natrium-Akkus | im Anlauf | [Cleanthinking](https://www.cleanthinking.de/catl-hyperstrong-natrium-auftrag-60-gwh/) |
 | Netzbildende Speicher | im Anlauf | [pv magazine](https://www.pv-magazine.de/2026/01/23/neuer-markt-fuer-momentanreserve-gestartet-neue-chancen-fuer-speicher/) |
 | Eisen-Luft-Akku | im Anlauf | [TechCrunch](https://techcrunch.com/2026/08/12/form-energy-raises-750m-to-build-more-100-hour-batteries-for-the-grid) |
+| Redox-Flow-Speicher | im Anlauf | [Fraunhofer ICT](https://www.ict.fraunhofer.de/en/press_releases/2025/large-scale-battery-introduced-into-the-power-grid-on-demand.html), [EnBW](https://www.enbw.com/unternehmen/eco-journal/batteriespeicher.html) |
+| Flüssigluftspeicher | im Anlauf | [Energy-Storage.news](https://www.energy-storage.news/liquid-air-energy-storage-startup-highview-breaks-ground-at-300mwh-uk-project/) |
+| Carnot-Batterie | Forschung | [DLR](https://www.dlr.de/de/aktuelles/nachrichten/2022/04/mit-salz-dunkeflauten-und-lastspitzen-ueberbruecken) |
+| Pumpspeicher unter Tage | Forschung | [ingenieur.de](https://www.ingenieur.de/technik/fachbereiche/energie/energiespeicher-warum-forscher-alte-bergwerke-in-riesige-stromspeicher-verwandeln-wollen/), [TU Chemnitz](https://www.tu-chemnitz.de/MERGE/project/hydromine) |
 | Tandem-Solar | im Anlauf | [pv magazine](https://www.pv-magazine.com/2026/11/26/beyond-silicons-ceiling-the-acceleration-of-perovskite-solar/) |
 | Höhenwind | Forschung | [Euronews](https://de.euronews.com/2026/09/29/365-meter-groesstes-windrad-der-welt-deutschland), [ingenieur.de](https://www.ingenieur.de/technik/fachbereiche/energie/flugdrachen-statt-windrad-wann-wird-daraus-strom/) |
 | Tiefe Geothermie | im Anlauf | [Eavor](https://eavor.com/year-in-review-2025/), [POWER](https://www.powermag.com/fervos-cape-station-starts-commercial-operations-marking-major-enhanced-geothermal-milestone/) |
@@ -26,6 +30,24 @@ Ein Spieljahr steht grob für drei echte Jahre.
 
 Nicht eigens recherchiert, sondern nach allgemeinem Kenntnisstand eingestuft: regelbare Ortsnetztrafos, selbstheilendes Netz, KI-Prognose,
 Drohnen und Vorfertigung, Lastmanagement, virtuelles Kraftwerk, Agri-PV, große Windräder, Großwärmepumpen, Elektrolyse, CO₂-Abscheidung.
+
+## Speicher und Lastverschiebung
+
+| Speicher | Vorrat | Wirkungsgrad | ab |
+|---|---|---|---|
+| Großbatterie | 4 h (Eisen-Luft: 100 h) | 90 % (45 %) | sofort |
+| Pumpspeicherwerk | 8 h | 78 % | sofort |
+| Redox-Flow | 10 h | 70 % | Forschung |
+| Flüssigluft | 12 h | 55 % | Forschung |
+| Carnot-Batterie | 24 h | 45 % | Forschung |
+| Saisonspeicher (Wasserstoff) | 1000 h | 35 % | sofort |
+
+Beim Pumpspeicher liegt der Wirkungsgrad in der Literatur bei 70 bis 85 % ([Fachagentur Wind und Solar](https://www.fachagentur-wind-solar.de/fileadmin/Veroeffentlichungen/Netze_Speicher/FA_Wind_Solar_Kompaktwissen_Speicher_und_Netze.pdf)).
+Die übrigen Vorräte und Wirkungsgrade sind Annahmen für das Spiel.
+
+Unter **Netz › Analyse** wird der Restbedarf (Verbrauch minus Wind und Sonne) über einen Wintertag, zwei Winterwochen mit Dunkelflaute und ein Jahr
+geglättet. Das ist eine Veranschaulichung mit Beispielwetter. Im Spielzug selbst wirken Speicher als Leistung am Umspannwerk, und Speicher mit
+5 bis 100 Stunden Vorrat überbrücken bis zur Hälfte einer Dunkelflaute.
 
 ## Netzentgelte und Regulierung
 

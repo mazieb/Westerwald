@@ -44,8 +44,8 @@ import io.github.mazieb.westerwald.game.distanceM
 /** Schieberegler über einem Leistungsbereich mit festen Schritten. */
 @Composable
 private fun KwSlider(label: String, range: KwRange, value: Float, onChange: (Float) -> Unit) {
-    val steps = ((range.max - range.min) / range.step - 1).coerceAtLeast(0)
     Text("$label: ${Texts.power(value.roundToInt())}", modifier = Modifier.padding(top = 8.dp))
+    // Kein „steps“: die vielen Rastpunkte überdecken sonst die Leiste. Gerastet wird in onValueChange.
     // Mit − und + lässt sich auch bei großen Bereichen genau ein Schritt einstellen.
     fun step(dir: Int) = onChange((value.roundToInt() + dir * range.step).coerceIn(range.min, range.max).toFloat())
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -58,7 +58,6 @@ private fun KwSlider(label: String, range: KwRange, value: Float, onChange: (Flo
                 onChange(snapped.coerceIn(range.min, range.max).toFloat())
             },
             valueRange = range.min.toFloat()..range.max.toFloat(),
-            steps = steps,
         )
         TextButton(onClick = { step(1) }, enabled = value.roundToInt() < range.max) { Text("+", style = MaterialTheme.typography.titleLarge) }
     }

@@ -137,11 +137,25 @@ object GameEngine {
         else -> 1.0
     }
 
+    /** Anteil einer Dunkelflaute, den Speicher mit langem Vorrat überbrücken: höchstens die Hälfte. */
+    fun flauteBridge(state: GameState): Double {
+        if (state.has(Tech.IRON_AIR)) return 0.5
+        if (state.renewFactor >= 1.0) return 0.0
+        val storedKwh = state.plants.filter { it.outageMonthsLeft == 0 && it.type.storageHours in 5..100 }
+            .sumOf { it.capacityKw.toDouble() * it.type.storageHours }
+        val lullKw = state.plants.filter { it.type == PlantType.WIND || it.type == PlantType.SOLAR }
+            .sumOf { it.capacityKw * it.type.availability(state.monthOfYear) * Rules.LOAD_FACTOR }
+        return if (lullKw <= 0) 0.0 else (storedKwh / (lullKw * FLAUTE_HOURS)).coerceAtMost(0.5)
+    }
+
+    /** Eine Dunkelflaute dauert im Spiel vier Tage. */
+    const val FLAUTE_HOURS = 96
+
     private fun weather(state: GameState, type: PlantType): Double {
         val heat = state.market.on(MarketEvent.HEATWAVE)
         return when (type) {
             // Speicher für mehrere Tage überbrücken die halbe Dunkelflaute.
-            PlantType.WIND, PlantType.SOLAR -> if (state.has(Tech.IRON_AIR)) (1 + state.renewFactor) / 2 else state.renewFactor
+            PlantType.WIND, PlantType.SOLAR -> state.renewFactor + (1 - state.renewFactor) * flauteBridge(state)
             PlantType.HYDRO -> if (heat) 0.5 else 1.0
             PlantType.COAL, PlantType.GAS, PlantType.SMR -> if (heat) 0.85 else 1.0
             else -> 1.0
@@ -298,6 +312,7 @@ object GameEngine {
                 order.type == PlantType.SOLAR && state.has(Tech.AGRI_PV) -> 0.7
                 order.type == PlantType.SEASONAL && state.has(Tech.HYDROGEN) -> 0.7
                 order.type == PlantType.BATTERY && state.has(Tech.SODIUM_BATTERY) -> 0.75
+                order.type == PlantType.PUMPED && state.has(Tech.MINE_PUMPED) -> 0.65
                 order.type == PlantType.GEOTHERMAL && state.has(Tech.DEEP_GEO) -> 0.65
                 else -> 1.0
             } * Economy.plantCostFactor(state, order.type)

@@ -18,6 +18,13 @@ data class DayProfile(
     /** Was am Trafo ankommt: Last minus Erzeugung minus Speicher. Negativ heißt Rückspeisung. */
     val net: List<Double>,
     val capacityKw: Double,
+    /** Die Last nach Verbrauchern, zusammen ergibt sie [load]. */
+    val households: List<Double> = emptyList(),
+    val business: List<Double> = emptyList(),
+    val heatPumps: List<Double> = emptyList(),
+    val cars: List<Double> = emptyList(),
+    /** Windanteil von [otherGeneration] in kW. */
+    val windKw: Double = 0.0,
 ) {
     val peakHour: Int get() = net.indices.maxByOrNull { net[it] } ?: 0
     val peakNet: Double get() = net.max()
@@ -49,8 +56,9 @@ object Profiles {
     private val WALLBOX = doubleArrayOf(.55, .45, .35, .30, .25, .25, .25, .20, .15, .10, .10, .10, .10, .10, .12, .15, .25, .55, .85, 1.0, 1.0, .95, .85, .70)
 
     const val HOURS = 24
-    val DISCHARGE_HOURS = 17..20
-    val CHARGE_HOURS = 10..14
+
+    /** Heimspeicher liefern ihre Leistung etwa vier Stunden lang. */
+    const val HOME_STORAGE_HOURS = 4
 
     private fun season(moy: Int) = Rules.seasonFactor(moy)
 
@@ -66,6 +74,13 @@ object Profiles {
 
     /** Anteil der Nennleistung zur Mittagsspitze: Sommer hoch, Winter niedrig. */
     fun clearness(moy: Int) = 0.55 - 0.30 * season(moy)
+
+    /** Umland-Last im Monat [moy] statt im laufenden Monat, ohne Wetterextreme. */
+    private fun externalKw(state: GameState, sub: Station, moy: Int): Double {
+        val calm = state.copy(market = state.market.copy(events = emptyMap()))
+        val now = 1 + Rules.DEMAND_SEASON_AMPLITUDE * season(state.monthOfYear)
+        return GameEngine.externalLoadKw(calm, sub) / now * (1 + Rules.DEMAND_SEASON_AMPLITUDE * season(moy))
+    }
 
     /** [scope] ist eine Ortsnetzstation, oder null für das Gesamtnetz am Umspannwerk. */
     fun day(state: GameState, scope: String?, moy: Int): DayProfile {
@@ -90,41 +105,46 @@ object Profiles {
         }
         // Smart Meter und dynamische Tarife senken die Spitze in den Ortsnetzen.
         val flat = (if (state.has(Tech.SMART_METER)) 0.97 else 1.0) * (if (state.has(Tech.DYNAMIC_TARIFF)) 0.95 else 1.0)
-        res *= flat; biz *= flat; hp *= flat; wb *= flat
+        val used = flat * (1 - state.savingFraction)
+        res *= used; biz *= used; hp *= used; wb *= used
         if (scope == null) {
-            for (sub in state.stations.filter { it.kind == StationKind.SUBSTATION }) biz += GameEngine.externalLoadKw(state, sub)
+            for (sub in state.stations.filter { it.kind == StationKind.SUBSTATION }) biz += externalKw(state, sub, moy)
         }
         val clear = clearness(moy)
         var solarKw = pvTrend
         var otherKw = 0.0
-        var battKw = 0.0
+        var windKw = 0.0
+        val storages = mutableListOf(LoadShift.Store(shave, shave * HOME_STORAGE_HOURS, 0.9))
         val charge = GameEngine.seasonalCharge(state)
         for (p in state.plants.filter { it.stationId in ids && it.outageMonthsLeft == 0 }) {
             when (p.type) {
                 PlantType.SOLAR -> solarKw += p.capacityKw
-                PlantType.BATTERY -> battKw += p.capacityKw
                 PlantType.SEASONAL -> otherKw += p.capacityKw * p.type.availability(moy) * charge
-                else -> otherKw += p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type)
+                else -> if (p.type.isStorage) {
+                    val kw = p.capacityKw * 0.8 * GameEngine.techYield(state, p.type)
+                    storages += LoadShift.Store(kw, kw * p.type.storageHours, p.type.storageEfficiency)
+                } else {
+                    val kw = p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type)
+                    otherKw += kw
+                    if (p.type == PlantType.WIND) windKw += kw
+                }
             }
         }
         val raw = DoubleArray(HOURS) { h -> res * RESIDENTIAL[h] + biz * BUSINESS[h] + hp * HEAT_PUMP[h] + wb * WALLBOX[h] }
         val sumPeaks = res + biz + hp + wb
         val k = if ((raw.maxOrNull() ?: 0.0) > 0) sumPeaks / raw.max() else 1.0
         val load = raw.map { it * k }
+        fun part(peak: Double, shape: DoubleArray) = shape.map { it * peak * k }
         val solar = (0 until HOURS).map { h -> solarKw * clear * sunBell(h, moy) * GameEngine.techYield(state, PlantType.SOLAR) }
         val other = (0 until HOURS).map { otherKw }
-        val power = battKw * 0.8 * GameEngine.techYield(state, PlantType.BATTERY) + shave
-        val storage = (0 until HOURS).map { h ->
-            when {
-                h in DISCHARGE_HOURS -> power
-                h in CHARGE_HOURS && solar[h] > 0 -> -0.5 * power
-                else -> 0.0
-            }
-        }
-        val net = (0 until HOURS).map { h -> load[h] - solar[h] - other[h] - storage[h] }
+        // Speicher laden in den Stunden mit dem kleinsten Bedarf und entladen in der Spitze.
+        val residual = (0 until HOURS).map { h -> load[h] - solar[h] - other[h] }
+        val storage = LoadShift.levelAll(residual, storages)
+        val net = (0 until HOURS).map { h -> residual[h] - storage[h] }
         val capacity = if (scope == null) state.stations.filter { it.kind == StationKind.SUBSTATION }.sumOf { GameEngine.effTrafoKw(state, it) }.toDouble()
         else (state.station(scope)?.let { GameEngine.effTrafoKw(state, it) } ?: 0).toDouble()
-        return DayProfile(moy, load, solar, other, storage, net, capacity)
+        return DayProfile(moy, load, solar, other, storage, net, capacity,
+            part(res, RESIDENTIAL), part(biz, BUSINESS), part(hp, HEAT_PUMP), part(wb, WALLBOX), windKw)
     }
 
     fun season(state: GameState, scope: String?): SeasonProfile {

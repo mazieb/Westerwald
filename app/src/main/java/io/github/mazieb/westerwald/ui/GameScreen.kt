@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -55,7 +56,10 @@ import kotlin.math.roundToInt
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEvent
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.LayerGrid
 import io.github.mazieb.westerwald.game.MapData
+import io.github.mazieb.westerwald.game.MapLayer
+import io.github.mazieb.westerwald.game.MapLayers
 import io.github.mazieb.westerwald.game.Placement
 import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.Voltage
@@ -119,10 +123,13 @@ fun GameScreen(
     onLoan: () -> Unit = {},
     initialMenu: Menu? = null,
     initialSub: Int = 0,
+    initialLayer: MapLayer? = null,
 ) {
     var request by remember { mutableStateOf<BuildRequest?>(null) }
     var menu by remember { mutableStateOf(initialMenu) }
-    var sub by remember { mutableStateOf(initialSub) }
+    var sub by remember { mutableIntStateOf(initialSub) }
+    var layer by remember { mutableStateOf(initialLayer) }
+    val layerGrid = remember(state, map, layer) { layer?.let { MapLayers.grid(state, map, it) } }
     var jump by remember { mutableStateOf<MapFocus?>(null) }
     var jumpCount by remember { mutableIntStateOf(0) }
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
@@ -161,8 +168,14 @@ fun GameScreen(
             Box(modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
-                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null)
-                        MapLegend(state, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null, layer = layerGrid)
+                        Column(
+                            Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            LayerPicker(layerGrid) { layer = it }
+                            MapLegend(state)
+                        }
                         if (menu == null && report != null && dismissedToast != report.month) {
                             NewsToasts(report.news, report.month, onDismiss = { dismissedToast = report.month }, modifier = Modifier.align(Alignment.TopCenter))
                         }
@@ -184,9 +197,10 @@ fun GameScreen(
                         when (menu) {
                             Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace, onRule = onRule)
                             Menu.NETWORK -> Column(Modifier.fillMaxSize()) {
-                                SubTabs(listOf("Engpässe", "Zustand"), sub) { sub = it }
+                                SubTabs(listOf("Engpässe", "Analyse", "Zustand"), sub) { sub = it }
                                 Box(Modifier.weight(1f)) {
                                     if (sub == 0) BottleneckMenu(state, report, onPlace, onShow = ::showOnMap)
+                                    else if (sub == 1) AnalysisMenu(state)
                                     else NetworkMenu(
                                         state, report,
                                         onSelectStation = { showOnMap(Selection.OfStation(it)) },
@@ -298,7 +312,7 @@ private fun KpiChips(state: GameState) {
 @Composable
 private fun Kpi(icon: NewsIcon, tint: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        GlyphIcon(icon, tint, 14.dp)
+        GlyphIcon(icon, tint, size = 14.dp)
         Text(text, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
     }
 }
@@ -349,6 +363,43 @@ private fun InfoPanel(
     }
 }
 
+/** Auswahl der Kartenebene. Ist eine aktiv, zeigt der Knopf ihre Farbskala. */
+@Composable
+private fun LayerPicker(grid: LayerGrid?, onPick: (MapLayer?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = RoundedCornerShape(6.dp)) {
+        if (open) Column(Modifier.padding(vertical = 4.dp)) {
+            (listOf<MapLayer?>(null) + MapLayer.entries).forEach { l ->
+                Text(
+                    l?.label ?: "Keine Ebene",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (l == grid?.layer) Bp.Accent else Bp.Text,
+                    modifier = Modifier.clickable { onPick(l); open = false }.padding(horizontal = 12.dp, vertical = 9.dp),
+                )
+            }
+        } else Column(Modifier.clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (grid == null) Text("Ebenen", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            else {
+                val l = grid.layer
+                val total = if (l == MapLayer.ENERGY) Texts.energy(grid.total * 1000) + " im Jahr" else Texts.power(grid.total.roundToInt())
+                Text("${l.label}: $total", style = MaterialTheme.typography.labelSmall, color = Bp.Text)
+                if (grid.cells.isEmpty()) Text("noch nichts installiert", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        l.limits.forEachIndexed { i, from ->
+                            Column(Modifier.size(width = 34.dp, height = 24.dp)) {
+                                Box(Modifier.fillMaxWidth().height(8.dp).background(layerColor(l, i)))
+                                Text(if (i == 4) "${from.roundToInt()}+" else "${from.roundToInt()}", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim, maxLines = 1)
+                            }
+                        }
+                    }
+                    Text(l.unit, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MapLegend(state: GameState, modifier: Modifier = Modifier) {
@@ -392,6 +443,10 @@ private fun shortName(type: PlantType): String = when (type) {
     PlantType.SOLAR -> "Solar"
     PlantType.BATTERY -> "Akku"
     PlantType.SEASONAL -> "H₂-Speicher"
+    PlantType.PUMPED -> "Pumpspeicher"
+    PlantType.FLOW -> "Redox-Flow"
+    PlantType.LIQUID_AIR -> "Flüssigluft"
+    PlantType.CARNOT -> "Carnot"
     PlantType.HYDRO -> "Wasser"
     PlantType.BIOGAS -> "Biogas"
     PlantType.GEOTHERMAL -> "Erdwärme"
@@ -446,6 +501,13 @@ private fun SelectionInfo(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            if (st.kind == StationKind.SECONDARY) {
+                fun kw(t: Trend) = Texts.power((state.trendKw[t]?.get(st.id) ?: 0.0).roundToInt())
+                Text(
+                    "Dach-PV ${kw(Trend.PV)} · Wärmepumpen ${kw(Trend.HEAT_PUMP)} · E-Autos ${kw(Trend.WALLBOX)} · Speicher ${kw(Trend.HOME_STORAGE)}",
+                    style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
+                )
+            }
             if (st.estimated) Text("Lage und Daten geschätzt", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             if (st.outageMonthsLeft > 0) {
                 RepairButton(state, BuildOrder.RepairStation(st.id), "Trafo reparieren", onPlace)
@@ -474,7 +536,7 @@ private fun SelectionInfo(
         is Selection.OfSettlement -> {
             val se = state.settlements.firstOrNull { it.id == selection.id } ?: return
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlyphIcon(Pop.glyph(se.kind), Pop.of(se.kind), 22.dp)
+                GlyphIcon(Pop.glyph(se.kind), Pop.of(se.kind), size = 22.dp)
                 Text(se.name, style = MaterialTheme.typography.titleMedium)
             }
             Text(

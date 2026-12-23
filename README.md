@@ -11,8 +11,10 @@ Kostenlos, ohne Werbung, ohne Tracker und ohne Internetzugriff. Gedacht für Jug
 ## Das Spiel
 
 - **Echte Karte:** Goldhausen mit Straßen und Gebäuden. Je nach Zoomstufe siehst du 110 kV, 20 kV oder die Hausanschlüsse. Lage und Daten der Ortsnetzstationen sind geschätzt.
-- **Elf Anlagentypen:** von Solar, Wind und Batterien bis zu Geothermie, Kernkraft und Fusion.
-- **Technologiebaum:** 28 Techniken nach echtem Entwicklungsstand, mit Quellen in [docs/TECHNIK.md](docs/TECHNIK.md).
+- **15 Anlagentypen:** von Solar und Wind über Batterien, Pumpspeicher und Flüssigluft bis zu Geothermie, Kernkraft und Fusion.
+- **Kartenebenen:** Dach-PV, Wärmepumpen, Elektromobilität, private Speicher und Energiedichte je Hektar.
+- **Analyse:** Lastgänge nach Verbrauchern und Lastverschiebung über Stunden, Tage und Monate, mit Smart Metern auch je Zone.
+- **Technologiebaum:** 32 Techniken nach echtem Entwicklungsstand, mit Quellen in [docs/TECHNIK.md](docs/TECHNIK.md).
 - **Bewegte Märkte:** Preise für Gas, CO₂, Strom, Löhne und Netzentgelte ändern sich, dazu kommen Krisen und Wetter.
 - **Politik:** Förderprogramme, Wutbürger, Bürgerbeteiligung und Nachbarorte, die sich anschließen wollen.
 - **Lernen nebenbei:** Dunkelflaute, Mittagsspitze oder Netzentgelte werden erklärt, sobald sie auftreten.

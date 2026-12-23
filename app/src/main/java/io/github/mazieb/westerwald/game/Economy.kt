@@ -136,7 +136,7 @@ object Economy {
         val m = state.market
         val learn = when (type) {
             PlantType.SOLAR, PlantType.BATTERY -> m.learning
-            PlantType.WIND, PlantType.SEASONAL -> (1.0 + m.learning) / 2
+            PlantType.WIND, PlantType.SEASONAL, PlantType.FLOW, PlantType.LIQUID_AIR -> (1.0 + m.learning) / 2
             else -> 1.0
         }
         val glut = if ((type == PlantType.SOLAR || type == PlantType.BATTERY) && m.on(MarketEvent.CHEAP_MODULES)) 0.75 else 1.0
@@ -213,7 +213,7 @@ object Economy {
     /** Batterien verdienen mit Momentanreserve und Regelleistung. */
     fun servicesMio(state: GameState): Double =
         if (!state.has(Tech.GRID_FORMING)) 0.0
-        else state.plants.filter { it.type == PlantType.BATTERY && it.outageMonthsLeft == 0 }.sumOf { it.capacityKw } / 1000.0 * 0.002
+        else state.plants.filter { (it.type == PlantType.BATTERY || it.type == PlantType.FLOW) && it.outageMonthsLeft == 0 }.sumOf { it.capacityKw } / 1000.0 * 0.002
 
     /** Ereignisse, die auch im nächsten Monat noch wirken, mit den verbleibenden Monaten. */
     fun lasting(state: GameState): Map<MarketEvent, Int> = state.market.events.mapValues { it.value - 1 }.filterValues { it > 0 }

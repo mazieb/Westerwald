@@ -99,6 +99,14 @@ enum class PlantType(
     BATTERY("Großbatterie", "B", 0.6, 0.002, 15, 9, 0.0, 0.0),
     /** Saisonspeicher (Wasserstoff): Sommerstrom für den Winter. Braucht Erzeugungsüberschuss zum Laden. */
     SEASONAL("Saisonspeicher", "H", 1.8, 0.003, 50, 18, 0.0, 0.0),
+    /** Pumpspeicher: teuer und langsam gebaut, hält dafür Jahrzehnte. */
+    PUMPED("Pumpspeicherwerk", "P", 1.9, 0.002, 18, 42, 0.2, 800.0),
+    /** Redox-Flow-Batterie: Energie steckt in Tanks und lässt sich unabhängig von der Leistung vergrößern. */
+    FLOW("Redox-Flow-Speicher", "T", 0.9, 0.002, 20, 12, 0.0, 0.0),
+    /** Flüssigluftspeicher: Luft wird tiefgekühlt und treibt beim Verdampfen eine Turbine an. */
+    LIQUID_AIR("Flüssigluftspeicher", "A", 1.1, 0.003, 26, 18, 0.0, 0.0),
+    /** Carnot-Batterie: speichert Strom als Wärme in Salz und macht daraus wieder Strom. */
+    CARNOT("Carnot-Batterie", "C", 0.8, 0.003, 34, 15, 0.0, 0.0),
     /** Laufwasserkraft: gleichmäßig, im Winter und Frühjahr stärker, aber nur wo ein Fluss ist. */
     HYDRO("Wasserkraft", "L", 2.2, 0.002, 0, 24, 0.3, 500.0),
     /** Biogas: regelbar und fast klimaneutral, aber Geruch und Brennstoff (Mais, Gülle) kosten. */
@@ -115,6 +123,9 @@ enum class PlantType(
         get() = when (this) {
             SMR -> Tech.SMR
             FUSION -> Tech.FUSION
+            FLOW -> Tech.REDOX_FLOW
+            LIQUID_AIR -> Tech.LIQUID_AIR
+            CARNOT -> Tech.CARNOT
             else -> null
         }
 
@@ -127,6 +138,10 @@ enum class PlantType(
             SOLAR -> 180
             BATTERY -> 108
             SEASONAL -> 144
+            PUMPED -> 360
+            FLOW -> 180
+            LIQUID_AIR -> 240
+            CARNOT -> 200
             HYDRO -> 300
             BIOGAS -> 144
             GEOTHERMAL -> 240
@@ -142,6 +157,8 @@ enum class PlantType(
             SOLAR -> 0.15
             BATTERY -> 0.03
             SEASONAL -> 0.05
+            PUMPED -> 0.25
+            FLOW, LIQUID_AIR, CARNOT -> 0.05
             HYDRO -> 0.25
             BIOGAS -> 0.12
             GEOTHERMAL -> 0.08
@@ -157,6 +174,8 @@ enum class PlantType(
             SOLAR -> 0.03
             BATTERY -> 0.04
             SEASONAL -> 0.08
+            PUMPED -> 0.25
+            FLOW, LIQUID_AIR, CARNOT -> 0.05
             HYDRO -> 0.25
             BIOGAS -> 0.08
             GEOTHERMAL -> 0.12
@@ -164,7 +183,30 @@ enum class PlantType(
             FUSION -> 0.4
         }
 
-    val isStorage: Boolean get() = this == BATTERY || this == SEASONAL
+    val isStorage: Boolean get() = storageHours > 0
+
+    /** So viele Stunden liefert ein voller Speicher seine Nennleistung. 0 heißt: kein Speicher. */
+    val storageHours: Int
+        get() = when (this) {
+            BATTERY -> 4
+            PUMPED -> 8
+            FLOW -> 10
+            LIQUID_AIR -> 12
+            CARNOT -> 24
+            SEASONAL -> 1000
+            else -> 0
+        }
+
+    /** Wie viel vom geladenen Strom wieder herauskommt. */
+    val storageEfficiency: Double
+        get() = when (this) {
+            PUMPED -> 0.78
+            FLOW -> 0.70
+            LIQUID_AIR -> 0.55
+            CARNOT -> 0.45
+            SEASONAL -> 0.35
+            else -> 0.90
+        }
 
     /** Erneuerbar und damit mit Bürgerbeteiligung finanzierbar (Speicher gelten als grüne Technik). */
     val isGreen: Boolean get() = this != COAL && this != GAS && this != SMR
@@ -181,6 +223,10 @@ enum class PlantType(
             WIND -> 0.38 + 0.10 * season
             SOLAR -> 0.17 - 0.10 * season
             BATTERY -> 0.40
+            PUMPED -> 0.45
+            FLOW -> 0.42
+            LIQUID_AIR -> 0.40
+            CARNOT -> 0.38
             SEASONAL -> (0.25 + 0.30 * season).coerceAtLeast(0.0)
             HYDRO -> 0.55 + 0.15 * season
             BIOGAS -> 0.85
@@ -204,6 +250,10 @@ object Placement {
             PlantType.SOLAR -> KwRange(500, 60_000, 500)
             PlantType.BATTERY -> KwRange(1_000, 100_000, 1_000)
             PlantType.SEASONAL -> KwRange(2_000, 100_000, 2_000)
+            PlantType.PUMPED -> KwRange(5_000, 50_000, 5_000)
+            PlantType.FLOW -> KwRange(1_000, 60_000, 1_000)
+            PlantType.LIQUID_AIR -> KwRange(3_000, 60_000, 1_000)
+            PlantType.CARNOT -> KwRange(2_000, 60_000, 1_000)
             PlantType.HYDRO -> KwRange(500, 20_000, 500)
             PlantType.BIOGAS -> KwRange(500, 15_000, 500)
             PlantType.GEOTHERMAL -> KwRange(2_000, 40_000, 1_000)

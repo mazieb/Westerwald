@@ -58,6 +58,7 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Station
 import io.github.mazieb.westerwald.game.StationKind
+import io.github.mazieb.westerwald.game.Tech
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -267,11 +268,11 @@ fun BottleneckMenu(
 }
 
 
-private data class Series(val values: List<Double>, val color: Color, val dashed: Boolean = false, val width: Float = 2f)
+internal data class Series(val values: List<Double>, val color: Color, val dashed: Boolean = false, val width: Float = 2f)
 
 /** Verlauf mit Nulllinie (für Rückspeisung), Kapazitätslinie und Beschriftung der x-Achse. */
 @Composable
-private fun ProfileChart(series: List<Series>, xLabel: (Int) -> String, labelEvery: Int, modifier: Modifier = Modifier) {
+internal fun ProfileChart(series: List<Series>, xLabel: (Int) -> String, labelEvery: Int, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 9.sp, color = Bp.TextDim, fontFamily = FontFamily.Monospace)
     Canvas(modifier.fillMaxWidth().height(170.dp)) {
@@ -304,26 +305,40 @@ private fun ProfileChart(series: List<Series>, xLabel: (Int) -> String, labelEve
     }
 }
 
-private val seasonChips = listOf("Winter" to 0, "Frühling" to 3, "Sommer" to 6, "Herbst" to 9)
+internal val seasonChips = listOf("Winter" to 0, "Frühling" to 3, "Sommer" to 6, "Herbst" to 9)
+
+/** Lastgänge einzelner Zonen gibt es erst, wenn dort Smart Meter messen. */
+internal fun zonesMeasured(state: GameState) = state.has(Tech.SMART_METER)
+
+/** Auswahl zwischen Gesamtnetz und einzelnen Ortsnetzen. */
+@Composable
+internal fun ScopeChips(state: GameState, scope: String?, onPick: (String?) -> Unit) {
+    val measured = zonesMeasured(state)
+    val stations = remember(state.stations) { state.stations.filter { it.kind == SK.SECONDARY } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = scope == null, onClick = { onPick(null) }, label = { Text("Gesamtnetz") })
+        if (measured) stations.forEach { st ->
+            FilterChip(selected = scope == st.id, onClick = { onPick(st.id) }, label = { Text(st.id.removePrefix("ons")) })
+        }
+    }
+    if (!measured) Text(
+        "Einzelne Zonen siehst du, sobald „${Tech.SMART_METER.label}“ erforscht ist (Menü Technik).",
+        style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+    )
+}
 
 /** Zeitliche Sicht: Tagesverlauf je Jahreszeit und Jahresverlauf für das Gesamtnetz oder eine Station. */
 @Composable
 fun TimePanel(state: GameState, defaultScope: String?) {
-    var scope by remember { mutableStateOf(defaultScope) }
+    var scope by remember { mutableStateOf(defaultScope.takeIf { zonesMeasured(state) }) }
     var yearMode by remember { mutableStateOf(false) }
     var moy by remember { mutableIntStateOf(0) }
-    val stations = remember(state.stations) { state.stations.filter { it.kind == SK.SECONDARY } }
     Column(
         Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("Zeitverlauf: wann wird es eng?", style = MaterialTheme.typography.titleSmall)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = scope == null, onClick = { scope = null }, label = { Text("Gesamtnetz") })
-            stations.forEach { st ->
-                FilterChip(selected = scope == st.id, onClick = { scope = st.id }, label = { Text(st.id.removePrefix("ons")) })
-            }
-        }
+        ScopeChips(state, scope) { scope = it }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = !yearMode, onClick = { yearMode = false }, label = { Text("Tag") })
             FilterChip(selected = yearMode, onClick = { yearMode = true }, label = { Text("Jahr") })
@@ -398,7 +413,7 @@ private fun ChartLegend() {
 }
 
 @Composable
-private fun LegendDot(color: Color, text: String) {
+internal fun LegendDot(color: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         androidx.compose.foundation.layout.Box(Modifier.size(7.dp).background(color, RoundedCornerShape(4.dp)))
         Text(text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)

@@ -31,6 +31,9 @@ object Texts {
     fun distance(m: Double): String =
         if (m >= 1000) String.format(Locale.GERMANY, "%.1f km", m / 1000.0) else String.format(Locale.GERMANY, "%.0f m", m)
 
+    fun energy(kwh: Double): String =
+        if (kwh >= 1000) String.format(Locale.GERMANY, if (kwh >= 100_000) "%,.0f MWh" else "%.1f MWh", kwh / 1000) else String.format(Locale.GERMANY, "%.0f kWh", kwh)
+
     /** Name der Detailstufe, die bei diesem Maßstab (Meter pro dp) angezeigt wird. */
     fun levelName(metersPerDp: Float): String = when {
         metersPerDp > MapLod.MV_VISIBLE -> "EBENE ${Voltage.HV.label} · Überlandnetz, Kraftwerke"
@@ -45,6 +48,10 @@ object Texts {
         PlantType.SOLAR -> "Sauber und schnell gebaut, im Sommer stärker"
         PlantType.BATTERY -> "Fängt Lastspitzen ab, speist zu Spitzenzeiten ein. Stabilisiert das Netz, ersetzt aber keine Erzeugung"
         PlantType.SEASONAL -> "Hebt Sommerstrom für den Winter auf. Lädt nur mit Überschuss aus Wind und Solar, teuer und langsam gebaut"
+        PlantType.PUMPED -> "Pumpt bei Überschuss Wasser hoch und holt den Strom bei Bedarf zurück. Reicht rund 8 Stunden, teuer und langsam gebaut, hält Jahrzehnte"
+        PlantType.FLOW -> "Batterie mit Flüssigkeitstanks. Reicht rund 10 Stunden und hält länger als eine Großbatterie"
+        PlantType.LIQUID_AIR -> "Speichert Strom als tiefgekühlte Luft. Reicht rund 12 Stunden, verliert knapp die Hälfte"
+        PlantType.CARNOT -> "Speichert Strom als Hitze in Salz. Reicht rund 24 Stunden, verliert mehr als die Hälfte"
         PlantType.HYDRO -> "Gleichmäßig und ohne CO₂, im Winter stärker. Teuer zu bauen, hält sehr lange"
         PlantType.BIOGAS -> "Regelbar und fast klimaneutral, hilft bei Flaute. Brennstoff kostet, Geruch stört Nachbarn"
         PlantType.GEOTHERMAL -> "Liefert rund um die Uhr ohne CO₂. Sehr teuer und lange Bauzeit, dafür verlässliche Grundlast"

@@ -52,7 +52,7 @@ object Pop {
 }
 
 @Composable
-fun GlyphIcon(icon: NewsIcon, tint: Color, size: Dp = 22.dp, modifier: Modifier = Modifier) {
+fun GlyphIcon(icon: NewsIcon, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) {
     Canvas(modifier.size(size)) { drawGlyph(icon, Offset(this.size.width / 2, this.size.height / 2), this.size.minDimension, tint) }
 }
 

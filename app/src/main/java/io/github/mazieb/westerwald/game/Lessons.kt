@@ -21,6 +21,10 @@ object Lessons {
         Lesson("speicher", "Speicher haben Aufgaben",
             "Batterien gleichen Stunden und Tage aus: mittags laden, abends entladen. Saisonspeicher (Wasserstoff) verschieben Sommerstrom in den Winter, " +
                 "sind aber teuer und verlieren Energie. Kein Speicher löst alles allein."),
+        Lesson("zeithorizont", "Stunden, Tage, Monate",
+            "Strom lässt sich unterschiedlich weit verschieben. Kurzfristig, über Stunden, helfen Tarife, Heimspeicher und Batterien. " +
+                "Mittelfristig, über Tage, zählt der Vorrat: Pumpspeicher und andere Langzeitspeicher. Langfristig, vom Sommer in den Winter, schafft es bisher nur Wasserstoff. " +
+                "Unter Netz › Analyse siehst du, wie weit du schon kommst."),
         Lesson("engpass", "Netzengpass",
             "Strom nützt nichts, wenn die Leitung zu schwach ist. Wo erzeugt wird, ist oft nicht dort, wo verbraucht wird. " +
                 "Dann müssen Anlagen abgeregelt und andere hochgefahren werden (Redispatch). Netzausbau ist so wichtig wie neue Kraftwerke."),
@@ -78,6 +82,7 @@ object Lessons {
         if (state.market.on(MarketEvent.GAS_CRISIS)) out += "gaspreis"
         if (state.monthOfYear in 4..8 && c.demandKw > 0 && solarKw > 0.9 * c.demandKw) out += "mittag"
         if (state.plants.any { it.type.isStorage }) out += "speicher"
+        if (state.plants.any { it.type.isStorage && it.type != PlantType.BATTERY } || state.has(Tech.VPP) || state.has(Tech.DYNAMIC_TARIFF)) out += "zeithorizont"
         if (c.congested) out += "engpass"
         if (c.buildingAnger >= 2) out += "akzeptanz"
         if (state.plants.any { it.remainingMonths <= 24 }) out += "alter"

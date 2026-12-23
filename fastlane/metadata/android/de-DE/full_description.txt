@@ -4,7 +4,7 @@ Die Karte zeigt ein echtes Gebiet mit Straßen, Häusern, Gewerbe und Umspannwer
 
 * Baue Leitungen, Trafos, Kraftwerke und Speicher, bevor es eng wird.
 * Finanziere sie bar, mit Kredit oder mit Bürgerbeteiligung.
-* Erforsche 28 Techniken, vom Smart Meter bis zur Kernfusion.
+* Erforsche 32 Techniken, vom Smart Meter bis zur Kernfusion.
 * Reagiere auf Gaskrisen, Dunkelflauten, Orkane und neue Netzentgelte.
 * Halte Bewohner und Bürgermeister bei Laune: Am Ende der Amtszeit ist Wahl.
 

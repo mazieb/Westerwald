@@ -653,7 +653,7 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                 val affordable = me.costMio <= state.budgetMio
                 Card {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlyphIcon(if (me == Measure.COOPERATIVE) NewsIcon.HEART else NewsIcon.MEGAPHONE, Pop.Pink, 22.dp)
+                        GlyphIcon(if (me == Measure.COOPERATIVE) NewsIcon.HEART else NewsIcon.MEGAPHONE, Pop.Pink, size = 22.dp)
                         Text(me.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Text(Texts.mio(me.costMio), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                     }
@@ -791,7 +791,7 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                         Triple(NewsIcon.FACTORY, Pop.Industry, a.industry),
                     ).forEach { (icon, col, v) ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            GlyphIcon(icon, col, 18.dp)
+                            GlyphIcon(icon, col, size = 18.dp)
                             Text("${v.roundToInt()}", style = MaterialTheme.typography.bodySmall, color = col, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -864,7 +864,7 @@ private fun ScoreBar(label: String, value: Double, hint: String) {
 @Composable
 private fun KpiLine(icon: NewsIcon, tint: Color, label: String, value: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlyphIcon(icon, tint, 18.dp)
+        GlyphIcon(icon, tint, size = 18.dp)
         Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = tint)
     }
@@ -936,7 +936,7 @@ private fun MarketSection(state: GameState) {
         val events = Economy.lasting(state)
         events.forEach { (e, left) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlyphIcon(e.icon, Pop.of(e.tone), 16.dp)
+                GlyphIcon(e.icon, Pop.of(e.tone), size = 16.dp)
                 Text("${e.label}, noch etwa $left Monate", style = MaterialTheme.typography.bodySmall, color = Pop.of(e.tone))
             }
         }

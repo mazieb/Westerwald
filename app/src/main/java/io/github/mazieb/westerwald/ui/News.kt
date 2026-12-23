@@ -48,7 +48,7 @@ fun NewsRow(n: NewsItem, modifier: Modifier = Modifier, showDate: Boolean = true
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(color, RoundedCornerShape(2.dp)))
-        GlyphIcon(n.icon, color, 24.dp)
+        GlyphIcon(n.icon, color, size = 24.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(n.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = color)
             Text(n.text, style = MaterialTheme.typography.labelSmall, color = Bp.Text, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

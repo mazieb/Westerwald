@@ -51,7 +51,7 @@ class GameScreenScreenshotTest {
     private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
     private val secondary = level.stations.filter { it.kind == StationKind.SECONDARY }
 
-    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, sub: Int = 0, history: List<MonthReport> = emptyList()) {
+    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, sub: Int = 0, history: List<MonthReport> = emptyList(), layer: io.github.mazieb.westerwald.game.MapLayer? = null) {
         composeRule.setContent {
             WesterwaldTheme {
                 GameScreen(
@@ -68,6 +68,7 @@ class GameScreenScreenshotTest {
                     showIntro = intro,
                     initialMenu = menu,
                     initialSub = sub,
+                    initialLayer = layer,
                     history = history,
                 )
             }
@@ -225,7 +226,7 @@ class GameScreenScreenshotTest {
     @Test
     fun menuNetworkStatus() {
         val (state, report, _) = playedWithHistory(20)
-        show(state, report, null, menu = Menu.NETWORK, sub = 1)
+        show(state, report, null, menu = Menu.NETWORK, sub = 2)
         capture("menu_network")
     }
 
@@ -296,7 +297,7 @@ class GameScreenScreenshotTest {
     @Test
     fun bottleneckTimeView() {
         val (state, report, _) = playedWithHistory(30) { s0 ->
-            GameEngine.setPolicy(GameEngine.setPolicy(s0, Trend.PV, 3), Trend.HEAT_PUMP, 3)
+            GameEngine.setPolicy(GameEngine.setPolicy(s0, Trend.PV, 3), Trend.HEAT_PUMP, 3).copy(techs = setOf(io.github.mazieb.westerwald.game.Tech.SMART_METER))
         }
         composeRule.setContent {
             WesterwaldTheme {
@@ -318,6 +319,56 @@ class GameScreenScreenshotTest {
         val a = state.station(line.from)!!
         show(state, report, Selection.OfLine(line.id), MapFocus(a.x, a.y, 12f))
         capture("line_upgrade")
+    }
+
+    private fun grown() = playedWithHistory(40) { s0 ->
+        listOf(Trend.PV, Trend.HEAT_PUMP, Trend.WALLBOX, Trend.HOME_STORAGE).fold(s0) { s, t -> GameEngine.setPolicy(s, t, 3) }
+    }
+
+    @Test
+    fun mapLayers() {
+        val (state, report, _) = grown()
+        show(state, report, null, MapFocus(0.0, 0.0, 9f), layer = io.github.mazieb.westerwald.game.MapLayer.HEAT_PUMP)
+        composeRule.onNodeWithText("Wärmepumpen: ", substring = true).assertIsDisplayed()
+        capture("layer_heat")
+        composeRule.onNodeWithText("Wärmepumpen: ", substring = true).performClick()
+        composeRule.onNodeWithText("Private Speicher").assertIsDisplayed()
+        capture("layer_picker")
+        composeRule.onNodeWithText("Energiedichte").performClick()
+        composeRule.onNodeWithText("MWh je Hektar und Jahr").assertIsDisplayed()
+        capture("layer_energy")
+        composeRule.onNodeWithText("Energiedichte: ", substring = true).performClick()
+        composeRule.onNodeWithText("Keine Ebene").performClick()
+        composeRule.onNodeWithText("Ebenen").assertIsDisplayed()
+    }
+
+    @Test
+    fun analysisShowsLoadAndShifting() {
+        val (s, _, _) = grown()
+        fun p(id: Int, t: PlantType, kw: Int) = Plant(id, t, uw.id, kw, uw.x, uw.y)
+        val state = s.copy(
+            techs = setOf(io.github.mazieb.westerwald.game.Tech.SMART_METER, io.github.mazieb.westerwald.game.Tech.DYNAMIC_TARIFF),
+            plants = s.plants + listOf(p(9401, PlantType.WIND, 45_000), p(9402, PlantType.BATTERY, 2000), p(9403, PlantType.PUMPED, 10_000), p(9404, PlantType.SEASONAL, 4000)),
+        )
+        show(state, null, null, menu = Menu.NETWORK, sub = 1)
+        capture("analysis_load")
+        composeRule.onNodeWithText("Kurzfristig").performScrollTo()
+        composeRule.onNodeWithText("Heimspeicher: ", substring = true).performScrollTo().assertIsDisplayed()
+        capture("analysis_short")
+        composeRule.onNodeWithText("Mittelfristig").performScrollTo().performClick()
+        composeRule.onNodeWithText("Pumpspeicherwerk: ", substring = true).performScrollTo().assertIsDisplayed()
+        capture("analysis_medium")
+        composeRule.onNodeWithText("Langfristig").performScrollTo().performClick()
+        composeRule.onNodeWithText("Saisonspeicher: ", substring = true).performScrollTo().assertIsDisplayed()
+        capture("analysis_long")
+    }
+
+    @Test
+    fun zonesNeedSmartMeters() {
+        show(GameEngine.start(level), null, null, menu = Menu.NETWORK, sub = 1)
+        composeRule.onNodeWithText("Einzelne Zonen siehst du", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText(secondary.first().id.removePrefix("ons")).assertCountEquals(0)
+        capture("analysis_locked")
     }
 
     @Test
