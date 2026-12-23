@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.Voltage
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Outcome
+import io.github.mazieb.westerwald.game.PlantRule
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
@@ -86,6 +89,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onZone = viewModel::zone,
         onResearch = viewModel::research,
         onAutomation = viewModel::setAutomation,
+        onRule = viewModel::setRule,
     )
 }
 
@@ -111,6 +115,7 @@ fun GameScreen(
     onZone: (Boolean) -> Unit = {},
     onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
     onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
+    onRule: (Int, PlantRule) -> Unit = { _, _ -> },
     initialMenu: Menu? = null,
     initialSub: Int = 0,
 ) {
@@ -171,7 +176,7 @@ fun GameScreen(
                 if (menu != null) {
                     Surface(Modifier.fillMaxSize(), color = Bp.Background) {
                         when (menu) {
-                            Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace)
+                            Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace, onRule = onRule)
                             Menu.NETWORK -> Column(Modifier.fillMaxSize()) {
                                 SubTabs(listOf("Engpässe", "Zustand"), sub) { sub = it }
                                 Box(Modifier.weight(1f)) {
@@ -184,12 +189,7 @@ fun GameScreen(
                                 }
                             }
                             Menu.COSTS -> CostMenu(state, report, history, onFeeChange)
-                            Menu.POLITICS -> Column(Modifier.fillMaxSize()) {
-                                SubTabs(listOf("Planung", "Bürger"), sub) { sub = it }
-                                Box(Modifier.weight(1f)) {
-                                    if (sub == 0) PlanMenu(state, onPolicy, onZone) else CitizensMenu(state, onMeasure)
-                                }
-                            }
+                            Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
                         }
@@ -343,14 +343,20 @@ private fun InfoPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MapLegend(modifier: Modifier = Modifier) {
+    // Eingeklappt nur ein kleiner Knopf, damit die Karte frei bleibt.
+    var open by remember { mutableStateOf(false) }
     Surface(
-        modifier = modifier,
+        modifier = modifier.clickable { open = !open },
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         shape = RoundedCornerShape(6.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (!open) {
+            Text("Legende", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        } else Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Legende schließen ✕", style = MaterialTheme.typography.labelSmall, color = Bp.Accent, modifier = Modifier.padding(vertical = 4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Bp.Hv, Voltage.HV.label, line = true)
                 LegendItem(Bp.Mv, Voltage.MV.label, line = true)
@@ -361,8 +367,8 @@ private fun MapLegend(modifier: Modifier = Modifier) {
                 LegendItem(utilizationColor(0.8), "knapp", line = true)
                 LegendItem(utilizationColor(1.0), "voll", line = true)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlantType.entries.filter { it != PlantType.SEASONAL }.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                PlantType.entries.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Pop.Housing, "Wohnen")

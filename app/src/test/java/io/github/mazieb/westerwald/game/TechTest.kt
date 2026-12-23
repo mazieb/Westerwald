@@ -249,3 +249,81 @@ class LifecycleTest {
     }
 
 }
+
+class PlantRuleTest {
+    private val level = TestLevels.goldhausen()
+    private fun noFailures(): kotlin.random.Random = object : kotlin.random.Random() {
+        override fun nextBits(bitCount: Int) = 0x7fffffff.shr(31 - bitCount)
+        override fun nextDouble() = 0.999
+        override fun nextInt(from: Int, until: Int) = from
+    }
+    /** Eine einzelne Solaranlage (3 MW) mit Regel und Restlaufzeit. */
+    private fun with(rule: PlantRule, remaining: Int, budget: Double = 50.0): GameState {
+        val s = GameEngine.start(level)
+        val p = s.plants.first().copy(type = PlantType.SOLAR, capacityKw = 3000, rule = rule, ageMonths = PlantType.SOLAR.lifetimeMonths - remaining)
+        return s.copy(budgetMio = budget, plants = listOf(p), mayorTrust = 90.0, termMonths = 999)
+    }
+    private fun play(s0: GameState, months: Int): GameState {
+        var s = s0
+        repeat(months) { s = GameEngine.endMonth(s, noFailures()).state }
+        return s
+    }
+
+    @Test fun ruleWaitsUntilDueAndThenStarts() {
+        val s = with(PlantRule(LifeRule.EXTEND), remaining = 6)
+        assertTrue(GameEngine.applyRules(s).first.projects.isEmpty())
+        val due = with(PlantRule(LifeRule.EXTEND), remaining = 3)
+        assertEquals(BuildOrder.Extend(due.plants.first().id), GameEngine.applyRules(due).first.projects.single().order)
+    }
+
+    @Test fun extendRuleKeepsWorkingUntilChanged() {
+        val s = play(with(PlantRule(LifeRule.EXTEND), remaining = 5), 90)
+        val p = s.plants.single()
+        assertEquals(LifeRule.EXTEND, p.rule.kind)
+        assertTrue(p.remainingMonths > 0)
+    }
+
+    @Test fun rebuildRuleCanChangeTypeAndCapacity() {
+        val s = play(with(PlantRule(LifeRule.REBUILD, PlantType.WIND, 6000), remaining = 10), 14)
+        val p = s.plants.single()
+        assertEquals(PlantType.WIND, p.type)
+        assertEquals(6000, p.capacityKw)
+        assertEquals(LifeRule.REBUILD, p.rule.kind)
+    }
+
+    @Test fun demolishRuleRemovesPlant() {
+        assertTrue(play(with(PlantRule(LifeRule.DEMOLISH), remaining = 2), 4).plants.isEmpty())
+    }
+
+    @Test fun ruleWithoutMoneyWaitsAndTellsThePlayer() {
+        val (s, news) = GameEngine.applyRules(with(PlantRule(LifeRule.EXTEND), remaining = 3, budget = 0.01))
+        assertTrue(s.projects.isEmpty())
+        assertEquals("Regel wartet auf Geld", news.single().title)
+        // Sobald Geld da ist, startet die Regel.
+        assertEquals(1, GameEngine.applyRules(s.copy(budgetMio = 50.0)).first.projects.size)
+    }
+
+    @Test fun withoutRuleNothingHappens() {
+        assertTrue(GameEngine.applyRules(with(PlantRule(), remaining = 1)).first.projects.isEmpty())
+    }
+
+    @Test fun brownfieldAndGreenfieldCostsDiffer() {
+        val s = with(PlantRule(), remaining = 10)
+        val p = s.plants.single()
+        val green = GameEngine.plantCost(s, BuildOrder.BuildPlant(PlantType.SOLAR, p.stationId, 3000))!!
+        val same = GameEngine.plantCost(s, BuildOrder.Repower(p.id, PlantType.SOLAR, 3000))!!
+        assertTrue(green.landMio > 0 && green.demolitionMio == 0.0)
+        assertTrue(same.landMio == 0.0 && same.demolitionMio > 0)
+        assertTrue(same.totalMio < green.totalMio)
+        // Mehr Leistung braucht mehr Fläche: nur der Zuwachs kostet Grundstück.
+        val bigger = GameEngine.plantCost(s, BuildOrder.Repower(p.id, PlantType.SOLAR, 6000))!!
+        assertEquals(green.landMio, bigger.landMio, 1e-9)
+    }
+
+    @Test fun rebuildCanBeFinanced() {
+        val s = with(PlantRule(LifeRule.REBUILD, financing = Financing.LOAN), remaining = 2, budget = 1.0)
+        val after = GameEngine.applyRules(s).first
+        assertEquals(1, after.debts.size)
+        assertEquals(1, after.projects.size)
+    }
+}

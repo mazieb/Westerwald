@@ -380,7 +380,7 @@ object Society {
                     AngerCause.BUILDING -> "Wutbürger: „Alles wird zugebaut!“" to
                         (if (n == 1) "Eine Bürgerinitiative sammelt Unterschriften gegen die Bauvorhaben." else "$n Wutbürger gründen eine Bürgerinitiative gegen die Baustellen.")
                 }
-                out += NewsItem(month, NewsIcon.ANGRY, NewsTone.BAD, title, "$text Gegenmittel: Politik › Bürger (Image-Kampagne, Runder Tisch, Genossenschaft).")
+                out += NewsItem(month, NewsIcon.ANGRY, NewsTone.BAD, title, "$text Gegenmittel im Menü Politik (Image-Kampagne, Runder Tisch, Genossenschaft).")
             }
         }
         return out

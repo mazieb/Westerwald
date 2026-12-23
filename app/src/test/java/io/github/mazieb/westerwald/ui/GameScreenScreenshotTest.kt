@@ -1,5 +1,10 @@
 package io.github.mazieb.westerwald.ui
 
+import org.junit.Assert.assertEquals
+import io.github.mazieb.westerwald.game.LifeRule
+import io.github.mazieb.westerwald.game.PlantRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
@@ -182,6 +187,40 @@ class GameScreenScreenshotTest {
         capture("menu_build")
     }
 
+    /** Regel fürs Lebensende: Neubau öffnet den Dialog mit Typ, Leistung und Kostenvergleich. */
+    @Test
+    fun plantRulesAndRebuildDialog() {
+        val vm = GameViewModel(level)
+        vm.dismissIntro()
+        val p = vm.state.plants.minByOrNull { it.remainingMonths }!!
+        vm.setRule(p.id, PlantRule(LifeRule.EXTEND))
+        composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
+        composeRule.onNodeWithText("Bauen").performClick()
+        if (composeRule.onAllNodesWithText("Fragen").fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithText("Kraftwerke (${vm.state.plants.size})").performScrollTo().performClick()
+        }
+        capture("plant_rules")
+        composeRule.onAllNodesWithText("Neubau")[0].performScrollTo().performClick()
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/rebuild_dialog.png")
+        composeRule.onNodeWithText("Windpark").performClick()
+        composeRule.onNodeWithText("Regel speichern").performClick()
+        val rule = vm.state.plants.first { it.id == p.id }.rule
+        assertEquals(LifeRule.REBUILD, rule.kind)
+        assertEquals(PlantType.WIND, rule.type)
+    }
+
+    /** Die Legende ist eingeklappt und lässt sich öffnen und schließen. */
+    @Test
+    fun legendOpensAndCloses() {
+        show(GameEngine.start(level), null, null)
+        composeRule.onAllNodesWithText("Wohnen").assertCountEquals(0)
+        composeRule.onNodeWithText("Legende").performClick()
+        composeRule.onNodeWithText("Wohnen").assertIsDisplayed()
+        capture("legend_open")
+        composeRule.onNodeWithText("Legende schließen", substring = true).performClick()
+        composeRule.onAllNodesWithText("Wohnen").assertCountEquals(0)
+    }
+
     @Test
     fun menuNetworkStatus() {
         val (state, report, _) = playedWithHistory(20)
@@ -287,7 +326,7 @@ class GameScreenScreenshotTest {
             val s = GameEngine.setFee(s0, 280)
             s.copy(plants = s.plants + Plant(9100, PlantType.COAL, uwSt.id, 6000, uwSt.x + 40, uwSt.y))
         }
-        show(state.copy(news = state.news + io.github.mazieb.westerwald.game.NewsItem(10, io.github.mazieb.westerwald.game.NewsIcon.FACTORY, io.github.mazieb.westerwald.game.NewsTone.GOOD, "Möbelfabrik baut ein Werk", "90 neue Arbeitsplätze, 350 kW Last am Umspannwerk.")), report, null, menu = Menu.POLITICS, sub = 1)
+        show(state.copy(news = state.news + io.github.mazieb.westerwald.game.NewsItem(10, io.github.mazieb.westerwald.game.NewsIcon.FACTORY, io.github.mazieb.westerwald.game.NewsTone.GOOD, "Möbelfabrik baut ein Werk", "90 neue Arbeitsplätze, 350 kW Last am Umspannwerk.")), report, null, menu = Menu.POLITICS)
         capture("menu_citizens")
     }
 
@@ -314,8 +353,7 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Zustand").performClick()
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
         composeRule.onNodeWithText("Politik").performClick()
-        composeRule.onNodeWithText("Bürger").performClick()
-        composeRule.onNodeWithText("Klima und Wirtschaft", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Klima und Wirtschaft").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Technik").performClick()
         composeRule.onNodeWithText("Forschung", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bauen").performClick()

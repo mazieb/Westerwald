@@ -28,7 +28,7 @@ object Lessons {
             "Windräder, Biogas und Kohle stören die Nachbarn. Wer nicht gefragt wird, klagt. " +
                 "Bürgerbeteiligung (Finanzierung beim Bauen) macht aus Gegnern Mitbesitzer, weil sie von der Anlage etwas haben."),
         Lesson("alter", "Anlagen altern",
-            "Kraftwerke halten nicht ewig. Am Lebensende kann man erneuern, auf eine andere Technik umbauen, die Laufzeit mit einer Revision verlängern oder zurückbauen. " +
+            "Kraftwerke halten nicht ewig. Am Lebensende kann man erneuern, auf eine andere Technik umbauen, die Laufzeit mit einer Revision verlängern oder zurückbauen. Auf dem alten Grundstück ist ein Neubau günstiger als auf der grünen Wiese: Netzanschluss und Fläche sind schon da, dafür kostet der Abriss. " +
                 "Das ist die Chance für den Wandel: Wer nur ersetzt, ändert nichts."),
         Lesson("kohle", "Kohle ist billig, aber teuer erkauft",
             "Kohlestrom ist günstig zu erzeugen, aber er verursacht den meisten CO₂-Ausstoß und Dreck vor Ort. " +

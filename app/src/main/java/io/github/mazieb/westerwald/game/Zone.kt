@@ -26,13 +26,13 @@ object Zone {
             state.budgetMio >= 1.0 && state.spentOnBuildingMio >= 2.0 * (state.zone + 1) &&
             state.stations.none { it.outageMonthsLeft > 0 }
 
-    /** Wenn die Bedingungen erfüllt sind, bittet ein Nachbarort um Anschluss. Du entscheidest (Politik › Planung). */
+    /** Wenn die Bedingungen erfüllt sind, bittet ein Nachbarort um Anschluss. Du entscheidest (Menü Politik). */
     fun offer(state: GameState): Pair<GameState, NewsItem?> {
         if (!ready(state)) return state to null
         val name = names[state.zone % names.size]
         val news = NewsItem(
             state.month, NewsIcon.HOUSE, NewsTone.INFO, "$name bittet um Anschluss",
-            "Gute Arbeit hat sich herumgesprochen. Unter Politik › Planung kannst du die Zone erweitern oder ablehnen. Mehr Gebiet heißt mehr Last, mehr Gebühren und mehr Arbeit.",
+            "Gute Arbeit hat sich herumgesprochen. Im Menü Politik kannst du die Zone erweitern oder ablehnen. Mehr Gebiet heißt mehr Last, mehr Gebühren und mehr Arbeit.",
         )
         return state.copy(zoneOffer = true) to news
     }

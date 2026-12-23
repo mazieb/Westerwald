@@ -68,16 +68,16 @@ object Advisor {
         }
 
         // 4a. Alte Kraftwerke: Optionen im Menü Bauen
-        state.plants.filter { it.remainingMonths <= 24 && !GameEngine.plantBusy(state, it.id) }.minByOrNull { it.remainingMonths }?.let { p ->
+        state.plants.filter { it.remainingMonths <= 24 && it.rule.kind == LifeRule.ASK && !GameEngine.plantBusy(state, it.id) }.minByOrNull { it.remainingMonths }?.let { p ->
             val txt = if (p.remainingMonths < 0) "über der Lebensdauer und fällt oft aus" else "erreicht in ${p.remainingMonths} Monaten das Lebensende"
-            out += Advice(AdviceKind.AGING, "${p.type.label} (${kw(p.capacityKw)}) bei ${name(p.stationId)} $txt. Menü Bauen › Kraftwerke: erneuern, umbauen, verlängern oder zurückbauen.", stationId = p.stationId)
+            out += Advice(AdviceKind.AGING, "${p.type.label} (${kw(p.capacityKw)}) bei ${name(p.stationId)} $txt. Menü Bauen › Kraftwerke: Revision, Neubau oder Abbruch wählen, am besten gleich als Regel.", stationId = p.stationId)
         }
 
         // 4b. Wutbürger
         val angry = Society.angryTotal(state)
         if (angry >= 4) {
             val worst = state.anger.maxByOrNull { it.value }?.key
-            out += Advice(AdviceKind.ANGER, "$angry Wutbürger, vor allem wegen „${worst?.label}“. Unter Politik › Bürger gibt es Gegenmittel (Image-Kampagne, Runder Tisch).")
+            out += Advice(AdviceKind.ANGER, "$angry Wutbürger, vor allem wegen „${worst?.label}“. Im Menü Politik gibt es Gegenmittel (Image-Kampagne, Runder Tisch).")
         }
 
         // 5. Geld

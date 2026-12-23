@@ -16,6 +16,7 @@ import io.github.mazieb.westerwald.game.Measure
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Society
 import io.github.mazieb.westerwald.game.PlaceResult
+import io.github.mazieb.westerwald.game.PlantRule
 import io.github.mazieb.westerwald.game.Quality
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Trend
@@ -77,6 +78,10 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
 
     fun zone(accept: Boolean) {
         state = GameEngine.answerZone(state, accept)
+    }
+
+    fun setRule(plantId: Int, rule: PlantRule) {
+        state = GameEngine.setRule(state, plantId, rule)
     }
 
     fun setAutomation(repair: Boolean, reserveMio: Double) {

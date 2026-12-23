@@ -2,6 +2,8 @@ package io.github.mazieb.westerwald.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -28,7 +30,10 @@ import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.KwRange
+import io.github.mazieb.westerwald.game.LifeRule
 import io.github.mazieb.westerwald.game.Placement
+import io.github.mazieb.westerwald.game.Plant
+import io.github.mazieb.westerwald.game.PlantCost
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.Financing
 import io.github.mazieb.westerwald.game.Quality
@@ -95,32 +100,112 @@ fun BuildPlantDialog(
             }
         }
         KwSlider("Leistung", range, kw) { kw = it }
-        Text("Finanzierung", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Financing.entries.forEach { f ->
-                val ok = GameEngine.financingShare(f, type, fullCost) >= 0
+        FinancingPicker(type, fullCost, fin) { financing = it }
+        GameEngine.plantCost(state, order)?.let { CostParts(it) }
+    }
+}
+
+/** Wahl zwischen Bar, Kredit und Bürgerbeteiligung mit den Folgen für das Konto. */
+@Composable
+private fun FinancingPicker(type: PlantType, fullCost: Double, fin: Financing, onChange: (Financing) -> Unit) {
+    val upfront = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost))
+    Text("Finanzierung", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Financing.entries.forEach { f ->
+            val ok = GameEngine.financingShare(f, type, fullCost) >= 0
+            androidx.compose.material3.FilterChip(
+                selected = fin == f, onClick = { onChange(f) }, enabled = ok,
+                label = { Text(if (f == Financing.CITIZENS) "Bürger" else f.label, maxLines = 1) },
+            )
+        }
+    }
+    Text(
+        when (fin) {
+            Financing.CASH -> "Alles sofort bezahlen. Kredit gibt es ab ${GameEngine.LOAN_MIN_COST_MIO.toInt()} Mio. €, Bürgerbeteiligung nur für grüne Technik ab ${GameEngine.CITIZENS_MIN_COST_MIO.toInt()} Mio. €."
+            Financing.LOAN -> {
+                val n = GameEngine.LOAN_MONTHS
+                val rate = GameEngine.annuity(fullCost * 0.8, GameEngine.LOAN_RATE, n)
+                "Kredit: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (6 % Zinsen)."
+            }
+            Financing.CITIZENS -> {
+                val n = GameEngine.CITIZENS_MONTHS
+                val rate = GameEngine.annuity(fullCost * 0.4, GameEngine.CITIZENS_RATE, n)
+                "Bürger zahlen 40 %: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (3,5 % Zinsen). Das bringt Rückhalt und weniger Ärger beim Bauen."
+            }
+        },
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/** Kostenposten: Anlage, Grundstück, Rückbau. */
+@Composable
+private fun CostParts(c: PlantCost) {
+    Text(
+        "Anlage ${Texts.mio(c.buildMio)} · Grundstück ${Texts.mio(c.landMio)}" + if (c.demolitionMio > 0) " · Abriss alt ${Texts.mio(c.demolitionMio)}" else "",
+        style = MaterialTheme.typography.bodySmall, color = Bp.TextDim, modifier = Modifier.padding(top = 6.dp),
+    )
+}
+
+/**
+ * Neubau auf dem Grund einer bestehenden Anlage: Typ, Leistung und Finanzierung wählen.
+ * Mit [asRule] wird daraus eine Regel fürs Lebensende statt eines sofortigen Auftrags.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RebuildDialog(
+    state: GameState,
+    plant: Plant,
+    station: Station,
+    asRule: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (BuildOrder.Repower) -> Unit,
+) {
+    fun rangeOf(t: PlantType) = Placement.plantRange(t, station.kind)
+    val options = PlantType.entries.filter { rangeOf(it) != null }
+    val preset = plant.rule.takeIf { it.kind == LifeRule.REBUILD }
+    var type by remember { mutableStateOf(preset?.type ?: plant.type) }
+    val range = rangeOf(type) ?: KwRange(0, 0, 1)
+    var kw by remember { mutableFloatStateOf((preset?.capacityKw ?: plant.capacityKw).coerceIn(range.min, range.max).toFloat()) }
+    var financing by remember { mutableStateOf(preset?.financing ?: Financing.CASH) }
+    val base = BuildOrder.Repower(plant.id, type, kw.roundToInt().coerceIn(range.min, range.max))
+    val fullCost = GameEngine.orderCost(state, base) ?: 0.0
+    val fin = if (GameEngine.financingShare(financing, type, fullCost) < 0) Financing.CASH else financing
+    val order = base.copy(financing = fin)
+
+    BuildDialog(
+        title = if (asRule) "Regel: Neubau am Lebensende" else "Neubau statt ${plant.type.label}",
+        state = state,
+        order = order,
+        quality = Quality.SOLID,
+        upfrontMio = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost)),
+        confirmLabel = if (asRule) "Regel speichern" else "Bauen",
+        needsMoney = !asRule,
+        onDismiss = onDismiss,
+        onConfirm = { onConfirm(order) },
+    ) {
+        Text("Heute: ${plant.type.label}, ${Texts.power(plant.capacityKw)}. Was soll dort neu entstehen?", style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { t ->
                 androidx.compose.material3.FilterChip(
-                    selected = fin == f, onClick = { financing = f }, enabled = ok,
-                    label = { Text(if (f == Financing.CITIZENS) "Bürger" else f.label, maxLines = 1) },
+                    selected = t == type,
+                    onClick = {
+                        type = t
+                        rangeOf(t)?.let { r -> kw = kw.roundToInt().coerceIn(r.min, r.max).toFloat() }
+                    },
+                    label = { Text(t.label, maxLines = 1) },
                 )
             }
         }
-        Text(
-            when (fin) {
-                Financing.CASH -> "Alles sofort bezahlen. Kredit gibt es ab ${GameEngine.LOAN_MIN_COST_MIO.toInt()} Mio. €, Bürgerbeteiligung nur für grüne Technik ab ${GameEngine.CITIZENS_MIN_COST_MIO.toInt()} Mio. €."
-                Financing.LOAN -> {
-                    val n = GameEngine.LOAN_MONTHS
-                    val rate = GameEngine.annuity(fullCost * 0.8, GameEngine.LOAN_RATE, n)
-                    "Kredit: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (6 % Zinsen)."
-                }
-                Financing.CITIZENS -> {
-                    val n = GameEngine.CITIZENS_MONTHS
-                    val rate = GameEngine.annuity(fullCost * 0.4, GameEngine.CITIZENS_RATE, n)
-                    "Bürger zahlen 40 %: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (3,5 % Zinsen). Das bringt Rückhalt und weniger Ärger beim Bauen."
-                }
-            },
-            style = MaterialTheme.typography.bodySmall,
-        )
+        Text(Texts.hint(type), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        KwSlider("Leistung", range, kw) { kw = it }
+        FinancingPicker(type, fullCost, fin) { financing = it }
+        GameEngine.plantCost(state, order)?.let { CostParts(it) }
+        GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw))?.let { green ->
+            Text(
+                "Zum Vergleich auf der grünen Wiese: ${Texts.mio(green)} (mit Grundstück und neuem Netzanschluss, ohne Abriss).",
+                style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
+            )
+        }
     }
 }
 
@@ -213,6 +298,8 @@ private fun BuildDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     upfrontMio: Double? = null,
+    confirmLabel: String = "Bauen",
+    needsMoney: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val cost = GameEngine.orderCost(state, order)
@@ -228,13 +315,13 @@ private fun BuildDialog(
                 Text(
                     text = if (valid) "Kosten: ${Texts.mio(cost!!)} · Bauzeit: $months Monate" else "Kein gültiges Ziel.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (affordable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                    color = if (affordable || valid && !needsMoney) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                if (valid && !affordable) Text("Dafür fehlt das Geld.", color = MaterialTheme.colorScheme.error)
+                if (valid && needsMoney && !affordable) Text("Dafür fehlt das Geld.", color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm, enabled = affordable) { Text("Bauen") } },
+        confirmButton = { TextButton(onClick = onConfirm, enabled = affordable || valid && !needsMoney) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
 }

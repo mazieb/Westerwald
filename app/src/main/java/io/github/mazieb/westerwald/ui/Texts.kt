@@ -81,7 +81,7 @@ object Texts {
             is BuildOrder.BuildLine -> "Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
             is BuildOrder.UpgradeTransformer -> "Trafo ${st(o.stationId)} +${power(o.addKw)}"
             is BuildOrder.UpgradeLine -> "Leitung ${line(state, o.lineId)} verstärken +${power(o.addKw)}"
-            is BuildOrder.Repower -> "Umbau ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"} zu ${o.type.label} (${power(o.capacityKw)})"
+            is BuildOrder.Repower -> "Neubau statt ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}: ${o.type.label} (${power(o.capacityKw)})"
             is BuildOrder.Extend -> "Revision ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"} (+3 Jahre)"
             is BuildOrder.Decommission -> "Rückbau ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}"
             is BuildOrder.RepairPlant -> "Reparatur ${state.plants.firstOrNull { it.id == o.plantId }?.type?.label ?: "Kraftwerk"}"
@@ -97,11 +97,12 @@ ZIEL: Sorge $termMonths Monate lang dafür, dass der Strom immer reicht. Hat der
 
 SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
-• Oben findest du die Menüs: Bauen, Netz (Engpässe und Zustand), Kosten, Politik (Planung, Bürger) und Technik.
+• Oben findest du die Menüs: Bauen, Netz (Engpässe und Zustand), Kosten, Politik und Technik.
 • Kraftwerke und Speicher baust du zentral am Umspannwerk. Große Anlagen kannst du über einen Kredit finanzieren, grüne Technik auch mit Bürgerbeteiligung. In den Ortsnetzen wächst Dach-PV über die Politik.
 • Typische Probleme der Energiewende (Dunkelflaute, Mittagsspitze, Engpässe, Akzeptanz) werden erklärt, sobald sie im Spiel auftreten. Nachlesen: Technik › Energiewende verstehen.
+• Kraftwerke altern. Lege unter Bauen › Kraftwerke für jedes eine Regel fest: Revision, Neubau oder Abbruch. Sie gilt, bis du sie änderst.
 • Mit der Zeit siedeln sich Wohngebiete, Gewerbe und Industrie an (bunte Symbole auf der Karte). Das bringt Arbeitsplätze, aber auch Last.
-• Sicherer, günstiger und grüner Strom lockt mehr an. Wutbürger beruhigst du unter Politik › Bürger.
+• Sicherer, günstiger und grüner Strom lockt mehr an. Wutbürger beruhigst du im Menü Politik. Die Legende öffnest du unten links auf der Karte.
 • Wer gut wirtschaftet (hohes Vertrauen, stabile Versorgung, Investitionen), bekommt Verantwortung: Nachbarorte schließen sich an und die Zone wächst.
 • Roter Ring = Stromausfall. Der Berater unten sagt dir, was zu tun ist.
 • Der Bedarf wächst: baue Trafos, Leitungen und Solaranlagen aus, bevor sie voll sind.

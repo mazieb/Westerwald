@@ -228,22 +228,43 @@ object GameEngine {
         StationKind.SECONDARY -> 3
     }
 
-    /** Kosten eines Bauauftrags in Mio. Euro oder null, wenn der Auftrag ungültig ist. */
-    fun orderCost(state: GameState, order: BuildOrder): Double? = when (order) {
-        is BuildOrder.BuildPlant -> {
-            val st = state.station(order.stationId)
-            if (st == null) null
-            else {
-                val rooftop = Placement.isRooftop(order.type, st.kind)
-                val subsidy = if (order.type.isStorage) storageSubsidy(state) else 0.0
-                val tech = when {
-                    order.type == PlantType.SOLAR && state.has(Tech.AGRI_PV) -> 0.7
-                    order.type == PlantType.SEASONAL && state.has(Tech.HYDROGEN) -> 0.7
-                    else -> 1.0
-                }
-                order.type.buildCostPerMw * order.capacityKw / 1000.0 * (if (rooftop) 1.2 else 1.0) * (1.0 - subsidy) * tech
+    private fun demolitionCost(p: Plant) = p.type.demolitionCostPerMw * p.capacityKw / 1000.0
+
+    /**
+     * Preis eines Kraftwerks nach Posten. Auf der grünen Wiese kommt das Grundstück dazu. Auf altem Grund
+     * entfallen Netzanschluss, Zufahrt und (soweit die Fläche reicht) das Grundstück, dafür muss die alte Anlage weg.
+     */
+    fun plantCost(state: GameState, order: BuildOrder): PlantCost? = when (order) {
+        is BuildOrder.BuildPlant -> state.station(order.stationId)?.let { st ->
+            val subsidy = if (order.type.isStorage) 1.0 - storageSubsidy(state) else 1.0
+            val rooftop = Placement.isRooftop(order.type, st.kind)
+            val tech = when {
+                order.type == PlantType.SOLAR && state.has(Tech.AGRI_PV) -> 0.7
+                order.type == PlantType.SEASONAL && state.has(Tech.HYDROGEN) -> 0.7
+                else -> 1.0
+            }
+            val mw = order.capacityKw / 1000.0
+            PlantCost(
+                buildMio = order.type.buildCostPerMw * mw * (if (rooftop) 1.2 else 1.0) * subsidy * tech,
+                landMio = if (rooftop) 0.0 else order.type.landCostPerMw * mw * subsidy,
+                demolitionMio = 0.0,
+            )
+        }
+        is BuildOrder.Repower -> state.plants.firstOrNull { it.id == order.plantId }?.let { old ->
+            plantCost(state, BuildOrder.BuildPlant(order.type, old.stationId, order.capacityKw))?.let { green ->
+                PlantCost(
+                    buildMio = green.buildMio * if (order.type == old.type) REPOWER_SAME_FACTOR else REPOWER_OTHER_FACTOR,
+                    landMio = max(0.0, green.landMio - old.type.landCostPerMw * old.capacityKw / 1000.0),
+                    demolitionMio = demolitionCost(old),
+                )
             }
         }
+        else -> null
+    }
+
+    /** Kosten eines Bauauftrags in Mio. Euro oder null, wenn der Auftrag ungültig ist. */
+    fun orderCost(state: GameState, order: BuildOrder): Double? = when (order) {
+        is BuildOrder.BuildPlant, is BuildOrder.Repower -> plantCost(state, order)?.totalMio
         is BuildOrder.BuildLine -> {
             val a = state.station(order.from)
             val b = state.station(order.to)
@@ -257,10 +278,7 @@ object GameEngine {
         is BuildOrder.UpgradeLine -> state.lines.firstOrNull { it.id == order.lineId }?.let {
             lineCostMio(it.voltage, it.lengthM, order.addKw) * LINE_UPGRADE_COST_FACTOR
         }
-        is BuildOrder.Repower -> state.plants.firstOrNull { it.id == order.plantId }?.let {
-            orderCost(state, BuildOrder.BuildPlant(order.type, it.stationId, order.capacityKw))?.times(REPOWER_COST_FACTOR)
-        }
-        is BuildOrder.Decommission -> state.plants.firstOrNull { it.id == order.plantId }?.let { max(0.02, it.capacityKw / 1000.0 * 0.04) }
+        is BuildOrder.Decommission -> state.plants.firstOrNull { it.id == order.plantId }?.let { max(0.02, demolitionCost(it)) }
         is BuildOrder.Extend -> state.plants.firstOrNull { it.id == order.plantId }?.takeIf { it.remainingMonths <= EXTEND_MAX_REMAINING }
             ?.let { it.type.buildCostPerMw * it.capacityKw / 1000.0 * EXTEND_COST_FACTOR }
         is BuildOrder.RepairPlant -> state.plants.firstOrNull { it.id == order.plantId && it.outageMonthsLeft > 0 }
@@ -374,8 +392,12 @@ object GameEngine {
                 if (isBeingRepaired(state, order)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
         }
         val cost = orderCost(state, order) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
-        val fin = (order as? BuildOrder.BuildPlant)?.financing ?: Financing.CASH
-        val share = if (order is BuildOrder.BuildPlant) financingShare(fin, order.type, cost) else 0.0
+        val (fin, finType) = when (order) {
+            is BuildOrder.BuildPlant -> order.financing to order.type
+            is BuildOrder.Repower -> order.financing to order.type
+            else -> Financing.CASH to null
+        }
+        val share = if (finType != null) financingShare(fin, finType, cost) else 0.0
         if (share < 0) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
         val financed = cost * share
         val upfront = cost - financed
@@ -384,11 +406,11 @@ object GameEngine {
         val q = if (isRepair) Quality.SOLID else quality
         val months = buildMonths(state, order, q) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
         val project = Project(state.nextId, order, q, months, cost)
-        val debt = if (financed > 0 && order is BuildOrder.BuildPlant) {
+        val debt = if (financed > 0 && finType != null) {
             val citizens = fin == Financing.CITIZENS
             val n = if (citizens) CITIZENS_MONTHS else LOAN_MONTHS
             val pay = annuity(financed, if (citizens) CITIZENS_RATE else LOAN_RATE, n)
-            Debt(state.nextId + 1, "${order.type.label} (${fin.label})", financed, pay, n, citizens)
+            Debt(state.nextId + 1, "${finType.label} (${fin.label})", financed, pay, n, citizens)
         } else null
         return PlaceResult.Placed(
             state.copy(
@@ -504,7 +526,8 @@ object GameEngine {
         if (state.has(Tech.SMART_METER)) state.copy(autoRepair = repair, reserveMio = reserveMio) else state
 
     private const val AUTO_UTIL = 0.9
-    const val REPOWER_COST_FACTOR = 0.7
+    const val REPOWER_SAME_FACTOR = 0.8
+    const val REPOWER_OTHER_FACTOR = 0.9
     const val LOAN_MIN_COST_MIO = 2.0
     const val CITIZENS_MIN_COST_MIO = 1.0
     const val LOAN_MONTHS = 60
@@ -517,6 +540,52 @@ object GameEngine {
     const val PLANT_RETIRE_GRACE = 24
 
     /** Die Automatik repariert und baut vorausschauend aus, ohne die Geldreserve anzutasten. */
+    fun setRule(state: GameState, plantId: Int, rule: PlantRule): GameState =
+        state.copy(plants = state.plants.map { if (it.id == plantId) it.copy(rule = rule) else it })
+
+    /** Der Auftrag, den die Regel dieser Anlage auslöst, oder null ohne Regel. */
+    fun ruleOrder(state: GameState, p: Plant): BuildOrder? = when (p.rule.kind) {
+        LifeRule.ASK -> null
+        LifeRule.EXTEND -> BuildOrder.Extend(p.id)
+        LifeRule.DEMOLISH -> BuildOrder.Decommission(p.id)
+        LifeRule.REBUILD -> {
+            val type = p.rule.type ?: p.type
+            state.station(p.stationId)?.let { Placement.plantRange(type, it.kind) }?.let { r ->
+                val o = BuildOrder.Repower(p.id, type, (p.rule.capacityKw ?: p.capacityKw).coerceIn(r.min, r.max), p.rule.financing)
+                // Passt die Finanzierung nicht mehr (z. B. zu kleiner Betrag), wird bar bezahlt.
+                if (financingShare(o.financing, type, orderCost(state, o) ?: 0.0) < 0) o.copy(financing = Financing.CASH) else o
+            }
+        }
+    }
+
+    /** So viele Monate vor dem Lebensende startet die Regel, damit die Arbeiten rechtzeitig fertig sind. */
+    fun ruleLeadMonths(state: GameState, p: Plant): Int =
+        ruleOrder(state, p)?.let { buildMonths(state, it, Quality.SOLID) } ?: 0
+
+    /** Führt die Regeln aller Anlagen aus, die jetzt fällig sind. Fehlt Geld, wird es jeden Monat neu versucht. */
+    fun applyRules(state: GameState): Pair<GameState, List<NewsItem>> {
+        var s = state
+        val news = mutableListOf<NewsItem>()
+        for (p in state.plants) {
+            if (plantBusy(s, p.id)) continue
+            val order = ruleOrder(s, p) ?: continue
+            val late = ruleLeadMonths(s, p) - p.remainingMonths
+            if (late < 0) continue
+            when (val r = place(s, order, Quality.SOLID)) {
+                is PlaceResult.Placed -> {
+                    s = r.state
+                    news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.INFO, "Regel: ${p.rule.kind.label} gestartet",
+                        "${p.type.label} (${p.capacityKw / 1000.0} MW) erreicht das Lebensende.")
+                }
+                is PlaceResult.Rejected -> if (r.reason == RejectReason.NOT_ENOUGH_MONEY && late % 6 == 0) {
+                    news += NewsItem(state.month, NewsIcon.CASH, NewsTone.WARN, "Regel wartet auf Geld",
+                        "${p.rule.kind.label} für ${p.type.label} (${p.capacityKw / 1000.0} MW) ist fällig, aber das Konto reicht nicht.")
+                }
+            }
+        }
+        return s to news
+    }
+
     fun autopilot(state: GameState): Pair<GameState, NewsItem?> {
         if (!state.has(Tech.SMART_METER) || !state.autoRepair) return state to null
         var s = state
@@ -541,7 +610,8 @@ object GameEngine {
 
     fun endMonth(initial: GameState, random: Random = Random.Default): MonthResult {
         if (initial.outcome != Outcome.RUNNING) return MonthResult(initial, emptyReport(initial))
-        val (state0, autoNews) = autopilot(initial)
+        val (ruled, ruleNews) = applyRules(initial)
+        val (state0, autoNews) = autopilot(ruled)
         val dunkel = state0.monthOfYear in listOf(10, 11, 0, 1) && random.nextDouble() < 0.12
         val gasStart = state0.gasShockMonths == 0 && random.nextDouble() < 0.025
         val state = state0.copy(
@@ -677,6 +747,7 @@ object GameEngine {
         val anger = Society.moveAnger(state.anger, targets)
         val news = mutableListOf<NewsItem>()
         news += Society.angerNews(state.month, state.anger, anger)
+        news += ruleNews
         autoNews?.let { news += it }
         if (dunkel) news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.WARN, "Dunkelflaute",
             "Kaum Wind und Sonne in diesem Monat: Wind und Solar liefern nur ein Viertel. Der Rest kommt aus regelbaren Kraftwerken, Speichern oder dem Fernnetz.")
@@ -718,13 +789,13 @@ object GameEngine {
         val plants = state.plants.mapNotNull { p0 ->
             val p = p0.copy(ageMonths = p0.ageMonths + 1)
             val name = p.type.label
-            when (p.remainingMonths) {
+            if (p.rule.kind == LifeRule.ASK) when (p.remainingMonths) {
                 24, 6 -> news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.WARN, "$name wird alt",
-                    "Noch ${p.remainingMonths} Monate Lebensdauer. Erneuere oder baue um (Menü Bauen › Kraftwerke), sonst fällt die Anlage aus.")
+                    "Noch ${p.remainingMonths} Monate Lebensdauer. Entscheide oder lege eine Regel fest (Menü Bauen › Kraftwerke), sonst fällt die Anlage aus.")
                 0 -> news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.BAD, "$name am Lebensende",
                     "Die Anlage fällt jetzt häufiger aus und liefert weniger. Erneuern oder umbauen!")
             }
-            if (p.ageMonths >= p.type.lifetimeMonths + PLANT_RETIRE_GRACE) {
+            if (p.ageMonths >= p.type.lifetimeMonths + PLANT_RETIRE_GRACE && !plantBusy(state, p.id)) {
                 news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.BAD, "$name stillgelegt",
                     "Nach dem Lebensende ohne Erneuerung wurde die Anlage (${p.capacityKw / 1000.0} MW) abgeschaltet.")
                 return@mapNotNull null
@@ -864,7 +935,7 @@ object GameEngine {
             val victim = ongoing.first { it.order !is BuildOrder.RepairPlant && it.order !is BuildOrder.RepairLine && it.order !is BuildOrder.RepairStation }
             ongoingFinal = ongoing.map { if (it.id == victim.id) it.copy(monthsLeft = it.monthsLeft + 1, totalMonths = it.totalMonths + 1) else it }
             news += NewsItem(state.month, NewsIcon.ANGRY, NewsTone.WARN, "Bürgerinitiative bremst Bauprojekt",
-                "Eine Klage der Anwohner verzögert eine Baustelle um einen Monat. Gegenmittel: Politik › Bürger.")
+                "Eine Klage der Anwohner verzögert eine Baustelle um einen Monat. Gegenmittel im Menü Politik.")
         }
 
         val finishedTech = state.research.filterValues { it <= 1 }.keys

@@ -128,6 +128,34 @@ enum class PlantType(
             GEOTHERMAL -> 240
         }
 
+    /** Grundstück und Erschließung auf der grünen Wiese, Mio. Euro pro MW. */
+    val landCostPerMw: Double
+        get() = when (this) {
+            COAL -> 0.10
+            GAS -> 0.05
+            WIND -> 0.15
+            SOLAR -> 0.15
+            BATTERY -> 0.03
+            SEASONAL -> 0.05
+            HYDRO -> 0.25
+            BIOGAS -> 0.12
+            GEOTHERMAL -> 0.08
+        }
+
+    /** Abriss und Entsorgung am Lebensende, Mio. Euro pro MW. */
+    val demolitionCostPerMw: Double
+        get() = when (this) {
+            COAL -> 0.15
+            GAS -> 0.06
+            WIND -> 0.08
+            SOLAR -> 0.03
+            BATTERY -> 0.04
+            SEASONAL -> 0.08
+            HYDRO -> 0.25
+            BIOGAS -> 0.08
+            GEOTHERMAL -> 0.12
+        }
+
     val isStorage: Boolean get() = this == BATTERY || this == SEASONAL
 
     /** Erneuerbar und damit mit Bürgerbeteiligung finanzierbar (Speicher gelten als grüne Technik). */
@@ -285,9 +313,32 @@ data class Plant(
     val estimated: Boolean = false,
     /** Alter in Monaten. */
     val ageMonths: Int = 0,
+    /** Was am Lebensende von selbst passiert. Gilt dauerhaft, bis der Spieler sie ändert. */
+    val rule: PlantRule = PlantRule(),
 ) {
     /** Verbleibende Monate bis zum Lebensende, negativ danach. */
     val remainingMonths: Int get() = type.lifetimeMonths - ageMonths
+}
+
+enum class LifeRule(val label: String) {
+    /** Keine Automatik: der Berater meldet sich, der Spieler entscheidet. */
+    ASK("Fragen"),
+    EXTEND("Revision"),
+    REBUILD("Neubau"),
+    DEMOLISH("Abbruch"),
+}
+
+/** Regel fürs Lebensende. Bei Neubau heißt type/capacityKw == null: wie die bestehende Anlage. */
+data class PlantRule(
+    val kind: LifeRule = LifeRule.ASK,
+    val type: PlantType? = null,
+    val capacityKw: Int? = null,
+    val financing: Financing = Financing.CASH,
+)
+
+/** Woraus sich der Preis eines Kraftwerks zusammensetzt (Mio. Euro). */
+data class PlantCost(val buildMio: Double, val landMio: Double, val demolitionMio: Double) {
+    val totalMio: Double get() = buildMio + landMio + demolitionMio
 }
 
 /** Wie eine Anlage bezahlt wird. */
@@ -311,7 +362,7 @@ data class Debt(
 
 sealed interface BuildOrder {
     /** Kraftwerk erneuern (Repowering) oder auf eine andere Technik umbauen. Es läuft bis zur Fertigstellung weiter. */
-    data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int) : BuildOrder
+    data class Repower(val plantId: Int, val type: PlantType, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
     /** Revision: verlängert die Lebensdauer um 3 Jahre, billiger als ein Neubau. */
     data class Extend(val plantId: Int) : BuildOrder
     /** Rückbau: die Anlage wird abgerissen. */
