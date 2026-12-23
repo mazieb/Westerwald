@@ -345,7 +345,7 @@ class GameScreenScreenshotTest {
     fun techDetailDialog() {
         val (state, report, _) = playedWithHistory(3) { it }
         show(state, report, null, menu = Menu.TECH)
-        composeRule.onNodeWithText("Große Windräder").performScrollTo().performClick()
+        composeRule.onNodeWithText("Freileitungs-Monitoring").performClick()
         composeRule.onNodeWithText("Erforschen").assertIsDisplayed()
         composeRule.onNodeWithText("Stand heute: im Einsatz").assertIsDisplayed()
         capture("tech_detail")
