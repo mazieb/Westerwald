@@ -65,7 +65,7 @@ class PolicyTest {
         assertEquals(0.0, none.policyCostMio, 1e-9)
         assertEquals(Policy.costMioPerMonth(Trend.PV, 3) + Policy.costMioPerMonth(Trend.HEAT_PUMP, 2), funded.policyCostMio, 1e-9)
         assertEquals(funded.revenueMio - funded.fuelCostMio - funded.upkeepMio - funded.policyCostMio +
-            funded.taxMio + funded.premiumMio - funded.dividendMio, funded.netMio, 1e-9)
+            funded.taxMio + funded.premiumMio - funded.dividendMio - funded.gridFeeMio, funded.netMio, 1e-9)
     }
 
     @Test fun popularProgramsRaiseTrust() {

@@ -78,17 +78,20 @@ object Profiles {
         var pvTrend = 0.0; var shave = 0.0
         for (st in secondary) {
             for ((type, kw) in state.baseLoadKw[st.id].orEmpty()) {
-                val v = kw * (1 + type.growthPerMonth * state.growthBoost).pow(state.month) * amp
+                val v = kw * GameEngine.growth(type.growthPerMonth, state.month) * amp
                 if (type == BuildingType.HOUSE || type == BuildingType.APARTMENTS) res += v else biz += v
             }
-            hp += (state.trendKw[Trend.HEAT_PUMP]?.get(st.id) ?: 0.0) * (0.5 + 0.5 * s)
-            wb += state.trendKw[Trend.WALLBOX]?.get(st.id) ?: 0.0
+            hp += (state.trendKw[Trend.HEAT_PUMP]?.get(st.id) ?: 0.0) * (0.5 + 0.5 * s) * (if (state.has(Tech.DISTRICT_HEAT)) 0.7 else 1.0)
+            wb += (state.trendKw[Trend.WALLBOX]?.get(st.id) ?: 0.0) * (if (state.has(Tech.V2G)) 0.6 else 1.0)
             pvTrend += state.trendKw[Trend.PV]?.get(st.id) ?: 0.0
             shave += (state.trendKw[Trend.HOME_STORAGE]?.get(st.id) ?: 0.0) * GameEngine.storageShaving(state)
             for (se in state.settlements.filter { it.stationId == st.id }) {
                 if (se.kind == SettlementKind.HOUSING) res += se.loadKw else biz += se.loadKw
             }
         }
+        // Smart Meter und dynamische Tarife senken die Spitze in den Ortsnetzen.
+        val flat = (if (state.has(Tech.SMART_METER)) 0.97 else 1.0) * (if (state.has(Tech.DYNAMIC_TARIFF)) 0.95 else 1.0)
+        res *= flat; biz *= flat; hp *= flat; wb *= flat
         if (scope == null) {
             for (sub in state.stations.filter { it.kind == StationKind.SUBSTATION }) biz += GameEngine.externalLoadKw(state, sub)
         }
@@ -102,16 +105,16 @@ object Profiles {
                 PlantType.SOLAR -> solarKw += p.capacityKw
                 PlantType.BATTERY -> battKw += p.capacityKw
                 PlantType.SEASONAL -> otherKw += p.capacityKw * p.type.availability(moy) * charge
-                else -> otherKw += p.capacityKw * p.type.availability(moy)
+                else -> otherKw += p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type)
             }
         }
         val raw = DoubleArray(HOURS) { h -> res * RESIDENTIAL[h] + biz * BUSINESS[h] + hp * HEAT_PUMP[h] + wb * WALLBOX[h] }
         val sumPeaks = res + biz + hp + wb
         val k = if ((raw.maxOrNull() ?: 0.0) > 0) sumPeaks / raw.max() else 1.0
         val load = raw.map { it * k }
-        val solar = (0 until HOURS).map { h -> solarKw * clear * sunBell(h, moy) }
+        val solar = (0 until HOURS).map { h -> solarKw * clear * sunBell(h, moy) * GameEngine.techYield(state, PlantType.SOLAR) }
         val other = (0 until HOURS).map { otherKw }
-        val power = battKw * 0.8 + shave
+        val power = battKw * 0.8 * GameEngine.techYield(state, PlantType.BATTERY) + shave
         val storage = (0 until HOURS).map { h ->
             when {
                 h in DISCHARGE_HOURS -> power

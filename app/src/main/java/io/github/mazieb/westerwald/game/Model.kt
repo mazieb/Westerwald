@@ -17,8 +17,6 @@ object Rules {
     const val MIN_FEE = 0
     const val MAX_FEE = 300
 
-    /** Preis für Strom aus dem Überlandnetz in Euro pro MWh. */
-    const val IMPORT_COST_PER_MWH = 70
 
     const val FEE_PENALTY_MAX = 40.0
     const val POLLUTION_PENALTY_MAX = 40.0
@@ -101,8 +99,8 @@ enum class PlantType(
 ) {
     COAL("Kohlekraftwerk", "K", 1.5, 0.004, 40, 36, 3.0, 2500.0),
     GAS("Gaskraftwerk", "G", 0.9, 0.003, 60, 18, 1.0, 1500.0),
-    WIND("Windpark", "W", 1.6, 0.002, 0, 12, 0.6, 1000.0),
-    SOLAR("Solaranlage", "S", 0.9, 0.001, 0, 6, 0.0, 0.0),
+    WIND("Windpark", "W", 1.4, 0.002, 0, 12, 0.6, 1000.0),
+    SOLAR("Solaranlage", "S", 0.7, 0.001, 0, 6, 0.0, 0.0),
     /** Großbatterie: speist zu Spitzenzeiten ein, lädt bei Überschuss. Stabilisiert das Netz. */
     BATTERY("Großbatterie", "B", 0.6, 0.002, 15, 9, 0.0, 0.0),
     /** Saisonspeicher (Wasserstoff): Sommerstrom für den Winter. Braucht Erzeugungsüberschuss zum Laden. */
@@ -112,20 +110,33 @@ enum class PlantType(
     /** Biogas: regelbar und fast klimaneutral, aber Geruch und Brennstoff (Mais, Gülle) kosten. */
     BIOGAS("Biogasanlage", "M", 1.4, 0.004, 55, 15, 1.2, 1200.0),
     /** Geothermie: Grundlast ohne CO₂, aber sehr teuer und langsam zu bauen. */
-    GEOTHERMAL("Geothermie", "E", 4.5, 0.003, 8, 36, 0.4, 800.0);
+    GEOTHERMAL("Geothermie", "E", 4.5, 0.003, 8, 36, 0.4, 800.0),
+    /** Kleiner Kernreaktor: verlässlich, aber sehr teuer und umstritten. Erst nach Forschung. */
+    SMR("Kleiner Kernreaktor", "R", 8.5, 0.012, 12, 48, 1.5, 3000.0),
+    /** Fusion: Kosten und Zeitplan sind reine Annahmen. */
+    FUSION("Fusionskraftwerk", "F", 10.0, 0.010, 5, 48, 0.0, 0.0);
+
+    /** Diese Technik muss erforscht sein, bevor man bauen darf. */
+    val unlockedBy: Tech?
+        get() = when (this) {
+            SMR -> Tech.SMR
+            FUSION -> Tech.FUSION
+            else -> null
+        }
 
     /** Lebensdauer in Spielmonaten (die Spielzeit ist gerafft). Danach fällt die Anlage öfter aus und liefert weniger. */
     val lifetimeMonths: Int
         get() = when (this) {
-            COAL -> 120
-            GAS -> 96
-            WIND -> 84
-            SOLAR -> 96
-            BATTERY -> 60
-            SEASONAL -> 96
-            HYDRO -> 180
-            BIOGAS -> 96
+            COAL -> 240
+            GAS -> 168
+            WIND -> 168
+            SOLAR -> 180
+            BATTERY -> 108
+            SEASONAL -> 144
+            HYDRO -> 300
+            BIOGAS -> 144
             GEOTHERMAL -> 240
+            SMR, FUSION -> 360
         }
 
     /** Grundstück und Erschließung auf der grünen Wiese, Mio. Euro pro MW. */
@@ -140,6 +151,7 @@ enum class PlantType(
             HYDRO -> 0.25
             BIOGAS -> 0.12
             GEOTHERMAL -> 0.08
+            SMR, FUSION -> 0.10
         }
 
     /** Abriss und Entsorgung am Lebensende, Mio. Euro pro MW. */
@@ -154,12 +166,14 @@ enum class PlantType(
             HYDRO -> 0.25
             BIOGAS -> 0.08
             GEOTHERMAL -> 0.12
+            SMR -> 1.5
+            FUSION -> 0.4
         }
 
     val isStorage: Boolean get() = this == BATTERY || this == SEASONAL
 
     /** Erneuerbar und damit mit Bürgerbeteiligung finanzierbar (Speicher gelten als grüne Technik). */
-    val isGreen: Boolean get() = this != COAL && this != GAS
+    val isGreen: Boolean get() = this != COAL && this != GAS && this != SMR
 
     /** Erzeugt Strom aus erneuerbaren Quellen. */
     val isRenewable: Boolean get() = this == WIND || this == SOLAR || this == HYDRO || this == BIOGAS || this == GEOTHERMAL
@@ -169,13 +183,16 @@ enum class PlantType(
         val season = Rules.seasonFactor(monthOfYear)
         return when (this) {
             COAL, GAS -> 0.90
-            WIND -> 0.30 + 0.08 * season
-            SOLAR -> 0.12 - 0.08 * season
+            // Jahresertrag, umgerechnet auf den Lastfaktor des Netzes (real rund 25 % Wind, 10 % Sonne).
+            WIND -> 0.38 + 0.10 * season
+            SOLAR -> 0.17 - 0.10 * season
             BATTERY -> 0.40
             SEASONAL -> (0.25 + 0.30 * season).coerceAtLeast(0.0)
             HYDRO -> 0.55 + 0.15 * season
             BIOGAS -> 0.85
             GEOTHERMAL -> 0.92
+            SMR -> 0.88
+            FUSION -> 0.85
         }
     }
 }
@@ -198,6 +215,8 @@ object Placement {
             PlantType.HYDRO -> KwRange(500, 20_000, 500)
             PlantType.BIOGAS -> KwRange(500, 15_000, 500)
             PlantType.GEOTHERMAL -> KwRange(2_000, 40_000, 1_000)
+            PlantType.SMR -> KwRange(10_000, 100_000, 10_000)
+            PlantType.FUSION -> KwRange(20_000, 200_000, 20_000)
         }
         // Kraftwerke und Speicher stehen zentral am Umspannwerk. In den Ortsnetzen wächst nur Dach-PV (Politik).
         StationKind.SECONDARY -> null
@@ -358,6 +377,7 @@ data class Debt(
     val monthlyMio: Double,
     val monthsLeft: Int,
     val citizens: Boolean,
+    val yearlyRate: Double,
 )
 
 sealed interface BuildOrder {
@@ -496,14 +516,19 @@ data class GameState(
     val debts: List<Debt> = emptyList(),
     /** Im laufenden Monat: Faktor auf Wind und Sonne (Dunkelflaute < 1). */
     val renewFactor: Double = 1.0,
-    /** Monate, in denen der Gaspreis noch erhöht ist. */
-    val gasShockMonths: Int = 0,
+    val scenario: Scenario = Scenario.STEADY,
+    val market: Market = Market(),
+    /** Höchster Bezug aus dem Überlandnetz je Monat, die letzten 12 Monate (kW). */
+    val importPeaks: List<Int> = emptyList(),
+    val regYear: RegulatoryYear = RegulatoryYear(),
     /** Bereits erklärte Lerninhalte zur Energiewende. */
     val lessons: Set<String> = emptySet(),
 ) {
     fun has(t: Tech) = t in techs
-    /** Faktor auf das organische Lastwachstum: jede Runde wächst die Last schneller. */
-    val growthBoost: Double get() = 1.0 + 0.15 * (round - 1)
+    /** Gebühr in Euro pro MWh, bei der Bewohner neutral sind (auf 5 Euro gerundet). */
+    val fairFee: Int get() = (market.fairFee / 5).toInt() * 5
+    /** CO₂-Senkung in Prozent, die für volle Klimapunkte nötig ist. Das Klimaziel wird strenger. */
+    val climateTargetPct: Double get() = (75.0 + month / 6.0).coerceAtMost(95.0)
     val monthOfYear: Int get() = month % 12
 
     fun station(id: String): Station? = stations.firstOrNull { it.id == id }

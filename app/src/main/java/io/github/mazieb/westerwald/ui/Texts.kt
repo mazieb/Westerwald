@@ -17,6 +17,8 @@ object Texts {
 
     fun mio(value: Double): String = String.format(Locale.GERMANY, "%.2f Mio. €", value)
 
+    fun rate(yearly: Double): String = String.format(Locale.GERMANY, "%.1f %%", yearly * 100)
+
     fun percent(fraction: Double): String = "${(fraction * 100).toInt()} %"
 
     /** Leistung in kW oder MW, je nach Größe. */
@@ -37,8 +39,8 @@ object Texts {
     }
 
     fun hint(type: PlantType): String = when (type) {
-        PlantType.COAL -> "Billig und zuverlässig, aber viel Dreck"
-        PlantType.GAS -> "Zuverlässig, sauberer, teurer Brennstoff"
+        PlantType.COAL -> "Zuverlässig, aber viel Dreck. Wird mit dem CO₂-Preis immer teurer"
+        PlantType.GAS -> "Zuverlässig und sauberer als Kohle. Der Brennstoffpreis schwankt stark"
         PlantType.WIND -> "Sauber, im Winter stärker, schwankt"
         PlantType.SOLAR -> "Sauber und schnell gebaut, im Sommer stärker"
         PlantType.BATTERY -> "Fängt Lastspitzen ab, speist zu Spitzenzeiten ein. Stabilisiert das Netz, ersetzt aber keine Erzeugung"
@@ -46,6 +48,8 @@ object Texts {
         PlantType.HYDRO -> "Gleichmäßig und ohne CO₂, im Winter stärker. Teuer zu bauen, hält sehr lange"
         PlantType.BIOGAS -> "Regelbar und fast klimaneutral, hilft bei Flaute. Brennstoff kostet, Geruch stört Nachbarn"
         PlantType.GEOTHERMAL -> "Liefert rund um die Uhr ohne CO₂. Sehr teuer und lange Bauzeit, dafür verlässliche Grundlast"
+        PlantType.SMR -> "Rund um die Uhr und CO₂-arm. Extrem teuer, lange Bauzeit, viele sind dagegen"
+        PlantType.FUSION -> "Rund um die Uhr, ohne CO₂. Kosten und Leistung sind reine Annahmen"
     }
 
     fun reason(reason: RejectReason): String = when (reason) {
@@ -65,7 +69,7 @@ object Texts {
     }
 
     fun outcomeText(outcome: Outcome): String = when (outcome) {
-        Outcome.REELECTED -> "Die Bürger und der Bürgermeister vertrauen dir. Das Netz hat die Amtszeit überstanden. Weiter geht's mit der nächsten Runde: dasselbe Netz, mehr Startgeld, aber die Last wächst schneller."
+        Outcome.REELECTED -> "Die Bürger und der Bürgermeister vertrauen dir. Das Netz hat die Amtszeit überstanden. Weiter geht's mit der nächsten Runde: dasselbe Netz, mehr Startgeld, aber ein strengeres Klimaziel und eine neue Weltlage."
         Outcome.VOTED_OUT -> "Das Vertrauen war am Ende der Amtszeit zu gering. Zu viele Ausfälle oder zu hohe Gebühren?"
         Outcome.BANKRUPT -> "Die Gemeinde hat zu viele Schulden und kann nichts mehr bezahlen."
         Outcome.RUNNING -> ""
@@ -108,6 +112,8 @@ SO GEHT'S
 • Der Bedarf wächst: baue Trafos, Leitungen und Solaranlagen aus, bevor sie voll sind.
 • Geht etwas kaputt, tippe es an und repariere es.
 • Das Geld kommt aus der Gebühr. Ist sie zu hoch, ärgern sich die Bewohner.
+• Strom, Gas, CO₂ und Löhne werden teurer oder billiger, und Krisen kommen überraschend. Im Menü Kosten siehst du die Preise und die Weltlage.
+• Unter Technik erforschst du Neues, vom Smart Meter bis zur Kernfusion.
 • Dann tippst du auf „Nächster Monat“.
 """.trimIndent()
 

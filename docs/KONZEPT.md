@@ -57,6 +57,8 @@ und gibt Ärger mit dem Bürgermeister.
 Wer beim Bauen pfuscht, halbiert die Bauzeit, erhöht aber das Ausfallrisiko erheblich.
 Ausfälle legen ein Kraftwerk oder eine Leitung für einige Monate lahm.
 
+Technologiebaum, Märkte, Weltlagen, Netzentgelte und die Simulationen zur Abstimmung: siehe [TECHNIK.md](TECHNIK.md).
+
 ## Lerninhalte (werden schrittweise ergänzt)
 - Warum Wind und Sonne schwanken und was Speicher und Reserven leisten.
 - Warum ein Netz nicht nur Erzeugung, sondern auch Leitungen braucht.

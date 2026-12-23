@@ -90,6 +90,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onResearch = viewModel::research,
         onAutomation = viewModel::setAutomation,
         onRule = viewModel::setRule,
+        onLoan = viewModel::takeLoan,
     )
 }
 
@@ -116,6 +117,7 @@ fun GameScreen(
     onResearch: (io.github.mazieb.westerwald.game.Tech) -> RejectReason? = { null },
     onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
+    onLoan: () -> Unit = {},
     initialMenu: Menu? = null,
     initialSub: Int = 0,
 ) {
@@ -156,7 +158,7 @@ fun GameScreen(
                 Column(Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
                         MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null)
-                        MapLegend(Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
+                        MapLegend(state, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 30.dp))
                         if (menu == null && report != null && dismissedToast != report.month) {
                             NewsToasts(report.news, report.month, onDismiss = { dismissedToast = report.month }, modifier = Modifier.align(Alignment.TopCenter))
                         }
@@ -188,7 +190,7 @@ fun GameScreen(
                                     )
                                 }
                             }
-                            Menu.COSTS -> CostMenu(state, report, history, onFeeChange)
+                            Menu.COSTS -> CostMenu(state, report, history, onFeeChange, onLoan)
                             Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
@@ -345,7 +347,7 @@ private fun InfoPanel(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MapLegend(modifier: Modifier = Modifier) {
+private fun MapLegend(state: GameState, modifier: Modifier = Modifier) {
     // Eingeklappt nur ein kleiner Knopf, damit die Karte frei bleibt.
     var open by remember { mutableStateOf(false) }
     Surface(
@@ -368,7 +370,7 @@ private fun MapLegend(modifier: Modifier = Modifier) {
                 LegendItem(utilizationColor(1.0), "voll", line = true)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                PlantType.entries.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
+                PlantType.entries.filter { io.github.mazieb.westerwald.game.GameEngine.unlocked(state, it) }.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Pop.Housing, "Wohnen")
@@ -389,6 +391,8 @@ private fun shortName(type: PlantType): String = when (type) {
     PlantType.HYDRO -> "Wasser"
     PlantType.BIOGAS -> "Biogas"
     PlantType.GEOTHERMAL -> "Erdwärme"
+    PlantType.SMR -> "Kernkraft"
+    PlantType.FUSION -> "Fusion"
 }
 
 @Composable

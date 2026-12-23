@@ -90,9 +90,12 @@ data class StationOverload(val stationId: String, val firstMonth: Int)
 
 /** Vorausschau auf die Last bei der gerade gewählten Politik, ohne Zufall und ohne neue Bauten. */
 object Planner {
+    /** Kälte- und Hitzewellen gehören nicht in eine Vorausschau. */
+    private fun calm(state: GameState) = state.copy(market = state.market.copy(events = emptyMap()))
+
     fun forecast(state: GameState, months: Int = 36): List<ForecastPoint> {
         val out = mutableListOf<ForecastPoint>()
-        var s = state
+        var s = calm(state)
         repeat(months) {
             val secondary = s.stations.filter { it.kind == StationKind.SECONDARY }
             val ext = s.stations.filter { it.kind == StationKind.SUBSTATION }
@@ -114,7 +117,7 @@ object Planner {
     /** Ortsnetzstationen, deren Trafo ohne Ausbau in den nächsten [months] Monaten zu klein wird. */
     fun stationOverloads(state: GameState, months: Int = 36): List<StationOverload> {
         val result = mutableMapOf<String, Int>()
-        var s = state
+        var s = calm(state)
         val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
         repeat(months) {
             for (st in secondary) {

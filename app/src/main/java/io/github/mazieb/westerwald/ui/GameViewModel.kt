@@ -8,12 +8,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import io.github.mazieb.westerwald.game.BuildOrder
+import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.LevelConfig
 import io.github.mazieb.westerwald.game.Measure
 import io.github.mazieb.westerwald.game.MonthReport
+import io.github.mazieb.westerwald.game.Scenario
 import io.github.mazieb.westerwald.game.Society
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.PlantRule
@@ -88,6 +90,10 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
         state = GameEngine.setAutomation(state, repair, reserveMio)
     }
 
+    fun takeLoan() {
+        state = Economy.takeBankLoan(state)
+    }
+
     fun setFee(fee: Int) {
         state = GameEngine.setFee(state, fee)
     }
@@ -102,9 +108,9 @@ class GameViewModel(val level: LevelConfig) : ViewModel() {
             is PlaceResult.Rejected -> r.reason
         }
 
-    /** Nach der Wiederwahl geht es mit demselben Netz in die nächste Amtszeit. */
+    /** Nach der Wiederwahl geht es mit demselben Netz in die nächste Amtszeit, aber die Weltlage ändert sich. */
     fun nextRound() {
-        state = GameEngine.nextTerm(state)
+        state = GameEngine.nextTerm(state, (Scenario.entries - state.scenario).random())
         selection = null
     }
 

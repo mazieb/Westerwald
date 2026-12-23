@@ -1,0 +1,56 @@
+# Technologiebaum, Märkte und Regulierung
+
+Stand der Recherche: Dezember 2026. Einige Quellen sind Fach- und Firmenseiten, Zahlen daher als Größenordnung verstehen.
+Wirkungen, Kosten und Forschungszeiten im Spiel sind für den Spielfluss gewählt und keine Prognosen.
+Ein Spieljahr steht grob für drei echte Jahre.
+
+## Reifegrade und Belege
+
+| Technik im Spiel | Stand | Beleg |
+|---|---|---|
+| Freileitungs-Monitoring, Hochtemperatur-Leiterseile | im Einsatz | [NEP 2037/2045](https://www.netzentwicklungsplan.de/sites/default/files/2026-03/NEP_2037_2045_V2025_2_Entwurf_Kap4.pdf) |
+| Netzbooster | im Anlauf | [NEP 2037/2045](https://www.netzentwicklungsplan.de/sites/default/files/2026-03/NEP_2037_2045_V2025_2_Entwurf_Kap4.pdf) |
+| Supraleiter-Kabel | Forschung | [SWM SuperLink](https://www.swm.de/magazin/innovation/supraleiter) |
+| Smart Meter | im Einsatz, Rollout verzögert | [Bundestag](https://www.bundestag.de/presse/hib/kurzmeldungen-1216244), [BNetzA](https://bundesnetzagentur.de/SharedDocs/Pressemitteilungen/DE/2026/20260327_AufsichtsverfahrenMesswesen.html) |
+| Energy Sharing | im Anlauf | [GÖRG](https://www.goerg.de/aktuelles/veroeffentlichungen/13-04-2026/bald-strom-mit-nachbarn-teilen-ein-ausblick-auf-das-ab-1-juni-2026-geltende-energy-sharing-gemaess-ss-42c-enwg-chancen-und-grenzen) |
+| Auto-Akkus speisen zurück (V2G) | im Anlauf | [electrive](https://electrive.com/2026/08/19/from-promise-to-reality-the-state-of-bidirectional-charging) |
+| Natrium-Batterien | im Anlauf | [Cleanthinking](https://www.cleanthinking.de/catl-hyperstrong-natrium-auftrag-60-gwh/) |
+| Netzbildende Speicher | im Anlauf | [pv magazine](https://www.pv-magazine.de/2026/01/23/neuer-markt-fuer-momentanreserve-gestartet-neue-chancen-fuer-speicher/) |
+| Eisen-Luft-Speicher | im Anlauf | [TechCrunch](https://techcrunch.com/2026/08/12/form-energy-raises-750m-to-build-more-100-hour-batteries-for-the-grid) |
+| Tandem-Solarzellen | im Anlauf | [pv magazine](https://www.pv-magazine.com/2026/11/26/beyond-silicons-ceiling-the-acceleration-of-perovskite-solar/) |
+| Höhenwind | Forschung | [Euronews](https://de.euronews.com/2026/09/29/365-meter-groesstes-windrad-der-welt-deutschland), [ingenieur.de](https://www.ingenieur.de/technik/fachbereiche/energie/flugdrachen-statt-windrad-wann-wird-daraus-strom/) |
+| Tiefe Geothermie | im Anlauf | [Eavor](https://eavor.com/year-in-review-2025/), [POWER](https://www.powermag.com/fervos-cape-station-starts-commercial-operations-marking-major-enhanced-geothermal-milestone/) |
+| Wasserstoff-Kernnetz | im Anlauf | [pv magazine](https://www.pv-magazine.de/unternehmensmeldungen/zwei-jahre-wasserstoff-kernnetz-aus-dem-plan-entsteht-ein-netz/) |
+| SMR | Forschung | [World Nuclear Association](https://world-nuclear.org/information-library/nuclear-power-reactors/smr-designs/bwrx-300) |
+| Kernfusion | Forschung | [Max-Planck-Gesellschaft](https://www.mpg.de/26861952/proxima-fusion-raises-411-million-euros), [Bundesregierung](https://www.bundesregierung.de/breg-de/aktuelles/fusionskraftwerk-deutschland-2386532) |
+
+Nicht eigens recherchiert, sondern nach allgemeinem Kenntnisstand eingestuft: regelbare Ortsnetztrafos, selbstheilendes Netz, KI-Prognose,
+Drohnen und Vorfertigung, Lastmanagement, virtuelles Kraftwerk, Agri-PV, große Windräder, Großwärmepumpen, Elektrolyse, CO₂-Abscheidung.
+
+## Netzentgelte und Regulierung
+
+- **Leistungspreis:** Du zahlst für die höchste Bezugsspitze der letzten 12 Monate.
+- **Reform:** Nach dem zweiten Spieljahr zahlen auch Kraftwerke und Speicher. Vorbild ist das AgNes-Verfahren der Bundesnetzagentur mit neuen Regeln ab 2029 ([recht-energisch](https://recht-energisch.de/2026/09/18/reform-der-netzentgelte-ab-2029-was-die-bundesnetzagentur-mit-agnes-plant/), [Batteriespeicher-Report](https://batteriespeicher-report.de/aktuelles/agnes-gesamtkonzept-netzentgelte-2026)).
+- **Bundeszuschuss:** Er kann steigen oder gekürzt werden ([BMWE](https://www.bundeswirtschaftsministerium.de/Redaktion/DE/Artikel/Service/Gesetzesvorhaben/2026/20260821-uebertragungsnetzkosten-2027-bis-2029.html)).
+- **Erlösgrenze:** Am Jahresende zieht die Behörde 70 % des nicht investierten Gewinns ein, wenn das Konto über 60 % eines Jahresumsatzes (mindestens 15 Mio. €) liegt.
+- **Faire Gebühr:** Was Bewohner akzeptieren, folgt träge Löhnen, Strompreis und Netzentgelt.
+
+## Weltlagen und Ereignisse
+
+Vier Weltlagen (Weiter wie bisher, Zügige Energiewende, Krisenjahre, Ausgebremst) steuern Trends und Schwankung. Das Spiel beginnt mit
+„Weiter wie bisher“, nach jeder Wiederwahl wechselt die Lage. Dazu kommen zufällige Ereignisse wie Gaskrise, Fachkräftemangel, Trafo-Knappheit,
+CO₂-Preissprung oder Orkan. Hintergrund: [Trafo-Lieferzeiten](https://www.zfk.de/strom/trafos-nadeloehr-netzausbau-stadtwerke-stromnetz-beschaffung), [Fachkräfte](https://www.zfk.de/karriere/techniker-verzweifelt-gesucht-der-personalmangel-hinter-dem-oekostrom), [Kosten je Technik (Fraunhofer ISE)](https://www.ise.fraunhofer.de/de/veroeffentlichungen/studien/studie-stromgestehungskosten-erneuerbare-energien.html).
+
+## Abstimmung per Simulation
+
+Automatische Spieler, je 12 Spiele über bis zu zehn Amtszeiten (40 Spieljahre) mit wechselnden Weltlagen. Anteil, der nach 40 Jahren noch im Amt ist:
+
+| Spielstil | im Amt |
+|---|---|
+| untätig | 0 von 12 |
+| hortet Geld, hohe Gebühr | 7 von 12 |
+| repariert und baut erst, wenn es voll ist | 9 von 12 |
+| vorausschauend, fossil | 9 von 12 |
+| vorausschauend, grün | 11 von 12 |
+
+Bei nur 12 Spielen je Stil sind kleine Unterschiede Zufall. Ausführliche Tabellen: `LongRunTest` mit der Umgebungsvariable `BALANCE=1`.

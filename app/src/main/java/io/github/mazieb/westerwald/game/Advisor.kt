@@ -37,6 +37,7 @@ object Advisor {
             val trafoUtil = report.transformerUtilization
             val fullLines = report.lineUtilization.filterValues { it >= 0.999 }.keys
             val covered = mutableSetOf<String>()
+            val infeedFull = state.stations.any { it.kind == StationKind.INFEED && (trafoUtil[it.id] ?: 0.0) >= 0.999 }
 
             // 2. Stromausfälle mit Ursache
             for (sr in report.stations.filter { it.demandKw - it.servedKw > 0 && it.servedKw < it.demandKw * 0.98 }
@@ -48,6 +49,7 @@ object Advisor {
                     st.outageMonthsLeft > 0 -> continue
                     (trafoUtil[st.id] ?: 0.0) >= 0.999 -> { covered += st.id; "Stromausfall bei ${name(st.id)} ($missing fehlen): Trafo zu klein. Trafo ausbauen!" }
                     fullLine != null -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Leitung zur Station ist voll. Leitung verstärken (Menü Netz › Engpässe)!"
+                    infeedFull -> "Stromausfall bei ${name(st.id)} ($missing fehlen): Der Anschluss ans Überlandnetz ist voll. Ausbauen (Menü Netz › Engpässe) oder eigene Kraftwerke bauen!"
                     else -> "Stromausfall bei ${name(st.id)} ($missing fehlen): zu wenig Strom im Netz. Kraftwerk oder Speicher bauen, oder Dach-PV fördern (Politik)!"
                 }
                 out += Advice(AdviceKind.BLACKOUT, text, stationId = st.id)
@@ -56,7 +58,7 @@ object Advisor {
             // 3. Volle und fast volle Trafos
             for ((id, u) in trafoUtil.entries.sortedByDescending { it.value }) {
                 val st = state.station(id) ?: continue
-                if (st.kind == StationKind.INFEED || id in covered) continue
+                if (id in covered) continue
                 if (u >= 0.999) out += Advice(AdviceKind.OVERLOAD, "Trafo ${name(id)} ist voll. Ausbauen, sonst gibt es Ausfälle!", stationId = id)
                 else if (u >= 0.85) out += Advice(AdviceKind.OVERLOAD, "Trafo ${name(id)} ist zu ${(u * 100).toInt()} % ausgelastet. Der Bedarf wächst: bald ausbauen.", stationId = id)
             }

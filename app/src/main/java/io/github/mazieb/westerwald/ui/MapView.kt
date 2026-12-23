@@ -91,6 +91,8 @@ fun plantColor(type: PlantType): Color = when (type) {
     PlantType.HYDRO -> Color(0xFF2979FF)
     PlantType.BIOGAS -> Color(0xFF8BC34A)
     PlantType.GEOTHERMAL -> Color(0xFFFF5252)
+    PlantType.SMR -> Color(0xFFB388FF)
+    PlantType.FUSION -> Color(0xFFFF80AB)
 }
 
 private fun buildingColor(type: BuildingType): Color = when (type) {

@@ -167,6 +167,8 @@ data class Climate(
     val autarky: Double,
     val renewableShare: Double,
     val reductionPct: Double,
+    /** So viel CO₂ spart der eigene Strommix gegenüber reinem Fernstrom. */
+    val savedPowerTons: Double = 0.0,
 )
 
 /** Alles, was die Gesellschaft ausmacht: Ansiedlungen, Anreize, Klima, Wutbürger. */
@@ -184,14 +186,17 @@ object Society {
     const val ROUND_TABLE_COOLDOWN = 3
     const val ANGER_MAX = 6
     const val TRUST_PER_ANGRY = 0.8
-    const val PREMIUM_MIO_PER_TON = 0.00003
     const val TAX_MIO_PER_JOB = 0.0001
     const val TAX_MIO_PER_RESIDENT = 0.00002
     const val DIVIDEND_FRACTION = 0.05
     const val GRID_FAULT_CHANCE = 0.02
     const val GRID_FAULT_FROM_MONTH = 6
 
-    fun gramsPerKwh(type: PlantType): Double = when (type) {
+    fun gramsPerKwh(state: GameState, type: PlantType): Double = gramsPerKwh(type) *
+        (if (type == PlantType.GAS && state.has(Tech.H2_NET)) 0.3 else 1.0) *
+        (if ((type == PlantType.GAS || type == PlantType.COAL) && state.has(Tech.CARBON_CAPTURE)) 0.4 else 1.0)
+
+    private fun gramsPerKwh(type: PlantType): Double = when (type) {
         PlantType.COAL -> 1000.0
         PlantType.GAS -> 450.0
         PlantType.WIND -> 10.0
@@ -201,6 +206,8 @@ object Society {
         PlantType.HYDRO -> 5.0
         PlantType.BIOGAS -> 100.0
         PlantType.GEOTHERMAL -> 40.0
+        PlantType.SMR -> 12.0
+        PlantType.FUSION -> 15.0
     }
 
     private fun mwh(kw: Double) = kw / 1000.0 * Rules.HOURS_PER_MONTH * Rules.LOAD_FACTOR
@@ -228,29 +235,31 @@ object Society {
     }
 
     fun climate(state: GameState, plantProdKw: Map<Int, Int>, importKw: Int, pvKw: Int, servedKw: Int): Climate {
-        var elec = mwh(importKw.toDouble()) * IMPORT_G / 1000.0
+        var elec = mwh(importKw.toDouble()) * IMPORT_G * state.market.greyness / 1000.0
         var local = pvKw.toDouble()
         var renewable = pvKw.toDouble()
         for (p in state.plants) {
             val kw = (plantProdKw[p.id] ?: 0).toDouble()
-            elec += mwh(kw) * gramsPerKwh(p.type) / 1000.0
+            elec += mwh(kw) * gramsPerKwh(state, p.type) / 1000.0
             local += kw
             if (p.type.isRenewable) renewable += kw
         }
         val total = elec + heatTrafficTons(state)
         val servedMwh = mwh(servedKw.toDouble())
-        val base = state.co2BaselineTons
+        // Vergleich: derselbe Verbrauch mit dem Strommix und den Heizungen vom Spielbeginn.
+        val base = max(state.co2BaselineTons, 0.5 * residentialBaseKw(state) + servedMwh * IMPORT_G / 1000.0)
         return Climate(
             co2Tons = total,
             intensityG = if (servedMwh > 0) elec * 1000.0 / servedMwh else 0.0,
             autarky = if (servedKw > 0) min(1.0, local / servedKw) else 0.0,
             renewableShare = if (servedKw > 0) min(1.0, renewable / servedKw) else 0.0,
+            savedPowerTons = servedMwh * IMPORT_G * state.market.greyness / 1000.0 - elec,
             reductionPct = if (base > 0) (1.0 - total / base) * 100.0 else 0.0,
         )
     }
 
     fun premiumMio(state: GameState, c: Climate): Double =
-        max(0.0, state.co2BaselineTons - c.co2Tons) * PREMIUM_MIO_PER_TON
+        max(0.0, c.savedPowerTons) * Economy.co2Eur(state) / 1e6
 
     fun taxMio(state: GameState): Double =
         state.settlements.sumOf { it.jobs * TAX_MIO_PER_JOB + it.residents * TAX_MIO_PER_RESIDENT }
@@ -276,7 +285,7 @@ object Society {
     ): Satisfaction {
         val fee = 100.0 - feePenalty * 100.0 / Rules.FEE_PENALTY_MAX
         val security = 0.65 * (100.0 - blackoutPenalty * 100.0 / Rules.BLACKOUT_PENALTY_MAX) + 0.35 * state.reliability * 100.0
-        val progress = (climate.reductionPct / 75.0 * 100.0).coerceIn(0.0, 100.0)
+        val progress = (climate.reductionPct / state.climateTargetPct * 100.0).coerceIn(0.0, 100.0)
         val air = 100.0 - pollutionPenalty * 100.0 / Rules.POLLUTION_PENALTY_MAX
         val co2 = 0.4 * progress + 0.4 * air + 0.2 * greenMoodBonus(state, stationId) / 8.0 * 100.0
         var image = 100.0 - angryTotal(state) * 100.0 / 12.0
@@ -320,7 +329,7 @@ object Society {
         val recent = state.settlements.count { state.month - it.monthBuilt <= 6 }
         val heavy = state.projects.count {
             val o = it.order
-            o is BuildOrder.BuildPlant && (o.type == PlantType.COAL || o.type == PlantType.GAS || o.type == PlantType.WIND)
+            o is BuildOrder.BuildPlant && (o.type == PlantType.COAL || o.type == PlantType.GAS || o.type == PlantType.WIND || o.type == PlantType.SMR)
         }
         val raw = mapOf(
             AngerCause.FEE to feePenalty / Rules.FEE_PENALTY_MAX * ANGER_MAX,
@@ -349,6 +358,7 @@ object Society {
         // Abwanderung aus unterversorgten Gebieten kostet Vertrauen: Schrumpfen ist kein Ausweg.
         t -= min(12.0, state.starved.values.count { it >= 3 } * 3.0)
         t -= neglect(state)
+        if (state.has(Tech.ENERGY_SHARING)) t += 2.0
         t += min(3.0, state.debts.count { it.citizens } * 1.0)
         return t
     }
@@ -604,6 +614,10 @@ object Society {
                 "${order.capacityKw} kW regelbarer Strom aus Gülle und Pflanzen. Fast klimaneutral, aber nicht überall beliebt.")
             PlantType.GEOTHERMAL -> NewsItem(month, NewsIcon.FLAME, NewsTone.GOOD, "Geothermie liefert Grundlast",
                 "${order.capacityKw} kW rund um die Uhr, ohne Wind und Sonne. Teuer gebaut, aber verlässlich.", big = true)
+            PlantType.SMR -> NewsItem(month, NewsIcon.BOLT, NewsTone.WARN, "Kernreaktor am Netz",
+                "${order.capacityKw} kW rund um die Uhr und CO₂-arm. Teuer, und viele Nachbarn haben Angst.", big = true)
+            PlantType.FUSION -> NewsItem(month, NewsIcon.SUN, NewsTone.GOOD, "Erste Fusionsenergie",
+                "${order.capacityKw} kW aus verschmelzenden Atomkernen. Was heute noch Forschung ist, läuft hier im Alltag.", big = true)
         }
         is BuildOrder.UpgradeTransformer -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Trafo ausgebaut",
             "+${order.addKw} kW Durchleitung. Neue Ansiedlungen finden hier Reserven.")

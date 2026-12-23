@@ -83,8 +83,9 @@ object Bottlenecks {
         val trafoUtil = report?.transformerUtilization.orEmpty()
         val forecast = Planner.stationOverloads(state, 36).associate { it.stationId to it.firstMonth }
         for (st in state.stations) {
-            if (st.kind == StationKind.INFEED) continue
             val broken = st.outageMonthsLeft > 0
+            // Störungen im Überlandnetz behebt der Betreiber selbst.
+            if (broken && st.kind == StationKind.INFEED) continue
             val u = trafoUtil[st.id]
             val fm = forecast[st.id]
             if (!broken && (u == null || u < WATCH_LEVEL) && fm == null) continue

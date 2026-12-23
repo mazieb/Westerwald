@@ -71,18 +71,19 @@ class NextRoundTest {
 
     @Test fun reelectionStartsTheNextRound() {
         val won = GameEngine.start(level).copy(outcome = Outcome.REELECTED, month = 48, termMonths = 48, mayorTrust = 90.0, budgetMio = 5.0)
-        val next = GameEngine.nextTerm(won)
+        val next = GameEngine.nextTerm(won, Scenario.CRISIS)
         assertEquals(Outcome.RUNNING, next.outcome)
         assertEquals(2, next.round)
         assertEquals(96, next.termMonths)
         assertEquals(8.0, next.budgetMio, 1e-9)
         assertEquals(65.0, next.mayorTrust, 1e-9)
         assertTrue(next.news.last().title.contains("Runde 2"))
-        // Last wächst in Runde 2 schneller
+        // Die neue Runde ändert die Last nicht sprunghaft, bringt aber eine neue Weltlage
         val ons = level.stations.first { it.kind == StationKind.SECONDARY }
         val r1 = GameEngine.stationLoadKw(won.copy(outcome = Outcome.RUNNING), ons.id)
         val r2 = GameEngine.stationLoadKw(next, ons.id)
-        assertTrue(r2 > r1)
+        assertEquals(r1, r2, 1e-9)
+        assertEquals(Scenario.CRISIS, next.scenario)
         // Das Spiel läuft weiter
         val after = GameEngine.endMonth(next, Random(1)).state
         assertEquals(49, after.month)

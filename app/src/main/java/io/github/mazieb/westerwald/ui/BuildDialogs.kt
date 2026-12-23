@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import io.github.mazieb.westerwald.game.BuildOrder
+import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.GameEngine
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.KwRange
@@ -72,7 +73,7 @@ fun BuildPlantDialog(
     onConfirm: (BuildOrder, Quality) -> Unit,
     initialType: PlantType? = null,
 ) {
-    val options = PlantType.entries.filter { Placement.plantRange(it, station.kind) != null }
+    val options = PlantType.entries.filter { Placement.plantRange(it, station.kind) != null && GameEngine.unlocked(state, it) }
     var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
     val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
     var kw by remember { mutableFloatStateOf(Placement.plantRange(type, station.kind)?.min?.toFloat() ?: 0f) }
@@ -107,14 +108,14 @@ fun BuildPlantDialog(
             }
         }
         KwSlider("Leistung", range, kw) { kw = it }
-        FinancingPicker(type, fullCost, fin) { financing = it }
+        FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
     }
 }
 
 /** Wahl zwischen Bar, Kredit und Bürgerbeteiligung mit den Folgen für das Konto. */
 @Composable
-private fun FinancingPicker(type: PlantType, fullCost: Double, fin: Financing, onChange: (Financing) -> Unit) {
+private fun FinancingPicker(state: GameState, type: PlantType, fullCost: Double, fin: Financing, onChange: (Financing) -> Unit) {
     val upfront = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost))
     Text("Finanzierung", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -131,13 +132,13 @@ private fun FinancingPicker(type: PlantType, fullCost: Double, fin: Financing, o
             Financing.CASH -> "Alles sofort bezahlen. Kredit gibt es ab ${GameEngine.LOAN_MIN_COST_MIO.toInt()} Mio. €, Bürgerbeteiligung nur für grüne Technik ab ${GameEngine.CITIZENS_MIN_COST_MIO.toInt()} Mio. €."
             Financing.LOAN -> {
                 val n = GameEngine.LOAN_MONTHS
-                val rate = GameEngine.annuity(fullCost * 0.8, GameEngine.LOAN_RATE, n)
-                "Kredit: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (6 % Zinsen)."
+                val rate = GameEngine.annuity(fullCost * 0.8, Economy.loanRate(state, false), n)
+                "Kredit: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (${Texts.rate(Economy.loanRate(state, false))} Zinsen)."
             }
             Financing.CITIZENS -> {
                 val n = GameEngine.CITIZENS_MONTHS
-                val rate = GameEngine.annuity(fullCost * 0.4, GameEngine.CITIZENS_RATE, n)
-                "Bürger zahlen 40 %: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (3,5 % Zinsen). Das bringt Rückhalt und weniger Ärger beim Bauen."
+                val rate = GameEngine.annuity(fullCost * 0.4, Economy.loanRate(state, true), n)
+                "Bürger zahlen 40 %: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (${Texts.rate(Economy.loanRate(state, true))} Zinsen). Das bringt Rückhalt und weniger Ärger beim Bauen."
             }
         },
         style = MaterialTheme.typography.bodySmall,
@@ -168,7 +169,7 @@ fun RebuildDialog(
     onConfirm: (BuildOrder.Repower) -> Unit,
 ) {
     fun rangeOf(t: PlantType) = Placement.plantRange(t, station.kind)
-    val options = PlantType.entries.filter { rangeOf(it) != null }
+    val options = PlantType.entries.filter { rangeOf(it) != null && GameEngine.unlocked(state, it) }
     val preset = plant.rule.takeIf { it.kind == LifeRule.REBUILD }
     var type by remember { mutableStateOf(preset?.type ?: plant.type) }
     val range = rangeOf(type) ?: KwRange(0, 0, 1)
@@ -205,7 +206,7 @@ fun RebuildDialog(
         }
         Text(Texts.hint(type), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
         KwSlider("Leistung", range, kw) { kw = it }
-        FinancingPicker(type, fullCost, fin) { financing = it }
+        FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
         GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw))?.let { green ->
             Text(

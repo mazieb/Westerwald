@@ -342,6 +342,24 @@ class GameScreenScreenshotTest {
     }
 
     @Test
+    fun techDetailDialog() {
+        val (state, report, _) = playedWithHistory(3) { it }
+        show(state, report, null, menu = Menu.TECH)
+        composeRule.onNodeWithText("Große Windräder").performScrollTo().performClick()
+        composeRule.onNodeWithText("Erforschen").assertIsDisplayed()
+        composeRule.onNodeWithText("Stand heute: im Einsatz").assertIsDisplayed()
+        capture("tech_detail")
+    }
+
+    @Test
+    fun menuCostsMarkets() {
+        val (state, report, history) = playedWithHistory(30) { it.copy(budgetMio = 20.0) }
+        show(state, report, null, menu = Menu.COSTS, history = history)
+        composeRule.onNodeWithText("Löhne (Start = 100)").performScrollTo()
+        capture("menu_markets")
+    }
+
+    @Test
     fun menusSwitchAndShowTheirContent() {
         val vm = GameViewModel(level)
         vm.dismissIntro()

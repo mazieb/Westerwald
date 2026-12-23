@@ -321,7 +321,7 @@ class PlantRuleTest {
     }
 
     @Test fun rebuildCanBeFinanced() {
-        val s = with(PlantRule(LifeRule.REBUILD, financing = Financing.LOAN), remaining = 2, budget = 1.0)
+        val s = with(PlantRule(LifeRule.REBUILD, capacityKw = 8_000, financing = Financing.LOAN), remaining = 2, budget = 1.5)
         val after = GameEngine.applyRules(s).first
         assertEquals(1, after.debts.size)
         assertEquals(1, after.projects.size)
