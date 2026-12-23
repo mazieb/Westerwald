@@ -74,7 +74,7 @@ python tools/tighten_level.py app/src/main/assets/levels/goldhausen.json
 
 ## Veröffentlichen
 
-Ein Tag wie `v0.7.0` auf `main` genügt, auch über „Create a new release“ auf GitHub. `release.yml` baut das APK, hängt es an das Release, und Obtainium findet das Update. Trage vorher in `CHANGELOG.md` einen Abschnitt für die Version ein: Er wird zum Release-Text, ohne ihn bricht der Lauf ab. Texte älterer Releases erneuerst du unter Actions › „Release-Texte aktualisieren“.
+Ein Tag wie `v0.7.0` auf `main` genügt, auch über „Create a new release“ auf GitHub. `release.yml` baut das APK, hängt es an das Release, und Obtainium findet das Update. Trage vorher in `CHANGELOG.md` einen Abschnitt für die Version ein: Er wird zum Release-Text. Texte älterer Releases erneuerst du unter Actions › „Release-Texte aktualisieren“.
 
 **Einmalig: fester Signierschlüssel.** Android nimmt Updates nur mit gleicher Signatur an.
 

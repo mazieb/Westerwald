@@ -2,6 +2,13 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
+## v0.7.2
+
+Am Spiel selbst hat sich seit v0.7.0 nichts geändert.
+
+**Verbessert**
+- Fester Signierschlüssel: Spätere Updates installiert Obtainium einfach darüber, der Spielstand bleibt erhalten. Für diese Version musst du die alte App noch einmal deinstallieren.
+
 ## v0.7.0
 
 **Neu**
