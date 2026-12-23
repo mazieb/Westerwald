@@ -435,7 +435,7 @@ class GameScreenScreenshotTest {
     @Test
     fun zonesNeedSmartMeters() {
         show(GameEngine.start(level), null, null, menu = Menu.NETWORK, sub = 1)
-        composeRule.onNodeWithText("Einzelne Zonen siehst du", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Einzelne Zonen siehst du", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText(secondary.first().id.removePrefix("ons")).assertCountEquals(0)
         capture("analysis_locked")
     }

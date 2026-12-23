@@ -90,6 +90,8 @@ object Advisor {
         }
 
         if (out.isEmpty()) out += Advice(AdviceKind.OK, "Alles in Ordnung. Der Bedarf wächst jeden Monat: plane voraus.")
-        return out.sortedBy { it.kind.ordinal }.take(max)
+        val sorted = out.sortedBy { it.kind.ordinal }
+        // Der Hinweis auf Flaschenhälse bleibt auch dann sichtbar, wenn Reparaturen die ersten Plätze füllen.
+        return sorted.take(max) + sorted.drop(max).filter { it.bottlenecks }
     }
 }

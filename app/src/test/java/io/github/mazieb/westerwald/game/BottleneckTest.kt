@@ -66,6 +66,9 @@ class BottleneckTest {
         val picks = Bottlenecks.criticalUpgrades(s, list)
         assertTrue(fix in picks)
         assertTrue(Advisor.advise(s, report).any { it.bottlenecks && "Flasch" in it.text })
+        // Auch neben mehreren Reparaturen bleibt der Hinweis stehen.
+        val down = s.copy(stations = s.stations.map { if (it.kind == StationKind.SECONDARY && it.id != l.from && it.id != l.to) it.copy(outageMonthsLeft = 1) else it })
+        assertTrue(Advisor.advise(down, report, max = 2).any { it.bottlenecks })
         var after = s
         for (p in picks) after = (GameEngine.place(after, p.order) as PlaceResult.Placed).state
         assertEquals(picks.size, after.projects.size)
