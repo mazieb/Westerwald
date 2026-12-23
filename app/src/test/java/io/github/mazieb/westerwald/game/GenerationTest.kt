@@ -34,6 +34,13 @@ class GenerationTest {
         }
     }
 
+    /** Gleichen Speicher die Last am Trafo aus, gilt trotzdem die Stunde mit dem höchsten Verbrauch als Spitze. */
+    @Test fun flatTrafoLoadPeaksWhenDemandPeaks() {
+        val d = Generation.day(with(PlantType.PUMPED to 20_000), null, 0)
+        assertTrue(d.trafo.max() - d.trafo.min() < 0.1 * d.trafo.max())
+        assertEquals(d.load.max(), d.load[d.peakHour], 0.0)
+    }
+
     @Test fun storesAndRooftopsAreListedSeparately() {
         val s = with(PlantType.SOLAR to 20_000, PlantType.BATTERY to 2_000, PlantType.PUMPED to 5_000).copy(trendKw = mapOf(Trend.PV to mapOf(ons.id to 400.0)))
         val d = Generation.day(s, null, 6)

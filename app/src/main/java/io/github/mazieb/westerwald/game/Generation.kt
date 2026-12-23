@@ -33,18 +33,10 @@ data class SupplyProfile(
     /** Die Quellen aufgeteilt nach Anlagen. */
     val details: Map<Source, Map<String, List<Double>>> = emptyMap(),
 ) {
-    val peakHour: Int get() = trafo.indices.maxByOrNull { trafo[it] } ?: 0
-
-    companion object {
-        /** Fasst jeden Tag in [days] mit [value] zu einem Punkt zusammen. */
-        fun pick(days: List<SupplyProfile>, value: (SupplyProfile, List<Double>) -> Double) = SupplyProfile(
-            Source.entries.associateWith { s -> days.map { value(it, it.sources.getValue(s)) } },
-            days.map { value(it, it.load) }, days.map { value(it, it.charging) }, days.map { value(it, it.surplus) }, days.map { value(it, it.gap) },
-            days.map { value(it, it.trafo) }, days.first().capacityKw,
-            Source.entries.associateWith { s ->
-                days.flatMap { it.details[s].orEmpty().keys }.distinct().associateWith { k -> days.map { d -> d.details[s]?.get(k)?.let { value(d, it) } ?: 0.0 } }
-            },
-        )
+    /** Zeitpunkt der höchsten Last am Trafo. Ist sie über Stunden gleich, zählt die mit dem höchsten Verbrauch. */
+    val peakHour: Int get() {
+        val limit = trafo.max() - 0.01 * capacityKw
+        return trafo.indices.filter { trafo[it] >= limit }.maxBy { load[it] }
     }
 }
 
@@ -119,11 +111,16 @@ object Generation {
         )
     }
 
-    /** Mittlere Leistung je Monat, Januar bis Dezember. */
-    fun year(state: GameState, scope: String?): SupplyProfile =
-        SupplyProfile.pick((0 until 12).map { day(state, scope, it) }) { _, v -> v.average() }
-
-    /** Je Monat die Stunde, in der der Trafo am meisten leisten muss. */
-    fun yearPeaks(state: GameState, scope: String?): SupplyProfile =
-        SupplyProfile.pick((0 until 12).map { day(state, scope, it) }) { d, v -> v[d.peakHour] }
+    /** Mittlere Leistung je Monat, Januar bis Dezember. Nur [SupplyProfile.trafo] ist die Spitze des Monats. */
+    fun year(state: GameState, scope: String?): SupplyProfile {
+        val days = (0 until 12).map { day(state, scope, it) }
+        fun mean(f: (SupplyProfile) -> List<Double>) = days.map { f(it).average() }
+        return SupplyProfile(
+            Source.entries.associateWith { s -> mean { it.sources.getValue(s) } },
+            mean { it.load }, mean { it.charging }, mean { it.surplus }, mean { it.gap }, days.map { it.trafo.max() }, days.first().capacityKw,
+            Source.entries.associateWith { s ->
+                days.flatMap { it.details.getValue(s).keys }.distinct().associateWith { k -> days.map { it.details.getValue(s)[k]?.average() ?: 0.0 } }
+            },
+        )
+    }
 }

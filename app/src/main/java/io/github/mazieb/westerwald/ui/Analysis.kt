@@ -241,7 +241,7 @@ private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabe
             val p = Path()
             l.values.forEachIndexed { i, v -> y(v.coerceAtLeast(0.0)).let { if (i == 0) p.moveTo(x(i), it) else p.lineTo(x(i), it) } }
             // Dunkler Rand, damit die Linie auf jeder Fläche lesbar ist.
-            if (!l.dashed) drawPath(p, Bp.Background, style = Stroke((l.width + 3).dp.toPx()))
+            drawPath(p, Bp.Background, style = Stroke((l.width + 3).dp.toPx()))
             drawPath(p, l.color, style = Stroke(l.width.dp.toPx(), pathEffect = if (l.dashed) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
         }
         drawLine(Bp.Text, Offset(x(at), 0f), Offset(x(at), h), 1.dp.toPx())

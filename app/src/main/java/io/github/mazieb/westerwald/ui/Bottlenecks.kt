@@ -369,17 +369,17 @@ fun TimePanel(state: GameState, defaultScope: String?) {
         Text("Zeitverlauf: wann wird es eng?", style = MaterialTheme.typography.titleSmall)
         ScopeChips(state, scope) { scope = it; time = time.copy(at = null) }
         TimeChips(time) { time = it }
-        val s = remember(state, scope, time.year, time.moy) { if (time.year) Generation.yearPeaks(state, scope) else Generation.day(state, scope, time.moy) }
+        val s = remember(state, scope, time.year, time.moy) { if (time.year) Generation.year(state, scope) else Generation.day(state, scope, time.moy) }
         val at = (time.at ?: s.peakHour).coerceIn(s.load.indices)
         Text(
             (scope?.let { state.station(it)?.name } ?: "Gesamtnetz am Umspannwerk") +
-                if (time.year) " · Stunde mit der höchsten Trafo-Last je Monat" else " · typischer Tag im ${time.season}",
+                if (time.year) " · Durchschnitt je Monat, Trafo mit der Spitze" else " · typischer Tag im ${time.season}",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )
         SupplyChart(
             s, scope, time, at,
             lines = listOf(
-                "Last am Trafo" to Series(s.trafo, Bp.Accent, width = 3f),
+                (if (time.year) "Spitze am Trafo" else "Last am Trafo") to Series(s.trafo, Bp.Accent, width = 3f),
                 "Trafo-Grenze" to Series(List(s.load.size) { s.capacityKw }, Bp.Bad, dashed = true),
             ),
         ) { time = it }
@@ -387,7 +387,7 @@ fun TimePanel(state: GameState, defaultScope: String?) {
         val util = if (s.capacityKw <= 0) 0.0 else peak / s.capacityKw
         Text(
             if (peak <= 0) "Der Trafo wird nicht gebraucht, die eigene Erzeugung reicht."
-            else "Höchste Last am Trafo: ${time.label(s.peakHour)}, ${Texts.power(peak.roundToInt())} = ${(util * 100).roundToInt()} %.",
+            else "Höchste Last am Trafo: ${time.label(s.peakHour)}, ${Texts.power(peak.roundToInt())} = ${(util * 100).roundToInt()}\u00A0%.",
             style = MaterialTheme.typography.bodySmall,
             color = if (util > 1.0) Bp.Bad else if (util > 0.85) Bp.Warn else Bp.Ok,
         )

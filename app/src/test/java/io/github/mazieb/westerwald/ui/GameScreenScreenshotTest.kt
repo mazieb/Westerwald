@@ -405,7 +405,7 @@ class GameScreenScreenshotTest {
             p(9401, PlantType.WIND, 6_000), p(9402, PlantType.BATTERY, 2_000), p(9403, PlantType.PUMPED, 5_000), p(9405, PlantType.BIOGAS, 1_000), p(9406, PlantType.GAS, 2_000), p(9407, PlantType.SOLAR, 6_000),
         ))
         composeRule.setContent {
-            WesterwaldTheme { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(8.dp)) { TimePanel(state, null) } }
+            WesterwaldTheme { androidx.compose.material3.Surface { TimePanel(state, null) } }
         }
         composeRule.onNodeWithText("Trafo-Grenze (Linie)").assertExists()
         capture("bottleneck_sources_winter")
