@@ -328,7 +328,8 @@ class GameScreenScreenshotTest {
     @Test
     fun mapLayers() {
         val (state, report, _) = grown()
-        show(state, report, null, MapFocus(0.0, 0.0, 9f), layer = io.github.mazieb.westerwald.game.MapLayer.HEAT_PUMP)
+        // Ohne Meldungen, die sonst neun Sekunden lang über der Karte liegen.
+        show(state, report?.copy(news = emptyList()), null, MapFocus(0.0, 0.0, 9f), layer = io.github.mazieb.westerwald.game.MapLayer.HEAT_PUMP)
         composeRule.onNodeWithText("Wärmepumpen: ", substring = true).assertIsDisplayed()
         capture("layer_heat")
         composeRule.onNodeWithText("Wärmepumpen: ", substring = true).performClick()

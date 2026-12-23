@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -369,13 +370,18 @@ private fun LayerPicker(grid: LayerGrid?, onPick: (MapLayer?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = RoundedCornerShape(6.dp)) {
         if (open) Column(Modifier.padding(vertical = 4.dp)) {
-            (listOf<MapLayer?>(null) + MapLayer.entries).forEach { l ->
-                Text(
-                    l?.label ?: "Keine Ebene",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (l == grid?.layer) Bp.Accent else Bp.Text,
-                    modifier = Modifier.clickable { onPick(l); open = false }.padding(horizontal = 12.dp, vertical = 9.dp),
-                )
+            // Zwei Spalten, damit die Auswahl auch auf eine niedrige Karte passt.
+            (listOf<MapLayer?>(null) + MapLayer.entries).chunked(2).forEach { pair ->
+                Row {
+                    pair.forEach { l ->
+                        Text(
+                            l?.label ?: "Keine Ebene",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (l == grid?.layer) Bp.Accent else Bp.Text,
+                            modifier = Modifier.width(150.dp).clickable { onPick(l); open = false }.padding(horizontal = 12.dp, vertical = 11.dp),
+                        )
+                    }
+                }
             }
         } else Column(Modifier.clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (grid == null) Text("Ebenen", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)

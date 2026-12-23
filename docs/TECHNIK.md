@@ -72,7 +72,7 @@ Automatische Spieler, je 12 Spiele über bis zu zehn Amtszeiten (40 Spieljahre) 
 | untätig | 0 von 12 |
 | hortet Geld, hohe Gebühr | 7 von 12 |
 | repariert und baut erst, wenn es voll ist | 9 von 12 |
-| vorausschauend, fossil | 9 von 12 |
-| vorausschauend, grün | 11 von 12 |
+| vorausschauend, fossil | 11 von 12 |
+| vorausschauend, grün | 12 von 12 |
 
 Bei nur 12 Spielen je Stil sind kleine Unterschiede Zufall. Ausführliche Tabellen: `LongRunTest` mit der Umgebungsvariable `BALANCE=1`.
