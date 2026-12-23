@@ -8,6 +8,8 @@ name: Release
 # Anleitung: scripts/make-keystore.sh und README.md.
 # Fehlen die Secrets, wird mit einem Wegwerf-Schlüssel signiert und das Release als
 # Vorabversion markiert: installierbar, aber Updates erfordern Deinstallieren und Neuinstallieren.
+#
+# Die Release-Texte kommen aus CHANGELOG.md. Fehlt dort der Abschnitt zur Version, bricht der Lauf sofort ab.
 on:
   push:
     tags: ["v*"]
@@ -20,6 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+
+      - name: Release-Text aus CHANGELOG.md
+        run: bash scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -68,9 +74,14 @@ jobs:
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           "$apksigner" verify --print-certs "westerwald-netz-${GITHUB_REF_NAME}.apk"
 
+      - name: Hinweis bei Wegwerf-Schlüssel
+        if: steps.key.outputs.temporary == 'true'
+        run: |
+          printf '\n**Installation:** Vorabversion mit Einmal-Schlüssel. Deinstalliere zuerst die alte Version, der Spielstand geht dabei verloren.\n' >> "$RUNNER_TEMP/notes.md"
+
       - name: Release veröffentlichen
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: westerwald-netz-*.apk
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/notes.md
           prerelease: ${{ steps.key.outputs.temporary == 'true' }}

@@ -1,0 +1,122 @@
+# Änderungen
+
+Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
+
+## v0.7.0
+
+**Neu**
+- Technologiebaum mit 32 Techniken nach echtem Entwicklungsstand, vom Smart Meter bis zur Kernfusion.
+- Preise für Gas, CO₂, Strom und Löhne schwanken, dazu kommen Netzentgelte, Krisen und wechselnde Weltlagen.
+- Kartenebenen für Dach-PV, Wärmepumpen, Elektromobilität, private Speicher und Energiedichte.
+- Netz › Analyse: Wer verbraucht wann Strom, und wie weit lässt er sich verschieben (Stunden, Tage, Monate)? Einzelne Zonen siehst du mit Smart Metern.
+- Neue Speicher: Pumpspeicherwerk, Redox-Flow, Flüssigluft und Carnot-Batterie.
+- Der Spielstand wird gespeichert, sobald du die App verlässt.
+
+**Verbessert**
+- Die Zurück-Taste schließt erst das Menü und beendet nicht gleich die App.
+- Reparaturen gehen auch auf Kredit, der Knopf zeigt Preis und Dauer.
+- Für Android 16 angepasst, alle Bibliotheken aktualisiert.
+
+**Behoben**
+- Der Leistungsregler zeigt die Einstellung richtig an.
+- Speicher geben in den Diagrammen nicht mehr Strom ab, als sie geladen haben.
+
+## v0.6.2
+
+**Neu**
+- Für jedes Kraftwerk legst du eine Regel fest, was am Lebensende passiert.
+- Neubau auf dem Grund alter Anlagen ist günstiger als auf der grünen Wiese.
+
+**Verbessert**
+- Die Leistung lässt sich mit − und + genau einstellen.
+- Die Legende ist eingeklappt und verdeckt die Karte nicht mehr.
+- Alles Politische steht auf einer Seite.
+
+## v0.6.1
+
+**Verbessert**
+- Erneuern wird erst angeboten, wenn ein Kraftwerk am Lebensende ist.
+- Der Kopfbereich ist kompakter.
+
+**Behoben**
+- Die Statusleiste des Handys verdeckt den Kontostand nicht mehr.
+
+## v0.6.0
+
+**Neu**
+- Kraftwerke bar, mit Kredit oder mit Bürgerbeteiligung bezahlen.
+- Neue Kraftwerkstypen: Wasserkraft, Biogas und Geothermie.
+- Das Spiel erklärt Probleme der Energiewende, sobald sie auftreten.
+
+**Verbessert**
+- Weniger Kleinteiliges: Kraftwerke stehen nur noch zentral am Umspannwerk.
+
+## v0.5.3
+
+**Neu**
+- Kraftwerke altern. Du entscheidest über Revision, Umbau oder Rückbau.
+- Nachbarorte fragen an, ob sie sich anschließen dürfen, statt automatisch dazuzukommen.
+
+**Verbessert**
+- Bei schlechter Versorgung ziehen Bewohner und Betriebe weg.
+
+## v0.5.2
+
+**Neu**
+- Bei guter Arbeit wächst das Gebiet, das du verwaltest.
+
+**Verbessert**
+- Die App braucht deutlich weniger Akku.
+- Größere Schrift in den Tabs, der Kontostand steht immer oben.
+
+**Entfernt**
+- Pfusch am Bau.
+
+## v0.5.1
+
+**Verbessert**
+- Weniger Menüs: Engpässe stehen unter Netz, Planung und Bürger unter Politik.
+
+## v0.5.0
+
+**Neu**
+- Forschung schaltet neue Technik frei, Automatik nimmt dir Routine ab.
+
+**Verbessert**
+- Größere Ausbauschritte für das späte Spiel.
+
+## v0.4.2
+
+**Neu**
+- Engpässe zeigen, zu welcher Tages- und Jahreszeit es eng wird.
+
+## v0.4.1
+
+**Neu**
+- Nach der Wiederwahl geht es in die nächste Runde.
+- Engpass-Ansicht mit Schaltplan und Lösungen zum Antippen.
+- Leitungen lassen sich verstärken.
+
+**Verbessert**
+- Die Zufriedenheit ergibt sich aus Gebühr, Netzsicherheit, CO₂ und Image.
+
+## v0.4.0
+
+**Neu**
+- Wohngebiete, Gewerbe und Industrie siedeln sich sichtbar auf der Karte an.
+- Wutbürger, Gegenmaßnahmen, CO₂-Bilanz und Eigenversorgung.
+- Heimspeicher, Großbatterien und Saisonspeicher mit Förderung.
+
+## v0.3.0
+
+**Neu**
+- Klares Ziel, ein Berater und Reparaturen für defekte Anlagen.
+- Menüs zum Bauen, für Netz, Kosten und Planung.
+- Politik beeinflusst Dach-PV, E-Autos, Wärmepumpen und Neubaugebiete.
+
+## v0.2.0
+
+**Neu**
+- Erste spielbare Version mit der echten Karte von Goldhausen und drei Spannungsebenen.
+- Leitungen, Trafos und Kraftwerke bauen, Gebühren festlegen.
+- Installation und Updates über Obtainium.

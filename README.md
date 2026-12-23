@@ -33,7 +33,7 @@ Der Spielstand wird gespeichert, sobald du die App verlässt. Neu anfangen kanns
 Du brauchst Android 8 oder neuer.
 
 1. [Obtainium](https://obtainium.imranr.dev/) installieren.
-2. „App hinzufügen“ wählen und `https://github.com/mazieb/Westerwald-` als Quelle eintragen.
+2. „App hinzufügen“ wählen und `https://github.com/mazieb/Westerwald` als Quelle eintragen.
 3. „Vorabversionen berücksichtigen“ einschalten, solange es nur Vorabversionen gibt.
 
 Meldet Android einen Konflikt, wurde die installierte Version anders signiert. Dann hilft nur Deinstallieren und neu Installieren, der Spielstand geht dabei verloren.
@@ -59,6 +59,7 @@ Die CI führt bis auf die Balance-Tabellen alles bei jedem Push aus. Im Emulator
 | `app/src/main/java/…/game/` | Spielregeln ohne Oberfläche: `GameEngine`, `PowerFlow`, `Economy`, `Society`, `Tech`, `SaveGame` |
 | `app/src/main/java/…/ui/` | Oberfläche mit Jetpack Compose: Karte, Menüs, Dialoge |
 | `app/src/main/assets/levels/` | Die Region als JSON |
+| `CHANGELOG.md` | Änderungen je Version, daraus entstehen die Release-Texte |
 | `tools/` | Erzeugt Level aus Overture Maps |
 | `docs/` | [Konzept](docs/KONZEPT.md) und [Technik, Märkte, Quellen](docs/TECHNIK.md) |
 | `fastlane/` | Texte für den App-Store |
@@ -73,7 +74,7 @@ python tools/tighten_level.py app/src/main/assets/levels/goldhausen.json
 
 ## Veröffentlichen
 
-Ein Tag wie `v0.7.0` auf `main` genügt, auch über „Create a new release“ auf GitHub. `release.yml` baut das APK, hängt es an das Release, und Obtainium findet das Update.
+Ein Tag wie `v0.7.0` auf `main` genügt, auch über „Create a new release“ auf GitHub. `release.yml` baut das APK, hängt es an das Release, und Obtainium findet das Update. Trage vorher in `CHANGELOG.md` einen Abschnitt für die Version ein: Er wird zum Release-Text, ohne ihn bricht der Lauf ab. Texte älterer Releases erneuerst du unter Actions › „Release-Texte aktualisieren“.
 
 **Einmalig: fester Signierschlüssel.** Android nimmt Updates nur mit gleicher Signatur an.
 

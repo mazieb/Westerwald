@@ -1,0 +1,24 @@
+name: Release-Texte aktualisieren
+
+# Von Hand starten (Actions › Release-Texte aktualisieren › Run workflow):
+# überschreibt die Texte aller vorhandenen Releases mit den Abschnitten aus CHANGELOG.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Texte übernehmen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --json tagName --jq '.[].tagName' | while read -r tag; do
+            if bash scripts/release-notes.sh "$tag" > notes.md; then
+              gh release edit "$tag" --notes-file notes.md < /dev/null
+            fi
+          done
