@@ -37,13 +37,23 @@ object Bottlenecks {
 
     fun lineFixes(state: GameState, line: Line): List<Fix> {
         val range = Placement.lineRange(line.voltage)
-        val half = round(KwRange(range.step, range.max, range.step), max(range.step, line.capacityKw / 2))
-        val full = round(KwRange(range.step, range.max, range.step), max(range.step, line.capacityKw))
-        return listOf(
-            Fix("Leitung +50 % (${kw(half)})", BuildOrder.UpgradeLine(line.id, half)),
-            Fix("Leitung verdoppeln (${kw(full)})", BuildOrder.UpgradeLine(line.id, full)),
-        ).distinctBy { it.order }
+        val add = round(KwRange(range.step, range.max, range.step), max(range.step, line.capacityKw))
+        return listOf(Fix(if (add == line.capacityKw) "Leitung verdoppeln (+${kw(add)})" else "Leitung verstärken (+${kw(add)})", BuildOrder.UpgradeLine(line.id, add)))
     }
+
+    /** Läuft für diese Stelle schon ein Ausbau? */
+    fun inProgress(state: GameState, b: Bottleneck): Boolean = state.projects.any { p ->
+        when (val o = p.order) {
+            is BuildOrder.UpgradeLine -> o.lineId == b.lineId
+            is BuildOrder.UpgradeTransformer -> o.stationId == b.stationId
+            else -> false
+        }
+    }
+
+    /** Ausbauten für alle kritischen Engpässe, an denen noch nicht gebaut wird. */
+    fun criticalUpgrades(state: GameState, list: List<Bottleneck>): List<Fix> =
+        list.filter { !it.broken && ((it.util ?: 0.0) >= 0.9 || it.forecastMonth != null) && !inProgress(state, it) }
+            .mapNotNull { b -> b.fixes.firstOrNull { it.order is BuildOrder.UpgradeLine || it.order is BuildOrder.UpgradeTransformer } }
 
     fun stationFixes(state: GameState, st: Station): List<Fix> {
         val fixes = mutableListOf<Fix>()
@@ -67,7 +77,8 @@ object Bottlenecks {
         return fixes
     }
 
-    fun analyze(state: GameState, report: MonthReport?): List<Bottleneck> {
+    /** Ohne [withTimes] fehlen die kritischen Monate und Stunden, dafür geht es schneller. */
+    fun analyze(state: GameState, report: MonthReport?, withTimes: Boolean = true): List<Bottleneck> {
         val out = mutableListOf<Bottleneck>()
         fun name(id: String) = state.station(id)?.name ?: id
         val lineUtil = report?.lineUtilization.orEmpty()
@@ -89,12 +100,12 @@ object Bottlenecks {
             val u = trafoUtil[st.id]
             val fm = forecast[st.id]
             if (!broken && (u == null || u < WATCH_LEVEL) && fm == null) continue
-            val prof = Profiles.season(state, if (st.kind == StationKind.SECONDARY) st.id else null)
-            val months = if (st.kind == StationKind.INFEED) emptyList() else prof.overloadMonths
+            val prof = if (!withTimes || st.kind == StationKind.INFEED) null else Profiles.season(state, if (st.kind == StationKind.SECONDARY) st.id else null)
+            val months = prof?.overloadMonths.orEmpty()
             out += Bottleneck(
                 BottleneckKind.TRAFO, "Trafo ${st.name}", if (broken) null else u, broken, fm,
                 stationId = st.id, fixes = if (broken) emptyList() else stationFixes(state, st),
-                criticalMonths = months, criticalHour = if (months.isEmpty()) null else prof.peakHour[prof.worstMonth],
+                criticalMonths = months, criticalHour = if (prof == null || months.isEmpty()) null else prof.peakHour[prof.worstMonth],
             )
         }
         return out.sortedByDescending { it.severity }

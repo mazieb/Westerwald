@@ -4,11 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,9 +36,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mazieb.westerwald.game.Adequacy
+import io.github.mazieb.westerwald.game.AdequacyCheck
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.Generation
 import io.github.mazieb.westerwald.game.Horizon
@@ -80,6 +85,7 @@ fun AnalysisMenu(state: GameState) {
     var scope by remember { mutableStateOf<String?>(null) }
     var time by remember { mutableStateOf(TimePick()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AdequacyPanel(state)
         ScopeChips(state, scope) { scope = it; time = time.copy(at = null) }
         TimeChips(time) { time = it }
         LoadPanel(state, scope, time) { time = it }
@@ -93,6 +99,73 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
     verticalArrangement = Arrangement.spacedBy(6.dp), content = content,
 )
+
+private data class Share(val label: String, val color: Color, val value: Double)
+
+/** Ampel für Stunden, Tage und Monate: Passen Erzeugung und Speicher zum Bedarf? */
+@Composable
+private fun AdequacyPanel(state: GameState) = Panel {
+    val rows = remember(state) { AdequacyCheck.all(state) }
+    Text("Passt alles zusammen?", style = MaterialTheme.typography.titleSmall)
+    Text("Der volle Balken ist dein Bedarf. Die Farben zeigen, womit du ihn im Winter decken kannst.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    rows.forEach { AdequacyRow(it) }
+    Text("Gesamtnetz mit intakten Anlagen und Beispielwetter.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdequacyRow(a: Adequacy) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    fun amount(v: Double) = if (a.horizon == Horizon.SHORT) Texts.power(v.roundToInt()) else Texts.energy(v)
+    val (verdict, color) = when {
+        a.gap > 0.02 * a.need -> "reicht nicht" to Bp.Bad
+        !a.covered -> "nur mit Überlandnetz" to Bp.Warn
+        else -> "passt" to Bp.Ok
+    }
+    Text(
+        when (a.horizon) {
+            Horizon.SHORT -> "Stunden: Spitze am Wintertag"
+            Horizon.MEDIUM -> "Tage: vier Tage Dunkelflaute"
+            Horizon.LONG -> "Monate: das Winterhalbjahr"
+        },
+        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp),
+    )
+    Text("Bedarf ${amount(a.need)}: $verdict", style = MaterialTheme.typography.bodySmall, color = color)
+    val shares = listOf(
+        Share("Kraftwerke", sourceColor(Source.FOSSIL), a.plants), Share("Wind und Sonne", sourceColor(Source.WIND), a.renewable),
+        Share("Speicher", sourceColor(Source.STORAGE), a.storage), Share("Überlandnetz", sourceColor(Source.GRID), a.grid), Share("fehlt", Bp.Disabled, a.gap),
+    ).filter { it.value >= 0.005 * a.need }
+    Row(Modifier.fillMaxWidth().height(14.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        shares.forEach { Box(Modifier.weight((it.value / a.need).toFloat()).fillMaxHeight().background(it.color, RoundedCornerShape(2.dp))) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        shares.forEach { LegendDot(it.color, "${it.label} ${amount(it.value)}") }
+    }
+    adequacyAdvice(a).forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = Bp.Text) }
+}
+
+private fun adequacyAdvice(a: Adequacy): List<String> = buildList {
+    a.addKw?.let { kw ->
+        val size = Texts.power(kw)
+        add(when (a.horizon) {
+            Horizon.SHORT -> "Ohne Überlandnetz fehlt Leistung: etwa $size ${a.addType.label} oder ein regelbares Kraftwerk."
+            Horizon.MEDIUM -> "Ohne Überlandnetz fehlt Vorrat: etwa $size ${a.addType.label} (oder Gas, Erdwärme). Batterien sind nach wenigen Stunden leer."
+            Horizon.LONG -> "Ohne Überlandnetz fehlt Energie: etwa $size ${a.addType.label} mehr."
+        })
+    }
+    val use = a.storageUse?.let { (it * 100).roundToInt() }
+    val many = a.surplusKwh > (if (a.horizon == Horizon.SHORT) a.need else 0.05 * a.need)
+    when (a.horizon) {
+        Horizon.SHORT -> {
+            if (use != null) add("Deine Speicher werden am besten Tag zu $use % genutzt." + if (use < 40) " Sie sind größer als nötig, mehr Wind und Sonne würde sie füllen." else "")
+            if (many) add("An sonnigen oder windigen Tagen bleiben ${Texts.energy(a.surplusKwh)} übrig." + if (use == null || use >= 40) " Mehr Speicher könnten sie aufnehmen." else "")
+        }
+        Horizon.MEDIUM -> Unit
+        Horizon.LONG -> when {
+            use != null -> add("Der Überschuss füllt den Saisonspeicher zu $use %." + if (use < 60) " Dafür fehlen noch Wind und Sonne." else "")
+            many -> add("Im Jahr bleiben ${Texts.energy(a.surplusKwh)} übrig. Ein Saisonspeicher rettet davon rund ein Drittel in den Winter.")
+        }
+    }
+}
 
 private fun scopeName(state: GameState, scope: String?) = scope?.let { state.station(it)?.name } ?: "Gesamtnetz"
 

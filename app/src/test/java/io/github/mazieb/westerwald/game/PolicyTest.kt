@@ -106,6 +106,25 @@ class PolicyTest {
         assertTrue(Planner.forecast(sparsam, 48).last().demandKw < normal)
     }
 
+    @Test fun forecastCountsLocalPlantsAndRunningUpgrades() {
+        val uw = fresh().stations.first { it.kind == StationKind.SUBSTATION }
+        // Der Verbrauch ist größer als das Umspannwerk, eigene Kraftwerke dahinter gleichen es aus.
+        val s = fresh().copy(stations = fresh().stations.map { if (it.id == uw.id) it.copy(transformerKw = 5_000) else it })
+        assertNotNull(Planner.firstSubstationOverload(Planner.forecast(s, 36)))
+        fun plant(t: PlantType) = s.copy(plants = s.plants + Plant(9000, t, uw.id, 12_000, uw.x, uw.y))
+        assertNull(Planner.firstSubstationOverload(Planner.forecast(plant(PlantType.BIOGAS), 36)))
+        // Gas speist auf der 110-kV-Seite ein und entlastet das Umspannwerk nicht.
+        assertNotNull(Planner.firstSubstationOverload(Planner.forecast(plant(PlantType.GAS), 36)))
+        val building = s.copy(projects = listOf(Project(1, BuildOrder.UpgradeTransformer(uw.id, 20_000), 3, 1.0)))
+        val points = Planner.forecast(building, 36)
+        assertEquals(points[2].substationKw + 20_000, points[3].substationKw)
+        assertTrue(points.drop(3).none { it.netKw > it.substationKw })
+        // Eine Dunkelflaute trifft Wind, aber nur im Winter.
+        val windy = Planner.forecast(plant(PlantType.WIND), 12)
+        assertTrue(windy.first { it.month % 12 == 0 }.let { it.lullNetKw > it.netKw })
+        assertTrue(windy.first { it.month % 12 == 6 }.let { it.lullNetKw == it.netKw })
+    }
+
     @Test fun stationOverloadsListsSmallTransformersFirst() {
         val list = Planner.stationOverloads(fresh(), 48)
         assertTrue(list.isNotEmpty())

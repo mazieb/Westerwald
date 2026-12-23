@@ -56,6 +56,22 @@ class BottleneckTest {
         assertTrue(list.filter { it.kind == BottleneckKind.TRAFO }.any { b -> b.fixes.any { (it.order as? BuildOrder.BuildPlant)?.type == PlantType.BATTERY } })
     }
 
+    @Test fun linesAreDoubledAndListedOnlyOnce() {
+        val s = fresh().copy(budgetMio = 500.0)
+        val l = s.lines.first { it.voltage == Voltage.MV }
+        val report = GameEngine.endMonth(s, noFailures()).report.copy(lineUtilization = s.lines.associate { it.id to if (it.id == l.id) 1.0 else 0.1 })
+        val list = Bottlenecks.analyze(s, report)
+        val fix = list.first { it.lineId == l.id }.fixes.single()
+        assertEquals(BuildOrder.UpgradeLine(l.id, l.capacityKw), fix.order)
+        val picks = Bottlenecks.criticalUpgrades(s, list)
+        assertTrue(fix in picks)
+        assertTrue(Advisor.advise(s, report).any { it.bottlenecks && "Flasch" in it.text })
+        var after = s
+        for (p in picks) after = (GameEngine.place(after, p.order) as PlaceResult.Placed).state
+        assertEquals(picks.size, after.projects.size)
+        assertTrue(Bottlenecks.criticalUpgrades(after, Bottlenecks.analyze(after, report)).isEmpty())
+    }
+
     @Test fun brokenPartsComeFirst() {
         val s0 = fresh()
         val l = s0.lines.first()

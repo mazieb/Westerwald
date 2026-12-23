@@ -5,7 +5,7 @@ import java.util.Locale
 enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, AGING, FEE, ANGER, MONEY, OK }
 
 /** Ein Hinweis des Beraters. Beim Antippen springt die Karte zur Station oder Leitung. */
-data class Advice(val kind: AdviceKind, val text: String, val stationId: String? = null, val lineId: Int? = null)
+data class Advice(val kind: AdviceKind, val text: String, val stationId: String? = null, val lineId: Int? = null, /** Führt ins Menü Netz › Engpässe. */ val bottlenecks: Boolean = false)
 
 /**
  * Sagt dem Spieler, was gerade am wichtigsten ist: Defekte, Stromausfälle mit Ursache,
@@ -38,16 +38,13 @@ object Advisor {
         }
 
         if (report != null) {
-            val trafoUtil = report.transformerUtilization
-            val covered = mutableSetOf<String>()
 
             // 2. Stromausfälle mit Ursache. Derselbe Text steht unter Netz › Engpässe.
             for (o in Outages.analyze(state, report)) {
                 val broken = o.cause == OutageCause.BROKEN
-                val open = state.lines.any { it.id == o.lineId && it.outageMonthsLeft > 0 } || state.stations.any { it.id == o.causeStationId && it.outageMonthsLeft > 0 }
+                val stillDown = state.lines.any { it.id == o.lineId && it.outageMonthsLeft > 0 } || state.stations.any { it.id == o.causeStationId && it.outageMonthsLeft > 0 }
                 // Ist das defekte Teil noch defekt, steht es schon bei den Reparaturen.
-                if (broken && open && out.any { it.kind == AdviceKind.REPAIR && (it.lineId ?: it.stationId) == (o.lineId ?: o.causeStationId) }) continue
-                o.causeStationId?.let { covered += it }
+                if (broken && stillDown && out.any { it.kind == AdviceKind.REPAIR && (it.lineId ?: it.stationId) == (o.lineId ?: o.causeStationId) }) continue
                 val where = when (o.stationIds.size) {
                     0 -> "im Umland"
                     1 -> "bei ${name(o.stationIds.first())}"
@@ -57,12 +54,15 @@ object Advisor {
                     stationId = if (o.lineId != null) null else o.stationIds.firstOrNull() ?: o.causeStationId, lineId = o.lineId)
             }
 
-            // 3. Volle und fast volle Trafos
-            for ((id, u) in trafoUtil.entries.sortedByDescending { it.value }) {
-                val st = state.station(id) ?: continue
-                if (id in covered) continue
-                if (u >= 0.999) out += Advice(AdviceKind.OVERLOAD, "Trafo ${name(id)} ist voll. Ausbauen, sonst gibt es Ausfälle!", stationId = id)
-                else if (u >= 0.85) out += Advice(AdviceKind.OVERLOAD, "Trafo ${name(id)} ist zu ${(u * 100).toInt()} % ausgelastet. Der Bedarf wächst: bald ausbauen.", stationId = id)
+            // 3. Flaschenhälse, an denen noch nicht gebaut wird
+            val open = Bottlenecks.analyze(state, report, withTimes = false).filter { !it.broken && !Bottlenecks.inProgress(state, it) }
+            open.firstOrNull()?.let { worst ->
+                val how = when {
+                    worst.forecastMonth != null && (worst.util ?: 0.0) < 0.85 -> "wird bald zu klein"
+                    else -> "${((worst.util ?: 0.0) * 100).toInt()} % ausgelastet"
+                }
+                val count = if (open.size == 1) "1 Flaschenhals" else "${open.size} Flaschenhälse"
+                out += Advice(AdviceKind.OVERLOAD, "$count gefunden, am engsten: ${worst.title}, $how. Hier tippen zum Ausbauen (Netz › Engpässe).", bottlenecks = true)
             }
 
             // 4. Gebühren

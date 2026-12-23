@@ -304,6 +304,18 @@ class GameScreenScreenshotTest {
     private class GameEngineResult(val state: GameState, val report: MonthReport)
 
     @Test
+    fun allUpgradesListTheNewProjects() {
+        val (s, report, _) = playedWithHistory(30)
+        show(s.copy(budgetMio = 500.0, news = emptyList()), report, null)
+        composeRule.onNodeWithText("Hier tippen zum Ausbauen", substring = true).assertExists()
+        capture("advisor_bottlenecks")
+        composeRule.onNodeWithText("Hier tippen zum Ausbauen", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Alle kritischen Engpässe ausbauen", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("neue Bauvorhaben", substring = true).assertExists()
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/new_projects.png")
+    }
+
+    @Test
     fun outageIsExplainedInBottlenecks() {
         val r = gridFault()
         show(r.state, r.report, null, menu = Menu.NETWORK)
@@ -376,6 +388,11 @@ class GameScreenScreenshotTest {
             plants = s.plants + listOf(p(9401, PlantType.WIND, 21_000), p(9402, PlantType.BATTERY, 2000), p(9403, PlantType.PUMPED, 10_000), p(9404, PlantType.SEASONAL, 4000)),
         )
         show(state, null, null, menu = Menu.NETWORK, sub = 1)
+        composeRule.onNodeWithText("Passt alles zusammen?").assertIsDisplayed()
+        capture("analysis_check")
+        composeRule.onNodeWithText("Monate: das Winterhalbjahr").performScrollTo()
+        capture("analysis_check_long")
+        composeRule.onNodeWithText("Lastgang: wer verbraucht wann?").performScrollTo()
         capture("analysis_load")
         composeRule.onNodeWithText("Verbrauch (Linie)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("MW geliefert, ", substring = true).assertExists()

@@ -191,6 +191,7 @@ fun GameScreen(
                         onUpgrade = { selectedStation?.let { request = BuildRequest(DialogKind.UPGRADE, it.id) } },
                         onPlace = onPlace,
                         onSelect = ::showOnMap,
+                        onBottlenecks = { sub = 0; menu = Menu.NETWORK },
                     )
                 }
                 if (menu != null) {
@@ -347,7 +348,9 @@ private fun InfoPanel(
     onUpgrade: () -> Unit,
     onPlace: (BuildOrder) -> RejectReason?,
     onSelect: (Selection) -> Unit,
+    onBottlenecks: () -> Unit,
 ) {
+    val advice = remember(state, report) { Advisor.advise(state, report, max = 2) }
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
         Column(
             modifier = Modifier
@@ -357,7 +360,7 @@ private fun InfoPanel(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            AdviceList(Advisor.advise(state, report, max = 2), onSelect)
+            AdviceList(advice, onSelect, onBottlenecks)
             SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
             if (report != null) MonthSummary(state, report)
         }
@@ -601,7 +604,7 @@ private fun RepairButton(state: GameState, order: BuildOrder, label: String, onP
 }
 
 @Composable
-private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit) {
+private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit, onBottlenecks: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("BERATER", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         advice.forEach { a ->
@@ -615,7 +618,7 @@ private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
-                    .let { if (target != null) it.clickable { onSelect(target) } else it }
+                    .let { if (a.bottlenecks) it.clickable(onClick = onBottlenecks) else if (target != null) it.clickable { onSelect(target) } else it }
                     .padding(6.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

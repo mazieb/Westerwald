@@ -23,6 +23,7 @@ import io.github.mazieb.westerwald.game.StationKind as SK
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -90,7 +91,7 @@ fun FixButton(state: GameState, fix: Fix, onPlace: (BuildOrder) -> RejectReason?
     }
 }
 
-/** Zwei einfache Knöpfe zum Verstärken einer Leitung statt Stationen und Regler. */
+/** Einfacher Knopf zum Verstärken einer Leitung statt Stationen und Regler. */
 @Composable
 fun LineUpgradeButtons(state: GameState, line: Line, onPlace: (BuildOrder) -> RejectReason?) {
     Bottlenecks.lineFixes(state, line).forEach { FixButton(state, it, onPlace) }
@@ -183,6 +184,25 @@ fun GridSchematic(state: GameState, report: MonthReport?, onSelectStation: (Stri
     }
 }
 
+/** Übersicht nach dem Sammelauftrag: was gebaut wird, was es kostet und wie lange es dauert. */
+@Composable
+private fun StartedProjects(state: GameState, items: List<Triple<BuildOrder, Double, Int>>, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(if (items.size == 1) "1 neues Bauvorhaben" else "${items.size} neue Bauvorhaben") },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items.forEach { (order, cost, months) ->
+                Column {
+                    Text(Texts.projectName(order, state), style = MaterialTheme.typography.bodySmall, color = Bp.Text)
+                    Text("${Texts.mio(cost)} · fertig in $months Monaten", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                }
+            }
+            Text("Zusammen ${Texts.mio(items.sumOf { it.second })}. Den Fortschritt siehst du unter Bauen › In Bau.", style = MaterialTheme.typography.bodySmall, color = Bp.Text)
+        }
+    },
+    confirmButton = { TextButton(onClick = onClose) { Text("Alles klar") } },
+)
+
 /** Stromausfall im letzten Monat: wer betroffen war, warum, und was hilft. */
 @Composable
 private fun OutageCard(state: GameState, o: Outage, onPlace: (BuildOrder) -> RejectReason?, onShow: (Selection) -> Unit) {
@@ -214,23 +234,26 @@ fun BottleneckMenu(
 ) {
     val list = remember(state, report) { Bottlenecks.analyze(state, report) }
     val outages = remember(state, report) { Outages.analyze(state, report) }
+    var started by remember { mutableStateOf<List<Triple<BuildOrder, Double, Int>>>(emptyList()) }
+    if (started.isNotEmpty()) StartedProjects(state, started) { started = emptyList() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         outages.forEach { OutageCard(state, it, onPlace, onShow) }
         Text(
             "Der Schaltplan zeigt das ganze Netz. Rot ist voll, gelb knapp, grün frei, ein roter Ring heißt Stromausfall. Dicke Linien sind starke Leitungen. Tippe auf eine Station, um sie auf der Karte zu sehen.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
-        val critical = remember(list) { list.filter { !it.broken && ((it.util ?: 0.0) >= 0.9 || it.forecastMonth != null) } }
-        val picks = critical.mapNotNull { b -> b.fixes.firstOrNull { it.order is BuildOrder.UpgradeLine || it.order is BuildOrder.UpgradeTransformer } }
-            .filter { f -> state.projects.none { it.order == f.order || (it.order as? BuildOrder.UpgradeLine)?.lineId == (f.order as? BuildOrder.UpgradeLine)?.lineId && f.order is BuildOrder.UpgradeLine ||
-                (it.order as? BuildOrder.UpgradeTransformer)?.stationId == (f.order as? BuildOrder.UpgradeTransformer)?.stationId && f.order is BuildOrder.UpgradeTransformer } }
+        val picks = remember(state, list) { Bottlenecks.criticalUpgrades(state, list) }
         if (picks.isNotEmpty()) {
             val total = picks.sumOf { GameEngine.orderCost(state, it.order) ?: 0.0 }
             Button(
-                onClick = { picks.forEach { onPlace(it.order) } },
+                onClick = {
+                    // Kosten und Bauzeit gelten zum Zeitpunkt des Auftrags.
+                    val lines = picks.map { Triple(it.order, GameEngine.orderCost(state, it.order) ?: 0.0, GameEngine.buildMonths(state, it.order) ?: 0) }
+                    started = lines.filter { onPlace(it.first) == null }
+                },
                 enabled = total <= state.budgetMio,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Alle kritischen Engpässe ausbauen (${picks.size}, ${Texts.mio(total)})", maxLines = 2) }
+            ) { Text(if (total <= state.budgetMio) "Alle kritischen Engpässe ausbauen (${picks.size}, ${Texts.mio(total)})" else "Alle kritischen Engpässe ausbauen: Geld fehlt (${picks.size}, ${Texts.mio(total)})", maxLines = 2) }
         }
         GridSchematic(state, report, onSelectStation = { onShow(Selection.OfStation(it)) })
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

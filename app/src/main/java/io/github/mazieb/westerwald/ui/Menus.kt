@@ -603,9 +603,9 @@ private fun PlantLifeCard(state: GameState, p: Plant, onPlace: (BuildOrder) -> R
 fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Boolean) -> Unit, onMeasure: (Measure) -> RejectReason?, onRestart: () -> Unit = {}) {
     val m = state.metrics
     val a = m.attractiveness
-    val forecast = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.forecast(state, 36) }
+    val forecast = remember(state) { Planner.forecast(state, 36) }
     val overload = Planner.firstSubstationOverload(forecast)
-    val stationOver = remember(state.policy, state.month, state.stations, state.trendKw) { Planner.stationOverloads(state, 36) }
+    val stationOver = remember(state) { Planner.stationOverloads(state, 36) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (state.zoneOffer) {
@@ -754,12 +754,17 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                     yLabel = { String.format(Locale.GERMANY, "%.0f MW", it) },
                     xLabel = { Texts.date(forecast[it].month) },
                 )
-                Text("blau: Last nach Abzug der Dach-PV · grau: Last ohne PV · rot: Leistung der Umspannwerke", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Text("blau: was über die Umspannwerke kommen muss · grau: gesamter Verbrauch · rot: Leistung der Umspannwerke. Die Differenz liefern Dach-PV, Kraftwerke und Speicher vor Ort. Laufende Bauvorhaben sind eingerechnet.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                 Text(
                     if (overload == null) "Die Umspannwerke reichen in der ganzen Vorschau."
                     else "Ab ${Texts.date(overload)} reichen die Umspannwerke nicht mehr. Dann bauen oder Politik ändern.",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (overload == null) Bp.Ok else Bp.Bad,
+                )
+                val lull = forecast.maxOf { it.lullNetKw - it.substationKw }
+                if (overload == null && lull > 0) Text(
+                    "In einer Dunkelflaute kann es eng werden: Dann fehlen im Winter bis zu ${Texts.power(lull)}. Regelbare Kraftwerke, Speicher oder ein größeres Umspannwerk helfen.",
+                    style = MaterialTheme.typography.bodySmall, color = Bp.Warn,
                 )
                 if (stationOver.isNotEmpty()) {
                     val first = stationOver.first()

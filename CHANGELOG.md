@@ -6,15 +6,20 @@ Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://git
 
 **Neu**
 - Netz › Analyse zeigt neben den Verbrauchern jetzt auch die Erzeuger: welche Quelle zu welcher Stunde liefert, wann Speicher laden und wann Strom übrig ist oder fehlt.
+- „Passt alles zusammen?“ unter Netz › Analyse prüft für Stunden, Tage und Monate, ob Kraftwerke und Speicher zum Bedarf passen, und schlägt vor, was fehlt.
+- „Alle kritischen Engpässe ausbauen“ zeigt danach eine Liste der neuen Bauvorhaben.
 - Der Zeitverlauf unter Netz › Engpässe zeigt alle Energieformen, Kraftwerke und Speicher zusammen mit der Trafo-Grenze. Tippe hinein, um die Werte zu einer Stunde zu sehen.
 
 **Verbessert**
 - Netz › Engpässe erklärt jeden Stromausfall: wie viel fehlte, welche Orte betroffen waren, woran es lag und was hilft.
 - Der Berater fasst einen Ausfall in einer Meldung zusammen, statt jede Station einzeln zu nennen.
+- Der Berater meldet gefundene Flaschenhälse. Antippen führt direkt zum Ausbau.
+- Leitungen werden beim Verstärken immer verdoppelt.
 - Der Schaltplan markiert Orte ohne Strom mit einem roten Ring.
 
 **Behoben**
 - Nach einer Störung im Überlandnetz nannte das Spiel die falsche Ursache, und unter Engpässe stand nichts.
+- Die Vorausschau meldete ständig zu kleine Umspannwerke. Jetzt zählen eigene Kraftwerke, Speicher, erforschte Technik und laufende Ausbauten mit.
 - Bei einem Stromausfall zeigte die Eigenversorgung fälschlich bis zu 100 %.
 
 ## v0.7.2

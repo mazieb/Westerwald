@@ -80,30 +80,55 @@ data class ForecastPoint(
     val demandKw: Int,
     /** Erzeugung der Dach-PV in diesem Monat. */
     val pvKw: Int,
-    /** Last abzüglich Dach-PV. */
+    /** Was Kraftwerke und Speicher hinter dem Umspannwerk liefern können. */
+    val localKw: Int,
+    /** Was über die Umspannwerke kommen muss: Last ohne Dach-PV, Kraftwerke und Speicher vor Ort. */
     val netKw: Int,
+    /** Dasselbe in einer Dunkelflaute, die es nur von November bis Februar gibt. */
+    val lullNetKw: Int,
     /** Gesamte Trafo-Leistung der Umspannwerke. */
     val substationKw: Int,
 )
 
 data class StationOverload(val stationId: String, val firstMonth: Int)
 
-/** Vorausschau auf die Last bei der gerade gewählten Politik, ohne Zufall und ohne neue Bauten. */
+/** Vorausschau auf die Last bei der gerade gewählten Politik, ohne Zufall. Laufende Bauvorhaben zählen ab ihrer Fertigstellung. */
 object Planner {
+    private const val LULL = 0.25
+
     /** Kälte- und Hitzewellen gehören nicht in eine Vorausschau. */
     private fun calm(state: GameState) = state.copy(market = state.market.copy(events = emptyMap()))
+
+    /** Trafo mit erforschter Technik und den Ausbauten, die in [ahead] Monaten fertig sind. */
+    private fun trafoKw(s: GameState, st: Station, ahead: Int): Int = GameEngine.effTrafoKw(s, st.copy(
+        transformerKw = st.transformerKw + s.projects.filter { it.monthsLeft <= ahead }
+            .sumOf { p -> (p.order as? BuildOrder.UpgradeTransformer)?.takeIf { it.stationId == st.id }?.addKw ?: 0 },
+    ))
+
+    /** Mögliche Einspeisung hinter dem Umspannwerk. Gas und Kohle speisen davor ein. Defekte Anlagen gelten als bald repariert. */
+    private fun localKw(s: GameState, ahead: Int): Double {
+        val sub = StationKind.SUBSTATION
+        fun kw(type: PlantType, capacityKw: Int) = if (Placement.voltage(type, sub) != Voltage.MV) 0.0
+        else capacityKw * GameEngine.avail(s, type) * (if (type == PlantType.SEASONAL) GameEngine.seasonalCharge(s) else 1.0)
+        val gone = s.projects.filter { it.monthsLeft <= ahead }.mapNotNull { (it.order as? BuildOrder.Decommission)?.plantId }.toSet()
+        return s.plants.filter { it.id !in gone }.sumOf { kw(it.type, it.capacityKw) } +
+            s.projects.filter { it.monthsLeft <= ahead }.sumOf { p -> (p.order as? BuildOrder.BuildPlant)?.let { kw(it.type, it.capacityKw) } ?: 0.0 }
+    }
 
     fun forecast(state: GameState, months: Int = 36): List<ForecastPoint> {
         val out = mutableListOf<ForecastPoint>()
         var s = calm(state)
-        repeat(months) {
+        repeat(months) { ahead ->
             val secondary = s.stations.filter { it.kind == StationKind.SECONDARY }
             val ext = s.stations.filter { it.kind == StationKind.SUBSTATION }
             val demand = secondary.sumOf { GameEngine.stationLoadKw(s, it.id) } + ext.sumOf { GameEngine.externalLoadKw(s, it) }
-            val pv = secondary.sumOf { GameEngine.stationPvKw(s, it.id) }
+            fun pv(x: GameState) = secondary.sumOf { GameEngine.stationPvKw(x, it.id) }
+            val local = localKw(s, ahead)
+            val net = (demand - pv(s) - local).coerceAtLeast(0.0)
+            val lull = if (s.monthOfYear in listOf(10, 11, 0, 1)) s.copy(renewFactor = LULL) else s
             out += ForecastPoint(
-                s.month, demand.toInt(), pv.toInt(), (demand - pv).toInt(),
-                ext.sumOf { it.transformerKw },
+                s.month, demand.toInt(), pv(s).toInt(), local.toInt(), net.toInt(),
+                (demand - pv(lull) - localKw(lull, ahead)).coerceAtLeast(0.0).toInt(), ext.sumOf { trafoKw(s, it, ahead) },
             )
             s = GameEngine.advanceTrends(s).copy(month = s.month + 1)
         }
@@ -114,15 +139,15 @@ object Planner {
     fun firstSubstationOverload(points: List<ForecastPoint>): Int? =
         points.firstOrNull { it.netKw > it.substationKw }?.month
 
-    /** Ortsnetzstationen, deren Trafo ohne Ausbau in den nächsten [months] Monaten zu klein wird. */
+    /** Ortsnetzstationen, deren Trafo ohne weiteren Ausbau in den nächsten [months] Monaten zu klein wird. */
     fun stationOverloads(state: GameState, months: Int = 36): List<StationOverload> {
         val result = mutableMapOf<String, Int>()
         var s = calm(state)
         val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
-        repeat(months) {
+        repeat(months) { ahead ->
             for (st in secondary) {
                 if (st.id in result) continue
-                if (GameEngine.stationLoadKw(s, st.id) - GameEngine.stationPvKw(s, st.id) > st.transformerKw) result[st.id] = s.month
+                if (GameEngine.stationLoadKw(s, st.id) - GameEngine.stationPvKw(s, st.id) > trafoKw(s, st, ahead)) result[st.id] = s.month
             }
             s = GameEngine.advanceTrends(s).copy(month = s.month + 1)
         }
