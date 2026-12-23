@@ -436,12 +436,12 @@ fun CostMenu(state: GameState, report: MonthReport?, history: List<MonthReport>,
             )
             val debt = state.debts.sumOf { it.remainingMio }
             Button(onClick = onLoan, enabled = Economy.bankLoanAllowed(state), modifier = Modifier.fillMaxWidth()) {
-                Text(if (Economy.bankLoanAllowed(state)) "Bankkredit: ${Texts.mio(Economy.bankLoanMio(state))} aufnehmen" else "Bankkredit: Schulden zu hoch", maxLines = 1)
+                Text(if (Economy.bankLoanAllowed(state)) "${Texts.mio(Economy.bankLoanMio(state))} leihen" else "Schulden zu hoch", maxLines = 1)
             }
             val amount = Economy.bankLoanMio(state)
             val rate = Economy.loanRate(state, false)
             Text(
-                "Rate ${Texts.mio(GameEngine.annuity(amount, rate, GameEngine.LOAN_MONTHS))} pro Monat für ${GameEngine.LOAN_MONTHS / 12} Jahre, ${Texts.rate(rate)} Zinsen." +
+                "Bankkredit: Rate ${Texts.mio(GameEngine.annuity(amount, rate, GameEngine.LOAN_MONTHS))} pro Monat für ${GameEngine.LOAN_MONTHS / 12} Jahre, ${Texts.rate(rate)} Zinsen." +
                     if (debt > 0) " Offene Schulden: ${m(debt)}." else "",
                 style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
             )

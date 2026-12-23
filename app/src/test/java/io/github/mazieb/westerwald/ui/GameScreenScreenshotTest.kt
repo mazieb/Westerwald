@@ -348,14 +348,14 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Freileitungs-Monitoring").performClick()
         composeRule.onNodeWithText("Erforschen").assertIsDisplayed()
         composeRule.onNodeWithText("Stand heute: im Einsatz").assertIsDisplayed()
-        capture("tech_detail")
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/tech_detail.png")
     }
 
     @Test
     fun menuCostsMarkets() {
         val (state, report, history) = playedWithHistory(30) { it.copy(budgetMio = 20.0) }
         show(state, report, null, menu = Menu.COSTS, history = history)
-        composeRule.onNodeWithText("Löhne (Start = 100)").performScrollTo()
+        composeRule.onNodeWithText("Gasstrom").performScrollTo()
         capture("menu_markets")
     }
 
