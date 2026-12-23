@@ -304,7 +304,7 @@ private fun BuildDialog(
     val cost = GameEngine.orderCost(state, order)
     val months = GameEngine.buildMonths(state, order) ?: 0
     val valid = cost != null
-    val affordable = valid && (upfrontMio ?: cost!!) <= state.budgetMio
+    val affordable = valid && (upfrontMio ?: cost) <= state.budgetMio
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -312,7 +312,7 @@ private fun BuildDialog(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 content()
                 Text(
-                    text = if (valid) "Kosten: ${Texts.mio(cost!!)} · Bauzeit: $months Monate" else "Kein gültiges Ziel.",
+                    text = if (valid) "Kosten: ${Texts.mio(cost)} · Bauzeit: $months Monate" else "Kein gültiges Ziel.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = if (affordable || valid && !needsMoney) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 8.dp),

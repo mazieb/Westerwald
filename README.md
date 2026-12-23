@@ -38,7 +38,7 @@ Meldet Android einen Konflikt, wurde die installierte Version anders signiert. D
 
 ## Entwickeln
 
-Du brauchst Java 17 und das Android SDK 35.
+Du brauchst Java 17 und das Android SDK 37.1.
 
 | Zweck | Befehl |
 |---|---|

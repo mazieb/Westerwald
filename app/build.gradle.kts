@@ -7,7 +7,12 @@ plugins {
 
 android {
     namespace = "io.github.mazieb.westerwald"
-    compileSdk = 37
+    // Nur zum Übersetzen. Das Verhalten der App bestimmt targetSdk.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.mazieb.westerwald"
@@ -53,9 +58,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    lint {
-        textReport = true
     }
     buildFeatures {
         compose = true
