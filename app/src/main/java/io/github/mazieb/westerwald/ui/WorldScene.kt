@@ -62,8 +62,10 @@ class WorldScene(state: GameState, map: MapData, terrain: Terrain, density: Floa
         // Etwas Rand, damit beim Verschieben nicht sofort eine Lücke entsteht.
         val margin = if (view.widthPx * view.heightPx > 3_000_000) 1.12f else 1.3f
         val t = view.copy(widthPx = view.widthPx * quality * margin, heightPx = view.heightPx * quality * margin, pxPerM = view.pxPerM * quality)
+        val began = android.os.SystemClock.elapsedRealtime()
         val bitmap = Bitmap.createBitmap(t.widthPx.roundToInt().coerceAtLeast(1), t.heightPx.roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         still.paint(AndroidInk(android.graphics.Canvas(bitmap)), t)
+        android.util.Log.i("Westerwald", "Landschaft ${bitmap.width}x${bitmap.height} in ${android.os.SystemClock.elapsedRealtime() - began} ms")
         return WorldFrame(bitmap.asImageBitmap(), t)
     }
 }

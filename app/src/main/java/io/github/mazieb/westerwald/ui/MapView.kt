@@ -454,7 +454,7 @@ fun MapView(
         for (st in state.stations) {
             val show = when (st.kind) {
                 StationKind.INFEED, StationKind.SUBSTATION -> true
-                StationKind.SECONDARY -> mPerDp <= 7f
+                StationKind.SECONDARY -> mPerDp <= if (scene != null) 2.8f else 7f
             }
             if (!show) continue
             val short = st.name.removePrefix("ONS ")
@@ -464,7 +464,8 @@ fun MapView(
             drawLabel(textMeasurer, p.name ?: p.type.label, Offset(t.screenX(p.x), t.screenY(p.x, p.y)), 12 * dp, Bp.TextDim)
         }
 
-        drawOverlay(textMeasurer, t, mPerDp, dp, map.attribution.substringBefore(" Ortsnetzstationen") + if (scene != null) " Höhen: Terrain Tiles (SRTM, EU-DEM)." else "", scene != null)
+        if (scene != null && frame == null) drawLabel(textMeasurer, "Die Landschaft wird gemalt …", Offset(size.width / 2f, size.height / 2f), 0f, Bp.Text)
+        drawOverlay(textMeasurer, t, mPerDp, dp, map.attribution.substringBefore(" Ortsnetzstationen") + if (scene != null) " Höhen: SRTM, EU-DEM." else "", scene != null)
     }
 }
 

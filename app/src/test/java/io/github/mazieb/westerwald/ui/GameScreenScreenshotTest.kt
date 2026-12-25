@@ -517,7 +517,7 @@ class GameScreenScreenshotTest {
             androidx.compose.runtime.CompositionLocalProvider(LocalPaintDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) {
                 WesterwaldTheme {
                     GameScreen(
-                        state = state.copy(news = emptyList()), map = world.map, report = report, selection = selection, onSelect = {}, onEndMonth = {},
+                        state = state.copy(news = emptyList()), map = world.map, report = report?.copy(news = emptyList()), selection = selection, onSelect = {}, onEndMonth = {},
                         onFeeChange = {}, onPlace = { null }, onRestart = {}, focus = focus,
                     )
                 }

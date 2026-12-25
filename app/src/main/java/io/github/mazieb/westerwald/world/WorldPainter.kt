@@ -61,7 +61,8 @@ class WorldPainter(
         val season = seasonTint()
         // Spalte für Spalte von vorn nach hinten: Hügel verdecken, was dahinter liegt.
         val far = 260 * t.pxPerM / step
-        for (cx in 0 until w) {
+        // Die Spalten sind unabhängig: alle Prozessorkerne rechnen mit.
+        java.util.stream.IntStream.range(0, w).parallel().forEach { cx ->
             val x = t.worldX(cx * step.toFloat())
             var top = h
             var j = h + far.toInt()
@@ -82,7 +83,7 @@ class WorldPainter(
     }
 
     private fun seasonTint(): Pair<Int, Float> = when (land.month) {
-        11, 0, 1 -> 0xFFF2F6F7.toInt() to 0.42f
+        11, 0, 1 -> 0xFFF1F6FA.toInt() to 0.68f
         2 -> 0xFFCBD98A.toInt() to 0.15f
         3, 4 -> 0xFF8FDB5A.toInt() to 0.18f
         8, 9 -> 0xFFE0B050.toInt() to 0.16f
@@ -231,7 +232,7 @@ class WorldPainter(
         val green = if (conifer) Hue.mix(0xFF2F6E4A.toInt(), 0xFF3F8553.toInt(), k) else when (land.month) {
             8, 9 -> Hue.mix(0xFFD98A36.toInt(), 0xFFA9B347.toInt(), k)
             10 -> Hue.mix(0xFFA8683A.toInt(), 0xFF8A7B4A.toInt(), k)
-            11, 0, 1 -> Hue.mix(0xFF9AA08A.toInt(), 0xFFC9CFC4.toInt(), k)
+            11, 0, 1 -> Hue.mix(0xFF9FB09A.toInt(), 0xFFB9C3B4.toInt(), k)
             2, 3 -> Hue.mix(0xFF8CC85A.toInt(), 0xFF6DB350.toInt(), k)
             else -> Hue.mix(0xFF5DA348.toInt(), 0xFF84C055.toInt(), k)
         }
@@ -248,7 +249,7 @@ class WorldPainter(
             ink.poly(Hue.shade(c, 0.86f + i * 0.08f), x - half, base, x + half, base, x, tip)
             ink.poly(Hue.shade(c, 1.12f + i * 0.08f), x - half, base, x - half * 0.1f, base, x, tip)
         }
-        if (land.month in listOf(11, 0, 1)) ink.poly(0xD0FFFFFF.toInt(), x - s * 0.1f, y - s * 0.84f, x + s * 0.1f, y - s * 0.84f, x, y - s * 1.12f)
+        if (land.month in listOf(11, 0, 1) && b < 0.2f) for (i in 0..2) { val top = y - s * (0.58f + i * 0.27f); val q = s * (0.13f - i * 0.02f); ink.poly(0xE8F4F9FA.toInt(), x - q, top + s * 0.19f, x + q * 0.5f, top + s * 0.15f, x, top) }
     }
 
     private fun broadleaf(ink: Ink, x: Float, y: Float, s: Float, k: Float, b: Float) {
@@ -257,7 +258,8 @@ class WorldPainter(
         ink.poly(0xFF7A5B3E.toInt(), x - s * 0.05f, y, x + s * 0.05f, y, x + s * 0.04f, y - s * 0.4f, x - s * 0.04f, y - s * 0.4f)
         ink.oval(x, y - s * 0.52f, s * 0.37f, s * 0.34f, Hue.shade(c, 0.84f))
         ink.oval(x - s * 0.05f, y - s * 0.6f, s * 0.29f, s * 0.26f, c)
-        ink.oval(x - s * 0.11f, y - s * 0.68f, s * 0.15f, s * 0.12f, Hue.shade(c, 1.18f))
+        if (land.month in listOf(11, 0, 1) && b < 0.2f) ink.oval(x - s * 0.07f, y - s * 0.65f, s * 0.25f, s * 0.19f, 0xFFF3F8F8.toInt())
+        else ink.oval(x - s * 0.11f, y - s * 0.68f, s * 0.15f, s * 0.12f, Hue.shade(c, 1.18f))
     }
 
     private fun deadTree(ink: Ink, x: Float, y: Float, s: Float, k: Float) {
@@ -363,6 +365,7 @@ class WorldPainter(
             l.garden && k < 0.45f -> 0xFF6FB255.toInt()
             else -> ROOFS[((k * 7.3f) % 1f * ROOFS.size).toInt()]
         }
+        if (land.month in listOf(11, 0, 1)) roofC = Hue.mix(roofC, 0xFFF4F8FA.toInt(), 0.5f)
         if (l.blight > 0.02f || l.empty) {
             val g = if (l.empty) 0.9f else min(0.75f, l.blight * 1.2f)
             wallC = Hue.mix(wallC, 0xFF8B857C.toInt(), g); roofC = Hue.mix(roofC, 0xFF57524D.toInt(), g)
