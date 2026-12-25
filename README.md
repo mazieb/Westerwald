@@ -70,6 +70,7 @@ Ein Level neu erzeugen (braucht Internet, überschreibt die Datei):
 pip install -r tools/requirements.txt
 python tools/import_overture.py --out app/src/main/assets/levels/goldhausen.json
 python tools/tighten_level.py app/src/main/assets/levels/goldhausen.json
+python tools/import_terrain.py app/src/main/assets/levels/goldhausen.json app/src/main/assets/levels/goldhausen-terrain.json
 ```
 
 ## Veröffentlichen
@@ -89,6 +90,7 @@ Für F-Droid sind die Texte unter `fastlane/` vorbereitet. Eingereicht ist die A
 ## Lizenz und Daten
 
 - Code: [GPL-3.0-or-later](LICENSE)
-- Kartendaten: [Overture Maps Foundation](https://overturemaps.org/), überwiegend © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, [ODbL](https://opendatacommons.org/licenses/odbl/). Die Leveldatei ist daraus abgeleitet und steht ebenfalls unter der ODbL.
+- Kartendaten: [Overture Maps Foundation](https://overturemaps.org/), überwiegend © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, [ODbL](https://opendatacommons.org/licenses/odbl/). Die Leveldateien sind daraus abgeleitet und stehen ebenfalls unter der ODbL.
+- Höhen: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) auf AWS Open Data, u. a. aus SRTM (NASA/USGS) und EU-DEM (Europäische Union, Copernicus). [Alle Quellen](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
 Preise, Bauzeiten und Wirkungen sind für den Spielfluss vereinfacht und keine Prognosen.

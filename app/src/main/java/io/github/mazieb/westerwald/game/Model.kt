@@ -477,6 +477,8 @@ class MapData(
     val hvBackdrop: List<DoubleArray>,
     val buildings: List<Building>,
     val attribution: String,
+    /** Relief und Wald für die Landschaftskarte. Ohne sie gibt es nur den Schaltplan. */
+    val terrain: io.github.mazieb.westerwald.world.Terrain? = null,
 )
 
 data class LevelConfig(

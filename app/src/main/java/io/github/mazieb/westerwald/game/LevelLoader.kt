@@ -11,7 +11,7 @@ object LevelLoader {
         BuildingType.INDUSTRIAL, BuildingType.FARM, BuildingType.OTHER,
     )
 
-    fun parse(text: String): LevelConfig {
+    fun parse(text: String, terrain: String? = null): LevelConfig {
         val root = JSONObject(text)
         require(root.getInt("version") == 1) { "Unbekannte Level-Version" }
 
@@ -107,6 +107,7 @@ object LevelLoader {
             },
             buildings = buildings,
             attribution = root.getString("attribution"),
+            terrain = terrain?.let { io.github.mazieb.westerwald.world.Terrain.parse(it, bounds(root.getJSONObject("overview"))) },
         )
         val rules = root.getJSONObject("rules")
         return LevelConfig(

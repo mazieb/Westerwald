@@ -22,7 +22,8 @@ class MainActivity : ComponentActivity() {
                 val assets = LocalContext.current.applicationContext.assets
                 val viewModel: GameViewModel = viewModel(
                     factory = GameViewModel.factory(SaveStore(File(filesDir, "spielstand.json"))) {
-                        LevelLoader.parse(assets.open("levels/goldhausen.json").bufferedReader().use { it.readText() })
+                        fun read(name: String) = assets.open("levels/$name").bufferedReader().use { it.readText() }
+                        LevelLoader.parse(read("goldhausen.json"), read("goldhausen-terrain.json"))
                     },
                 )
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.save() }

@@ -7,6 +7,11 @@ import io.github.mazieb.westerwald.game.Line
 import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.Station
 
+/** Geländehöhe in Metern (schon überhöht) über der Bezugshöhe. */
+fun interface Relief {
+    fun at(x: Double, y: Double): Float
+}
+
 /**
  * Umrechnung zwischen Weltkoordinaten in Metern (x nach Osten, y nach Norden) und Bildschirmpixeln.
  * Der Bildschirmmittelpunkt zeigt auf ([centerX], [centerY]), [pxPerM] ist der Maßstab.
@@ -17,11 +22,17 @@ data class MapTransform(
     val centerX: Double,
     val centerY: Double,
     val pxPerM: Float,
+    /** Blick von schräg oben: staucht die Nord-Süd-Richtung. 1 ist senkrecht von oben. */
+    val tilt: Float = 1f,
+    /** Hebt Punkte auf Hügeln an. Null ist eine flache Karte. */
+    val relief: Relief? = null,
 ) {
     fun screenX(x: Double): Float = ((x - centerX) * pxPerM + widthPx / 2f).toFloat()
-    fun screenY(y: Double): Float = ((centerY - y) * pxPerM + heightPx / 2f).toFloat()
+    fun screenY(y: Double): Float = ((centerY - y) * pxPerM * tilt + heightPx / 2f).toFloat()
+    /** Mit Geländehöhe. Für alles, was auf dem Boden steht. */
+    fun screenY(x: Double, y: Double): Float = if (relief == null) screenY(y) else screenY(y) - relief.at(x, y) * pxPerM
     fun worldX(sx: Float): Double = (sx - widthPx / 2f) / pxPerM + centerX
-    fun worldY(sy: Float): Double = centerY - (sy - heightPx / 2f) / pxPerM
+    fun worldY(sy: Float): Double = centerY - (sy - heightPx / 2f) / (pxPerM * tilt)
 
     /** Meter pro dp: der Maßstab für die Detailstufen, unabhängig von der Bildschirmdichte. */
     fun metersPerDp(density: Float): Float = density / pxPerM
@@ -37,9 +48,12 @@ data class MapTransform(
         return copy(
             pxPerM = newScale,
             centerX = wx - (centroidX + panDx - widthPx / 2f) / newScale,
-            centerY = wy + (centroidY + panDy - heightPx / 2f) / newScale,
+            centerY = wy + (centroidY + panDy - heightPx / 2f) / (newScale * tilt),
         )
     }
+
+    /** Dieselbe Ansicht, aber mit dem Ort ([x], [y]) samt Geländehöhe in der Bildmitte. */
+    fun centeredOn(x: Double, y: Double): MapTransform = copy(centerX = x, centerY = y + (relief?.at(x, y) ?: 0f) / tilt)
 
     companion object {
         /** Ansicht, die [bounds] mit etwas Rand vollständig zeigt. */
@@ -69,8 +83,8 @@ fun distanceToPath(path: DoubleArray, t: MapTransform, sx: Float, sy: Float): Fl
     while (i + 3 < path.size) {
         val d = distanceToSegment(
             sx, sy,
-            t.screenX(path[i]), t.screenY(path[i + 1]),
-            t.screenX(path[i + 2]), t.screenY(path[i + 3]),
+            t.screenX(path[i]), t.screenY(path[i], path[i + 1]),
+            t.screenX(path[i + 2]), t.screenY(path[i + 2], path[i + 3]),
         )
         if (d < best) best = d
         i += 2
@@ -81,14 +95,14 @@ fun distanceToPath(path: DoubleArray, t: MapTransform, sx: Float, sy: Float): Fl
 /** Nächste Station innerhalb von [radiusPx]. */
 fun hitStation(stations: List<Station>, t: MapTransform, sx: Float, sy: Float, radiusPx: Float): Station? =
     stations
-        .map { it to hypot(t.screenX(it.x) - sx, t.screenY(it.y) - sy) }
+        .map { it to hypot(t.screenX(it.x) - sx, t.screenY(it.x, it.y) - sy) }
         .filter { it.second <= radiusPx }
         .minByOrNull { it.second }
         ?.first
 
 fun hitPlant(plants: List<Plant>, t: MapTransform, sx: Float, sy: Float, radiusPx: Float): Plant? =
     plants
-        .map { it to hypot(t.screenX(it.x) - sx, t.screenY(it.y) - sy) }
+        .map { it to hypot(t.screenX(it.x) - sx, t.screenY(it.x, it.y) - sy) }
         .filter { it.second <= radiusPx }
         .minByOrNull { it.second }
         ?.first

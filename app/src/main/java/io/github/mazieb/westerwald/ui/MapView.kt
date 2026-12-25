@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -156,11 +158,26 @@ fun MapView(
     /** Nur wenn die Karte sichtbar ist, laufen die Animationen. Das spart Akku. */
     animate: Boolean = true,
     layer: LayerGrid? = null,
+    /** Landschaft von schräg oben statt Schaltplan. Braucht Geländedaten. */
+    landscape: Boolean = false,
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var view by remember { mutableStateOf<MapTransform?>(null) }
+    val viewState = remember { mutableStateOf<MapTransform?>(null) }
+    var view by viewState
+    val scene = rememberWorldScene(state, map, landscape, density.density)
+    val frame by rememberWorldFrame(scene, viewState)
+    val tilt = if (scene != null) WORLD_TILT else 1f
+    val relief = remember(map, scene != null) { if (scene != null) map.terrain?.let(::terrainRelief) else null }
+    var seconds by remember { mutableFloatStateOf(0f) }
+    // Beim Umschalten bleibt derselbe Ort in der Mitte.
+    androidx.compose.runtime.LaunchedEffect(relief) {
+        view = view?.let { t ->
+            if (t.relief === relief) t
+            else t.copy(centerY = t.centerY - (t.relief?.at(t.centerX, t.centerY) ?: 0f) / t.tilt, tilt = tilt, relief = relief).let { it.centeredOn(it.centerX, it.centerY) }
+        }
+    }
 
     // Die Animation läuft mit etwa 8 Bildern pro Sekunde statt mit 60 und pausiert, sobald ein Menü die Karte verdeckt
     // oder die App im Hintergrund ist. Die Karte komplett neu zu zeichnen ist der größte Stromverbraucher.
@@ -179,12 +196,14 @@ fun MapView(
     androidx.compose.runtime.LaunchedEffect(animate && resumed) {
         if (animate && resumed) {
             while (true) {
-                phase = (System.currentTimeMillis() % 2400L) / 2400f
+                val now = System.currentTimeMillis()
+                phase = (now % 2400L) / 2400f
+                seconds = (now % 3_600_000L) / 1000f
                 kotlinx.coroutines.delay(125)
             }
         }
     }
-    val currentState by rememberUpdatedState(state)
+    val currentState by rememberUpdatedState(scene?.shown ?: state)
     val currentSelect by rememberUpdatedState(onSelect)
     val currentView by rememberUpdatedState(view)
 
@@ -192,7 +211,7 @@ fun MapView(
         val j = jumpTo
         val t = view
         if (j != null && t != null) {
-            view = MapTransform(t.widthPx, t.heightPx, j.x, j.y, density.density / j.metersPerDp)
+            view = t.copy(pxPerM = density.density / j.metersPerDp).centeredOn(j.x, j.y)
         }
     }
 
@@ -208,9 +227,9 @@ fun MapView(
                 if (it.width > 0 && it.height > 0) {
                     val old = view
                     view = if (old == null && focus != null) {
-                        MapTransform(it.width.toFloat(), it.height.toFloat(), focus.x, focus.y, density.density / focus.metersPerDp)
+                        MapTransform(it.width.toFloat(), it.height.toFloat(), focus.x, focus.y, density.density / focus.metersPerDp, tilt, relief).centeredOn(focus.x, focus.y)
                     } else if (old == null) {
-                        MapTransform.fit(map.core, it.width.toFloat(), it.height.toFloat(), 16 * density.density)
+                        MapTransform.fit(map.core, it.width.toFloat(), it.height.toFloat(), 16 * density.density).copy(tilt = tilt, relief = relief).let { t -> t.centeredOn(t.centerX, t.centerY) }
                     } else {
                         old.copy(widthPx = it.width.toFloat(), heightPx = it.height.toFloat())
                     }
@@ -223,7 +242,7 @@ fun MapView(
                     val mPerDp = t.metersPerDp(density.density)
                     val touch = 22 * density.density
                     val settlement = if (mPerDp <= SETTLEMENTS_VISIBLE) s.settlements.firstOrNull {
-                        kotlin.math.hypot(t.screenX(it.x) - tap.x, t.screenY(it.y) - tap.y) <= touch * 0.7f
+                        kotlin.math.hypot(t.screenX(it.x) - tap.x, t.screenY(it.x, it.y) - tap.y) <= touch * 0.7f
                     } else null
                     val plant = hitPlant(s.plants.filter { it.type != PlantType.SOLAR || mPerDp <= MapLod.ROOFTOP_PLANTS }, t, tap.x, tap.y, touch * 0.7f)
                     val stations = s.stations.filter { it.kind != StationKind.SECONDARY || mPerDp <= MapLod.MV_VISIBLE }
@@ -246,15 +265,21 @@ fun MapView(
                 }
             },
     ) {
-        drawRect(Bp.Background)
+        drawRect(if (scene != null) Color(0xFF8FBF5A) else Bp.Background)
         val t = view ?: return@Canvas
         if (size.width == 0 || size.height == 0) return@Canvas
         val dp = density.density
         val mPerDp = t.metersPerDp(dp)
         val minor = mPerDp <= MapLod.STREETS_MINOR
         val bld = mPerDp <= MapLod.BUILDINGS_VISIBLE
+        @Suppress("NAME_SHADOWING")
+        val state = scene?.shown ?: state
         val stationsById = state.stations.associateBy { it.id }
 
+        if (scene != null) {
+            frame?.let { drawWorld(it, t) }
+            drawIntoCanvas { scene.live.animate(io.github.mazieb.westerwald.world.AndroidInk(it.nativeCanvas), t, seconds) }
+        } else {
         drawGrid(t, dp)
         for (area in map.landuse) fillPolygon(area.xy, t, landuseColor(area.kind))
 
@@ -275,16 +300,18 @@ fun MapView(
         if (bld) {
             for (b in map.buildings) {
                 val sx = t.screenX(b.x)
-                val sy = t.screenY(b.y)
+                val sy = t.screenY(b.x, b.y)
                 if (sx < -40 || sy < -40 || sx > size.width + 40 || sy > size.height + 40) continue
                 if (mPerDp <= MapLod.LV_LINKS && b.stationId != null && b.peakKw > 0) {
                     val st = stationsById[b.stationId]
                     if (st != null) {
-                        drawLine(Bp.Lv.copy(alpha = 0.28f), Offset(sx, sy), Offset(t.screenX(st.x), t.screenY(st.y)), 0.8f * dp)
+                        drawLine(Bp.Lv.copy(alpha = 0.28f), Offset(sx, sy), Offset(t.screenX(st.x), t.screenY(st.x, st.y)), 0.8f * dp)
                     }
                 }
                 fillBuilding(b.x, b.y, b.width, b.height, b.angleDeg, t, buildingColor(b.type), dp)
             }
+        }
+
         }
 
         // Kartenebene: ein Feld je Hektar
@@ -293,9 +320,9 @@ fun MapView(
             val gap = if (side > 8 * dp) 1f * dp else 0f
             for (cell in g.cells) {
                 val x = t.screenX(cell.x)
-                val y = t.screenY(cell.y) - side
+                val y = t.screenY(cell.x + MapLayers.CELL_M / 2, cell.y) - side * t.tilt
                 if (x > size.width || y > size.height || x + side < 0 || y + side < 0) continue
-                drawRect(layerColor(g.layer, g.layer.step(cell.value)).copy(alpha = if (bld) 0.5f else 0.72f), Offset(x, y), Size(side - gap, side - gap))
+                drawRect(layerColor(g.layer, g.layer.step(cell.value)).copy(alpha = if (bld) 0.5f else 0.72f), Offset(x, y), Size(side - gap, side * t.tilt - gap))
             }
         }
 
@@ -315,6 +342,7 @@ fun MapView(
                 }
                 val width = (if (voltage == Voltage.HV) 3f else 2f) * dp
                 if (selection == Selection.OfLine(line.id)) polyline(line.path, t, Bp.Accent.copy(alpha = 0.35f), width + 9 * dp)
+                if (scene != null) polyline(line.path, t, Color(0xB0203038), width + 2.4f * dp)
                 polyline(line.path, t, color, width, if (out) PathEffect.dashPathEffect(floatArrayOf(8f * dp, 6f * dp)) else null)
                 if (!out && (util ?: 0.0) > 0.05) {
                     // Strom fließt: wandernde Lichtpunkte, bei hoher Last dichter
@@ -331,19 +359,19 @@ fun MapView(
             val b = stationsById[o.to] ?: continue
             drawLine(
                 Bp.Accent.copy(alpha = 0.85f),
-                Offset(t.screenX(a.x), t.screenY(a.y)), Offset(t.screenX(b.x), t.screenY(b.y)),
+                Offset(t.screenX(a.x), t.screenY(a.x, a.y)), Offset(t.screenX(b.x), t.screenY(b.x, b.y)),
                 2.5f * dp, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * dp, 7f * dp)),
             )
         }
 
-        drawSettlements(state, t, mPerDp, dp, phase, selection, stationsById, size.width, size.height)
+        drawSettlements(state, t, mPerDp, dp, phase, selection, stationsById, size.width, size.height, scene == null)
 
         // Stationen
         val unserved = report?.stations?.filter { it.servedKw < it.demandKw }?.map { it.stationId }?.toSet().orEmpty()
         val trafoUtil = report?.transformerUtilization.orEmpty()
         for (st in state.stations) {
             if (st.kind == StationKind.SECONDARY && mPerDp > MapLod.MV_VISIBLE) continue
-            val c = Offset(t.screenX(st.x), t.screenY(st.y))
+            val c = Offset(t.screenX(st.x), t.screenY(st.x, st.y))
             if (c.x < -60 || c.y < -60 || c.x > size.width + 60 || c.y > size.height + 60) continue
             val selected = selection == Selection.OfStation(st.id)
             val outline = if (st.outageMonthsLeft > 0) Bp.Disabled else trafoUtil[st.id]?.let(::utilizationColor) ?: voltageColor(
@@ -374,7 +402,8 @@ fun MapView(
                     drawCircle(Bp.Mv, 3.2f * dp, Offset(c.x + 2.6f * dp, c.y), style = Stroke(1.4f * dp))
                 }
                 StationKind.SECONDARY -> {
-                    val h = (if (mPerDp < 6) 6f else 4.5f) * dp
+                    val h = (if (scene != null) 4.6f else if (mPerDp < 6) 6f else 4.5f) * dp
+                    if (scene != null) drawRect(Color(0xE0203038), Offset(c.x - h - 2 * dp, c.y - h - 2 * dp), Size(2 * h + 4 * dp, 2 * h + 4 * dp))
                     val mood = state.mood[st.id] ?: 70.0
                     drawRect(moodColor(mood).copy(alpha = 0.85f), Offset(c.x - h, c.y - h), Size(2 * h, 2 * h))
                     drawRect(outline, Offset(c.x - h, c.y - h), Size(2 * h, 2 * h), style = Stroke(1.8f * dp))
@@ -385,12 +414,22 @@ fun MapView(
         // Kraftwerke
         for (p in state.plants) {
             if (p.type == PlantType.SOLAR && state.station(p.stationId)?.kind == StationKind.SECONDARY && mPerDp > MapLod.ROOFTOP_PLANTS) continue
-            val c = Offset(t.screenX(p.x), t.screenY(p.y))
+            val c = Offset(t.screenX(p.x), t.screenY(p.x, p.y))
             if (c.x < -60 || c.y < -60 || c.x > size.width + 60 || c.y > size.height + 60) continue
+            if (scene != null) {
+                // In der Landschaft steht das Kraftwerk selbst da. Nur ein Defekt braucht ein Zeichen.
+                if (p.outageMonthsLeft > 0) {
+                    val q = 9 * dp
+                    drawCircle(Color(0xD0203038), q * 1.25f, c)
+                    drawLine(Bp.Bad, Offset(c.x - q * 0.6f, c.y - q * 0.6f), Offset(c.x + q * 0.6f, c.y + q * 0.6f), 2.5f * dp)
+                    drawLine(Bp.Bad, Offset(c.x - q * 0.6f, c.y + q * 0.6f), Offset(c.x + q * 0.6f, c.y - q * 0.6f), 2.5f * dp)
+                }
+                continue
+            }
             val r = 8 * dp
             val down = p.outageMonthsLeft > 0
             val col = if (down) Bp.Disabled else plantColor(p.type)
-            drawLine(Bp.TextDim.copy(alpha = 0.5f), c, stationsById[p.stationId]?.let { Offset(t.screenX(it.x), t.screenY(it.y)) } ?: c, 1f * dp)
+            drawLine(Bp.TextDim.copy(alpha = 0.5f), c, stationsById[p.stationId]?.let { Offset(t.screenX(it.x), t.screenY(it.x, it.y)) } ?: c, 1f * dp)
             drawCircle(Bp.Background, r, c)
             drawCircle(col, r, c, style = Stroke(2f * dp))
             if (!down && (p.type == PlantType.WIND || p.type == PlantType.SOLAR)) {
@@ -408,7 +447,7 @@ fun MapView(
         for (project in state.projects) {
             val o = project.order as? BuildOrder.BuildPlant ?: continue
             val st = stationsById[o.stationId] ?: continue
-            drawCircle(plantColor(o.type), 13 * dp, Offset(t.screenX(st.x), t.screenY(st.y)), style = Stroke(1.6f * dp, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f * dp, 4f * dp))))
+            drawCircle(plantColor(o.type), 13 * dp, Offset(t.screenX(st.x), t.screenY(st.x, st.y)), style = Stroke(1.6f * dp, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f * dp, 4f * dp))))
         }
 
         // Beschriftungen
@@ -419,13 +458,13 @@ fun MapView(
             }
             if (!show) continue
             val short = st.name.removePrefix("ONS ")
-            drawLabel(textMeasurer, short, Offset(t.screenX(st.x), t.screenY(st.y)), 13 * dp, Bp.Text)
+            drawLabel(textMeasurer, short, Offset(t.screenX(st.x), t.screenY(st.x, st.y)), 13 * dp, Bp.Text)
         }
-        for (p in state.plants.filter { it.name != null }) {
-            drawLabel(textMeasurer, p.name!!, Offset(t.screenX(p.x), t.screenY(p.y)), 12 * dp, Bp.TextDim)
+        for (p in state.plants.filter { it.name != null || (scene != null && mPerDp <= 9) }) {
+            drawLabel(textMeasurer, p.name ?: p.type.label, Offset(t.screenX(p.x), t.screenY(p.x, p.y)), 12 * dp, Bp.TextDim)
         }
 
-        drawOverlay(textMeasurer, t, mPerDp, dp, map.attribution)
+        drawOverlay(textMeasurer, t, mPerDp, dp, map.attribution.substringBefore(" Ortsnetzstationen") + if (scene != null) " Höhen: Terrain Tiles (SRTM, EU-DEM)." else "", scene != null)
     }
 }
 
@@ -434,19 +473,19 @@ private const val SETTLEMENTS_VISIBLE = 30f
 /** Neue Wohngebiete, Gewerbe und Industrie mit Fußabdruck, Symbol, Anschlusslinie und Glühen für Neues. */
 private fun DrawScope.drawSettlements(
     state: GameState, t: MapTransform, mPerDp: Float, dp: Float, phase: Float, selection: Selection?,
-    stationsById: Map<String, Station>, width: Int, height: Int,
+    stationsById: Map<String, Station>, width: Int, height: Int, footprint: Boolean,
 ) {
     if (mPerDp > SETTLEMENTS_VISIBLE) return
     for (s in state.settlements) {
-        val c = Offset(t.screenX(s.x), t.screenY(s.y))
+        val c = Offset(t.screenX(s.x), t.screenY(s.x, s.y))
         if (c.x < -80 || c.y < -80 || c.x > width + 80 || c.y > height + 80) continue
         val col = Pop.of(s.kind)
         val isNew = state.month - s.monthBuilt <= 2
         stationsById[s.stationId]?.let {
-            drawLine(col.copy(alpha = 0.4f), c, Offset(t.screenX(it.x), t.screenY(it.y)), 1.2f * dp,
+            drawLine(col.copy(alpha = 0.4f), c, Offset(t.screenX(it.x), t.screenY(it.x, it.y)), 1.2f * dp,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * dp, 5f * dp)))
         }
-        if (mPerDp <= 8f) {
+        if (footprint && mPerDp <= 8f) {
             val (wm, hm) = when (s.kind) {
                 SettlementKind.HOUSING -> 46f to 32f
                 SettlementKind.COMMERCE -> 30f to 20f
@@ -474,7 +513,7 @@ private fun DrawScope.drawSettlements(
                 }
             }
         }
-        val r = 10 * dp
+        val r = (if (footprint) 10f else 7.5f) * dp
         if (isNew) {
             drawCircle(col.copy(alpha = (1f - phase) * 0.85f), r + (4f + 16f * phase) * dp, c, style = Stroke(2.2f * dp))
             drawCircle(col.copy(alpha = 0.25f), r + 5 * dp, c)
@@ -508,11 +547,11 @@ private fun DrawScope.drawGrid(t: MapTransform, dp: Float) {
 private fun DrawScope.polyline(xy: DoubleArray, t: MapTransform, color: Color, width: Float, effect: PathEffect? = null) {
     if (xy.size < 4) return
     val p = Path()
-    p.moveTo(t.screenX(xy[0]), t.screenY(xy[1]))
+    p.moveTo(t.screenX(xy[0]), t.screenY(xy[0], xy[1]))
     var i = 2
     var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
     while (i + 1 < xy.size) {
-        val sx = t.screenX(xy[i]); val sy = t.screenY(xy[i + 1])
+        val sx = t.screenX(xy[i]); val sy = t.screenY(xy[i], xy[i + 1])
         p.lineTo(sx, sy)
         if (sx < minX) minX = sx; if (sx > maxX) maxX = sx; if (sy < minY) minY = sy; if (sy > maxY) maxY = sy
         i += 2
@@ -524,9 +563,9 @@ private fun DrawScope.polyline(xy: DoubleArray, t: MapTransform, color: Color, w
 private fun DrawScope.fillPolygon(xy: DoubleArray, t: MapTransform, color: Color) {
     if (xy.size < 6) return
     val p = Path()
-    p.moveTo(t.screenX(xy[0]), t.screenY(xy[1]))
+    p.moveTo(t.screenX(xy[0]), t.screenY(xy[0], xy[1]))
     var i = 2
-    while (i + 1 < xy.size) { p.lineTo(t.screenX(xy[i]), t.screenY(xy[i + 1])); i += 2 }
+    while (i + 1 < xy.size) { p.lineTo(t.screenX(xy[i]), t.screenY(xy[i], xy[i + 1])); i += 2 }
     p.close()
     drawPath(p, color, style = Fill)
 }
@@ -539,7 +578,7 @@ private fun DrawScope.fillBuilding(x: Double, y: Double, w: Float, h: Float, ang
     val ca = cos(-a).toFloat()
     val sa = sin(-a).toFloat()
     val cx = t.screenX(x)
-    val cy = t.screenY(y)
+    val cy = t.screenY(x, y)
     fun corner(dx: Float, dy: Float) = Offset(cx + dx * ca - dy * sa, cy + dx * sa + dy * ca)
     val p = Path()
     val c0 = corner(-hw, -hh)
@@ -561,7 +600,7 @@ private fun DrawScope.drawLabel(measurer: TextMeasurer, text: String, center: Of
     drawText(layout, topLeft = topLeft)
 }
 
-private fun DrawScope.drawOverlay(measurer: TextMeasurer, t: MapTransform, mPerDp: Float, dp: Float, attribution: String) {
+private fun DrawScope.drawOverlay(measurer: TextMeasurer, t: MapTransform, mPerDp: Float, dp: Float, attribution: String, plate: Boolean) {
     val mono = androidx.compose.ui.text.font.FontFamily.Monospace
     // Ebene oben links
     val level = measurer.measure(Texts.levelName(mPerDp), TextStyle(fontSize = 10.sp, color = Bp.Accent, fontFamily = mono))
@@ -575,6 +614,7 @@ private fun DrawScope.drawOverlay(measurer: TextMeasurer, t: MapTransform, mPerD
     val x1 = size.width - 8 * dp
     val x0 = x1 - len
     val y = size.height - 40 * dp
+    if (plate) drawRoundRect(Bp.Background.copy(alpha = 0.6f), Offset(x0 - 6 * dp, y - 22 * dp), Size(len + 12 * dp, 28 * dp), CornerRadius(3 * dp))
     drawLine(Bp.Text, Offset(x0, y), Offset(x1, y), 1.5f * dp)
     drawLine(Bp.Text, Offset(x0, y - 4 * dp), Offset(x0, y + 4 * dp), 1.5f * dp)
     drawLine(Bp.Text, Offset(x1, y - 4 * dp), Offset(x1, y + 4 * dp), 1.5f * dp)
@@ -583,9 +623,10 @@ private fun DrawScope.drawOverlay(measurer: TextMeasurer, t: MapTransform, mPerD
 
     // Quellenangabe
     val attr = measurer.measure(
-        attribution.substringBefore(" Ortsnetzstationen"),
+        attribution,
         TextStyle(fontSize = 8.sp, color = Bp.TextDim, fontFamily = mono),
         constraints = androidx.compose.ui.unit.Constraints(maxWidth = (size.width - 16 * dp).toInt().coerceAtLeast(1)),
     )
+    if (plate) drawRect(Bp.Background.copy(alpha = 0.6f), Offset(size.width - 12 * dp - attr.size.width, size.height - 3 * dp - attr.size.height), Size(attr.size.width + 12 * dp, attr.size.height + 3 * dp))
     drawText(attr, topLeft = Offset(size.width - 8 * dp - attr.size.width, size.height - 2 * dp - attr.size.height))
 }

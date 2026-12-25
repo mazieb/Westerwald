@@ -509,4 +509,60 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Nächster Monat").performClick()
         composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
     }
+
+    /** Landschaftskarte: dieselbe Gegend mit verschiedenen Entscheidungen. */
+    private fun showWorld(state: GameState, report: MonthReport?, focus: MapFocus? = null, selection: Selection? = null) {
+        val world = TestLevels.goldhausenWithTerrain()
+        composeRule.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalPaintDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) {
+                WesterwaldTheme {
+                    GameScreen(
+                        state = state.copy(news = emptyList()), map = world.map, report = report, selection = selection, onSelect = {}, onEndMonth = {},
+                        onFeeChange = {}, onPlace = { null }, onRestart = {}, focus = focus,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun decided(vararg plants: Pair<PlantType, Int>, trend: Double, co2: Double): Pair<GameState, MonthReport?> {
+        val (s, report) = played(18)
+        val base = s.baseLoadKw.mapValues { it.value.values.sum() }
+        return s.copy(
+            month = 41,
+            plants = s.plants + plants.mapIndexed { i, (t, kw) -> Plant(9500 + i, t, uw.id, kw, uw.x + 60, uw.y, ageMonths = 60) },
+            trendKw = listOf(Trend.PV, Trend.HEAT_PUMP, Trend.WALLBOX).associateWith { t -> base.mapValues { it.value * t.cap * trend } },
+            metrics = s.metrics.copy(co2ReductionPct = co2),
+        ) to report
+    }
+
+    @Test
+    fun landscapeStartAndSwitch() {
+        showWorld(GameEngine.start(level), null)
+        capture("landscape_start")
+        composeRule.onNodeWithText("Zum Schaltplan").performClick()
+        composeRule.onNodeWithText("Zur Landschaft").assertIsDisplayed()
+        capture("landscape_off")
+    }
+
+    @Test
+    fun landscapeGreen() {
+        val (s, r) = decided(PlantType.WIND to 21_000, PlantType.BATTERY to 5_000, PlantType.BIOGAS to 2_000, PlantType.SOLAR to 6_000, trend = 0.6, co2 = 90.0)
+        showWorld(s, r)
+        capture("landscape_green")
+    }
+
+    @Test
+    fun landscapeFossil() {
+        val (s, r) = decided(PlantType.COAL to 30_000, PlantType.GAS to 20_000, trend = 0.02, co2 = 0.0)
+        showWorld(s, r)
+        capture("landscape_fossil")
+    }
+
+    @Test
+    fun landscapeCloseUp() {
+        val (s, r) = decided(PlantType.WIND to 9_000, trend = 0.5, co2 = 60.0)
+        showWorld(s, r, MapFocus(secondary.first().x, secondary.first().y, 1.3f), Selection.OfStation(secondary.first().id))
+        capture("landscape_close")
+    }
 }

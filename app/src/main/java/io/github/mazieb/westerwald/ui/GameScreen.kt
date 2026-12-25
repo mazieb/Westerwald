@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,6 +127,8 @@ fun GameScreen(
     initialSub: Int = 0,
     initialLayer: MapLayer? = null,
 ) {
+    var landscape by rememberSaveable { mutableStateOf(true) }
+    val world = landscape && map.terrain != null
     var request by remember { mutableStateOf<BuildRequest?>(null) }
     var menu by remember { mutableStateOf(initialMenu) }
     var sub by remember { mutableIntStateOf(initialSub) }
@@ -169,11 +172,17 @@ fun GameScreen(
             Box(modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.weight(1f)) {
-                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null, layer = layerGrid)
+                        MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null, layer = layerGrid, landscape = world)
                         Column(
                             Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (map.terrain != null) Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = RoundedCornerShape(6.dp)) {
+                                Text(
+                                    if (world) "Zum Schaltplan" else "Zur Landschaft", style = MaterialTheme.typography.labelSmall, color = Bp.Accent,
+                                    modifier = Modifier.clickable { landscape = !landscape }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
                             LayerPicker(layerGrid) { layer = it }
                             MapLegend(state)
                         }

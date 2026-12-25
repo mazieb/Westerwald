@@ -79,3 +79,16 @@ Automatische Spieler, je 12 Spiele über bis zu zehn Amtszeiten (40 Spieljahre) 
 | vorausschauend, grün | 12 von 12 |
 
 Bei nur 12 Spielen je Stil sind kleine Unterschiede Zufall. Ausführliche Tabellen: `LongRunTest` mit der Umgebungsvariable `BALANCE=1`.
+
+## Landschaftskarte (Experiment)
+
+Die Karte zeigt die Gegend von schräg oben, wie in einem Aufbauspiel. Relief, Wälder und Tongruben sind echt, das Aussehen folgt den Entscheidungen:
+
+- **Kohle und Gas** veröden ihre Umgebung: grauer Boden, tote Bäume, verlassene Häuser, Rauch und Dunst. Größere und ältere Anlagen wirken weiter. Werden sie abgerissen, wird es wieder grün.
+- **Dach-PV, Wärmepumpen und E-Autos** erscheinen an den Häusern des jeweiligen Ortsnetzes. Wo beides verbreitet ist, kommen Gründächer und Gewächshauskuppeln dazu.
+- **Windräder** stehen auf den Kuppen der Umgebung, eins je 3 MW, mit Rehen und Schafen am Fuß.
+- **CO₂-Senkung** bringt mehr Blumen, Bäume, Tiere und Vögel.
+
+Das ist reine Darstellung und wirkt nicht auf die Regeln: Auch die Standorte der Kraftwerke in der Landschaft zählen im Spiel nicht.
+
+`world/Landscape.kt` übersetzt den Spielstand in Verschmutzung und Standorte, `world/WorldPainter.kt` malt über die kleine Schnittstelle `Ink`. Das ruhende Bild entsteht im Hintergrund und wird beim Wischen nur verschoben. Laufend gezeichnet werden nur Rotoren, Rauch und Tiere.

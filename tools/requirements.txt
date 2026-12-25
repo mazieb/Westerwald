@@ -1,3 +1,4 @@
 pyarrow
 shapely
 numpy
+pillow
