@@ -2,7 +2,7 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
-## v0.9.0
+## v0.8.1
 
 **Neu**
 - Kosten › Strompreis zeigt, wie der Preis entsteht: Die billigste Quelle liefert zuerst, die teuerste noch gebrauchte setzt den Preis (Merit-Order). Darunter steht, was eine MWh mit CO₂, Netz, Unterhalt und Krediten am Ende kostet.
