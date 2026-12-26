@@ -40,6 +40,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mazieb.westerwald.game.Ground
+import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.Adequacy
 import io.github.mazieb.westerwald.game.AdequacyCheck
 import io.github.mazieb.westerwald.game.GameState
@@ -108,13 +110,13 @@ private fun AdequacyPanel(state: GameState) = Panel {
     val rows = remember(state) { AdequacyCheck.all(state) }
     Text("Passt alles zusammen?", style = MaterialTheme.typography.titleSmall)
     Text("Der volle Balken ist dein Bedarf. Die Farben zeigen, womit du ihn im Winter decken kannst.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-    rows.forEach { AdequacyRow(it) }
+    rows.forEach { AdequacyRow(state, it) }
     Text("Gesamtnetz mit intakten Anlagen und Beispielwetter.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AdequacyRow(a: Adequacy) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+private fun AdequacyRow(state: GameState, a: Adequacy) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     fun amount(v: Double) = if (a.horizon == Horizon.SHORT) Texts.power(v.roundToInt()) else Texts.energy(v)
     val (verdict, color) = when {
         a.gap > 0.02 * a.need -> "reicht nicht" to Bp.Bad
@@ -140,10 +142,10 @@ private fun AdequacyRow(a: Adequacy) = Column(verticalArrangement = Arrangement.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         shares.forEach { LegendDot(it.color, "${it.label} ${amount(it.value)}") }
     }
-    adequacyAdvice(a).forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = Bp.Text) }
+    adequacyAdvice(state, a).forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = Bp.Text) }
 }
 
-private fun adequacyAdvice(a: Adequacy): List<String> = buildList {
+private fun adequacyAdvice(state: GameState, a: Adequacy): List<String> = buildList {
     a.addKw?.let { kw ->
         val size = Texts.power(kw)
         add(when (a.horizon) {
@@ -151,6 +153,8 @@ private fun adequacyAdvice(a: Adequacy): List<String> = buildList {
             Horizon.MEDIUM -> "Ohne Überlandnetz fehlt Vorrat: etwa $size ${a.addType.label} (oder Gas, Erdwärme). Batterien sind nach wenigen Stunden leer."
             Horizon.LONG -> "Ohne Überlandnetz fehlt Energie: etwa $size ${a.addType.label} mehr."
         })
+        val room = state.stations.firstOrNull { it.kind == StationKind.SUBSTATION }?.let { Ground.freeKw(state, a.addType, it.id) } ?: 0
+        if (room < kw) add("Vor Ort ist dafür nur noch Platz für ${Texts.power(room)}. Fernkraftwerke liefern den Rest, helfen aber nicht, wenn das Überlandnetz ausfällt.")
     }
     val use = a.storageUse?.let { (it * 100).roundToInt() }
     val many = a.surplusKwh > (if (a.horizon == Horizon.SHORT) a.need else 0.05 * a.need)

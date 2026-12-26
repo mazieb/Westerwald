@@ -35,7 +35,7 @@ object Advisor {
         }
         for (p in state.plants.filter { it.outageMonthsLeft > 0 }) {
             if (GameEngine.isBeingRepaired(state, BuildOrder.RepairPlant(p.id))) continue
-            out += Advice(AdviceKind.REPAIR, "${p.type.label} (${kw(p.capacityKw)}) defekt bei ${name(p.stationId)}. Reparieren!", stationId = p.stationId)
+            out += Advice(AdviceKind.REPAIR, "${p.type.label} (${kw(p.capacityKw)}) defekt${if (Ground.isFar(state, p.stationId)) " (Fernkraftwerk)" else " bei ${name(p.stationId)}"}. Reparieren!", stationId = p.stationId)
         }
         for (l in state.lines.filter { it.outageMonthsLeft > 0 }) {
             if (GameEngine.isBeingRepaired(state, BuildOrder.RepairLine(l.id))) continue
@@ -72,14 +72,14 @@ object Advisor {
 
             // 4. Gebühren
             if (report.stations.any { it.feePenalty >= 20.0 }) {
-                out += Advice(AdviceKind.FEE, "Die Gebühr ärgert die Bewohner. Senke sie, wenn das Geld reicht.")
+                out += Advice(AdviceKind.FEE, "Zu teuer finden ihren Vertrag: ${Contracts.bills(state).filter { Contracts.excess(it) >= 0.1 }.joinToString(" und ") { it.group.label }.ifEmpty { "die Kunden" }}. Preise senken unter Kosten › Verträge.")
             }
         }
 
         // 4a. Alte Kraftwerke: Optionen im Menü Bauen
         state.plants.filter { it.remainingMonths <= 24 && it.rule.kind == LifeRule.ASK && !GameEngine.plantBusy(state, it.id) }.minByOrNull { it.remainingMonths }?.let { p ->
             val txt = if (p.remainingMonths < 0) "über der Lebensdauer und fällt oft aus" else "erreicht in ${p.remainingMonths} Monaten das Lebensende"
-            out += Advice(AdviceKind.AGING, "${p.type.label} (${kw(p.capacityKw)}) bei ${name(p.stationId)} $txt. Menü Bauen › Kraftwerke: Revision, Neubau oder Abbruch wählen, am besten gleich als Regel.", stationId = p.stationId)
+            out += Advice(AdviceKind.AGING, "${p.type.label} (${kw(p.capacityKw)}) $txt. Menü Bauen › Kraftwerke: Revision, Neubau oder Abbruch wählen, am besten gleich als Regel.", stationId = p.stationId)
         }
 
         // 4b. Wutbürger
@@ -91,7 +91,7 @@ object Advisor {
 
         // 5. Geld
         if (state.budgetMio < 1.0) {
-            out += Advice(AdviceKind.MONEY, "Das Geld wird knapp. Erhöhe die Gebühr oder baue vorerst nichts.")
+            out += Advice(AdviceKind.MONEY, "Das Geld wird knapp. Erhöhe die Preise (Kosten › Verträge) oder baue vorerst nichts.")
         }
 
         if (out.isEmpty()) out += Advice(AdviceKind.OK, "Alles in Ordnung. Der Bedarf wächst jeden Monat: plane voraus.")

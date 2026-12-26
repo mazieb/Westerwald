@@ -56,8 +56,10 @@ object SimPlayers {
 
     /** Baut so groß wie gewünscht, notfalls kleiner, damit [reserve] auf dem Konto bleibt. */
     private fun build(s: GameState, type: PlantType, wishKw: Int, reserve: Double): GameState {
-        val uw = s.stations.first { it.kind == StationKind.SUBSTATION }
-        val range = Placement.plantRange(type, uw.kind) ?: return s
+        // Erst vor Ort, und wenn kein Platz ist, in der Ferne.
+        val uw = s.stations.filter { it.kind != StationKind.SECONDARY }.sortedByDescending { it.kind.ordinal }
+            .firstOrNull { Ground.range(s, type, it.id) != null } ?: return s
+        val range = Ground.range(s, type, uw.id)!!
         val debt = s.debts.sumOf { it.remainingMio }
         var kw = (wishKw / range.step * range.step).coerceIn(range.min, range.max)
         while (kw >= range.min) {
@@ -118,7 +120,8 @@ object SimPlayers {
                     val size = max(1500, demand / 5)
                     if (style == Style.GREEN) {
                         val want = when {
-                            kwOf(PlantType.WIND) < demand * 1.2 -> PlantType.WIND
+                            kwOf(PlantType.WIND) + 2 * kwOf(PlantType.OFFSHORE) < demand * 1.2 ->
+                                if (Ground.freeKw(s, PlantType.WIND, "uw") >= 6000) PlantType.WIND else PlantType.OFFSHORE
                             kwOf(PlantType.BATTERY) < demand * 0.4 -> PlantType.BATTERY
                             kwOf(PlantType.SOLAR) < demand * 1.0 -> PlantType.SOLAR
                             kwOf(PlantType.BIOGAS) < demand * 0.15 -> PlantType.BIOGAS

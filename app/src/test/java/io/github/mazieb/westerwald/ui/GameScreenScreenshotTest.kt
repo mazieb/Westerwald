@@ -1,6 +1,7 @@
 package io.github.mazieb.westerwald.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import io.github.mazieb.westerwald.game.LifeRule
 import io.github.mazieb.westerwald.game.PlantRule
 import androidx.compose.ui.test.assertCountEquals
@@ -62,7 +63,6 @@ class GameScreenScreenshotTest {
                     selection = selection,
                     onSelect = {},
                     onEndMonth = {},
-                    onFeeChange = {},
                     onPlace = { null },
                     onRestart = {},
                     focus = focus,
@@ -244,20 +244,58 @@ class GameScreenScreenshotTest {
     @Test
     fun menuPrice() {
         val (state, report, history) = playedWithHistory(9) { it.copy(plants = it.plants + mix()) }
-        show(state, report, null, menu = Menu.COSTS, sub = 1, history = history)
+        show(state, report, null, menu = Menu.COSTS, sub = 2, history = history)
         capture("menu_price")
-        composeRule.onNodeWithText("Gebühr der Bewohner").performScrollTo()
+        composeRule.onNodeWithText("Preis der Verträge").performScrollTo()
         capture("menu_price_2")
+    }
+
+    /** Verträge je Kundengruppe, mit freigeschaltetem dynamischem Tarif. */
+    @Test
+    fun menuContracts() {
+        val vm = GameViewModel(level)
+        vm.dismissIntro()
+        repeat(3) { vm.endMonth() }
+        composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
+        composeRule.onNodeWithText("Kosten").performClick()
+        composeRule.onNodeWithText("Preise und Verträge ändern").performClick()
+        composeRule.onNodeWithText("Privathaushalte").assertIsDisplayed()
+        composeRule.onNodeWithText("Alle auf den fairen Preis").performClick()
+        assertTrue(kotlin.math.abs(vm.state.feePerMwh - vm.state.fairFee) <= 3)
+        capture("menu_contracts")
+        composeRule.onNodeWithText("Industrie").performScrollTo()
+        composeRule.onNodeWithText("Abschaltbar", substring = false).performScrollTo()
+        capture("menu_contracts_2")
+    }
+
+    /** Kaum noch Platz vor Ort: Offshore-Wind liefert aus der Ferne. */
+    @Test
+    fun farPlantsAndGround() {
+        val infeed = GameEngine.start(level).stations.first { it.kind == io.github.mazieb.westerwald.game.StationKind.INFEED }
+        val (state, report, history) = playedWithHistory(9) {
+            it.copy(budgetMio = 60.0, plants = it.plants + Plant(9700, PlantType.OFFSHORE, infeed.id, 4000, infeed.x + 60, infeed.y, paidMio = 12.4) +
+                Plant(9701, PlantType.WIND, uw.id, 9000, uw.x, uw.y, paidMio = 14.0) + Plant(9702, PlantType.HYDRO, uw.id, 1000, uw.x, uw.y, paidMio = 2.4))
+        }
+        show(state, report, null, menu = Menu.BUILD, history = history)
+        composeRule.onNodeWithText("Platz in der Region").performScrollTo().performClick()
+        capture("menu_ground")
+        composeRule.onNodeWithText("Kein Platz mehr für: Wasserkraft", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Fernkraftwerke").performScrollTo().performClick()
+        composeRule.onNodeWithText("Offshore-Windpark").performScrollTo()
+        capture("menu_far")
+        composeRule.onNodeWithText("Offshore-Windpark").performClick()
+        composeRule.onAllNodesWithText("Kosten: rund", substring = true)[0].performScrollTo()
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_offshore.png")
     }
 
     @Test
     fun menuSavings() {
         val (state, report, history) = playedWithHistory(9) { it.copy(budgetMio = 30.0, plants = it.plants + mix()) }
-        show(state, report, null, menu = Menu.COSTS, sub = 2, history = history)
+        show(state, report, null, menu = Menu.COSTS, sub = 3, history = history)
         composeRule.onNodeWithText("Sparplan des Beraters", ignoreCase = true).assertIsDisplayed()
         capture("menu_savings")
         composeRule.onAllNodesWithText("Bau planen …")[0].performScrollTo().performClick()
-        composeRule.onAllNodesWithText("Mit Bau und Unterhalt", substring = true)[0].performScrollTo()
+        composeRule.onAllNodesWithText("Kosten: rund", substring = true)[0].performScrollTo()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_costs.png")
     }
 
@@ -594,7 +632,7 @@ class GameScreenScreenshotTest {
                 WesterwaldTheme {
                     GameScreen(
                         state = state.copy(news = emptyList()), map = world.map, report = report?.copy(news = emptyList()), selection = selection, onSelect = {}, onEndMonth = {},
-                        onFeeChange = {}, onPlace = { null }, onRestart = {}, focus = focus,
+                        onPlace = { null }, onRestart = {}, focus = focus,
                     )
                 }
             }

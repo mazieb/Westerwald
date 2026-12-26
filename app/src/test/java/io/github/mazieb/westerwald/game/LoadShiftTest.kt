@@ -40,8 +40,9 @@ class LoadShiftTest {
     }
 
     @Test fun eachStorageWorksOnItsOwnHorizon() {
-        val wind = plant(1, PlantType.WIND, 24_000)
-        fun moved(p: Plant, h: Horizon) = LoadShift.curve(start.copy(plants = listOf(wind, p)), null, h).movedKwh
+        // Tage brauchen Überschuss und Mangel im Wechsel, der Saisonspeicher einen Winter mit Überschuss und einen Sommer mit Mangel.
+        fun wind(kw: Int) = plant(1, PlantType.WIND, kw).copy(stationId = start.stations.first { it.kind == StationKind.INFEED }.id)
+        fun moved(p: Plant, h: Horizon) = LoadShift.curve(start.copy(plants = listOf(wind(if (h == Horizon.LONG) 18_000 else 22_000), p)), null, h).movedKwh
         val battery = plant(2, PlantType.BATTERY, 5000)
         val pumped = plant(3, PlantType.PUMPED, 5000)
         val hydrogen = plant(4, PlantType.SEASONAL, 4000)

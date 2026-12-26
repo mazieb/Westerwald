@@ -86,7 +86,6 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         selection = viewModel.selection,
         onSelect = viewModel::select,
         onEndMonth = viewModel::endMonth,
-        onFeeChange = viewModel::setFee,
         onPlace = viewModel::place,
         onRestart = viewModel::restart,
         onNextRound = viewModel::nextRound,
@@ -101,6 +100,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onAutomation = viewModel::setAutomation,
         onRule = viewModel::setRule,
         onLoan = viewModel::takeLoan,
+        contracts = ContractActions(viewModel::setFee, viewModel::setContract, viewModel::fairContracts),
         saves = GameMenuActions(viewModel.slots, viewModel::readSlots, viewModel::saveTo, viewModel::loadFrom),
     )
 }
@@ -113,7 +113,6 @@ fun GameScreen(
     selection: Selection?,
     onSelect: (Selection?) -> Unit,
     onEndMonth: () -> Unit,
-    onFeeChange: (Int) -> Unit,
     onPlace: (BuildOrder) -> RejectReason?,
     onRestart: (Scenario) -> Unit,
     modifier: Modifier = Modifier,
@@ -129,6 +128,7 @@ fun GameScreen(
     onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
     onLoan: () -> Unit = {},
+    contracts: ContractActions = ContractActions(),
     saves: GameMenuActions = GameMenuActions(),
     initialMenu: Menu? = null,
     initialSub: Int = 0,
@@ -215,7 +215,7 @@ fun GameScreen(
                         onSelect = ::showOnMap,
                         onBottlenecks = { sub = 0; menu = Menu.NETWORK },
                         plan = plan,
-                        onSavings = { sub = 2; menu = Menu.COSTS },
+                        onSavings = { sub = 3; menu = Menu.COSTS },
                     )
                 }
                 if (menu != null) {
@@ -234,7 +234,7 @@ fun GameScreen(
                                     )
                                 }
                             }
-                            Menu.COSTS -> CostMenu(state, report, history, onFeeChange, onLoan, sub, { sub = it }, plan, onRequest = { request = it }, onPlace = onPlace)
+                            Menu.COSTS -> CostMenu(state, report, history, contracts, onLoan, sub, { sub = it }, plan, onRequest = { request = it }, onPlace = onPlace)
                             Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
@@ -485,6 +485,7 @@ private fun shortName(type: PlantType): String = when (type) {
     PlantType.COAL -> "Kohle"
     PlantType.GAS -> "Gas"
     PlantType.WIND -> "Wind"
+    PlantType.OFFSHORE -> "Offshore"
     PlantType.SOLAR -> "Solar"
     PlantType.BATTERY -> "Akku"
     PlantType.SEASONAL -> "H₂-Speicher"
@@ -563,14 +564,14 @@ private fun SelectionInfo(
             val plants = state.plants.filter { it.stationId == st.id }
             if (plants.isNotEmpty()) {
                 plants.forEach { p ->
-                    Text("${p.type.label} ${Texts.power(p.capacityKw)}", style = MaterialTheme.typography.bodySmall)
+                    Text("${p.type.label} ${Texts.power(p.capacityKw)}" + if (st.kind == StationKind.INFEED) " ${Texts.at(state, st.id, p.type)}" else "", style = MaterialTheme.typography.bodySmall)
                     PlantUsage(state, report, p)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val canPlant = PlantType.entries.any { Placement.plantRange(it, st.kind) != null }
                 if (canPlant) OutlinedButton(onClick = onBuildPlant, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(if (st.kind == StationKind.SECONDARY) "Solardach" else "Kraftwerk", maxLines = 1, softWrap = false)
+                    Text(if (st.kind == StationKind.INFEED) "Fernkraftwerk" else "Kraftwerk", maxLines = 1, softWrap = false)
                 }
                 if (st.kind != StationKind.INFEED) OutlinedButton(onClick = onBuildLine, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Leitung", maxLines = 1, softWrap = false) }
                 OutlinedButton(onClick = onUpgrade, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Trafo", maxLines = 1, softWrap = false) }

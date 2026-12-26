@@ -2,6 +2,21 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
+## v0.9.0
+
+**Neu**
+- Platz ist knapp: Flächen, Windkuppen, Bäche, Biomasse und Erdwärme reichen nur für eine begrenzte Zahl von Anlagen. Die besten Windlagen sind zuerst weg, danach sinken die Volllaststunden. Bauen › Platz in der Region zeigt, was noch frei ist.
+- Fernkraftwerke: Was hier keinen Platz hat, baust du woanders. Es liefert über das Überlandnetz und fällt mit ihm aus.
+- Offshore-Windparks in der Nordsee: viel Ertrag, aber teuer.
+- Verträge für Privathaushalte, Gewerbe und Industrie, jeweils mit Grundgebühr und Strompreis (Kosten › Verträge). Jede Gruppe hat ihre eigene Vorstellung von einem fairen Preis.
+- Mit passender Technik kommen Tag-und-Nacht-Tarife, dynamische Tarife und abschaltbare Verträge für die Industrie dazu.
+- Jede Anlage zeigt ihre eigenen Kosten je MWh: Bau mit Zinsen, Wartung und laufende Kosten.
+
+**Geändert**
+- Wind, Solar und Wasserkraft haben jetzt laufende Kosten für Verschleiß, dafür sinkt ihre feste Wartung.
+- Dach-PV der Haushalte zählt wie ein Kraftwerk. Du vergütest die Einspeisung mit 60 €/MWh und legst sie auf alle Verträge um.
+- Die Merit-Order zeigt jede Anlage einzeln, mit einem Strich für die vollen Kosten.
+
 ## v0.8.1
 
 **Neu**

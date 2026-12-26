@@ -58,7 +58,7 @@ je Stunde die günstigste Quelle zum Zug, auch das Überlandnetz. Wetter und Eng
 - **Reform:** Nach dem zweiten Spieljahr zahlen auch Kraftwerke und Speicher. Vorbild ist das AgNes-Verfahren der Bundesnetzagentur mit neuen Regeln ab 2029 ([recht-energisch](https://recht-energisch.de/2026/09/18/reform-der-netzentgelte-ab-2029-was-die-bundesnetzagentur-mit-agnes-plant/), [Batteriespeicher-Report](https://batteriespeicher-report.de/aktuelles/agnes-gesamtkonzept-netzentgelte-2026)).
 - **Bundeszuschuss:** Er kann steigen oder gekürzt werden ([BMWE](https://www.bundeswirtschaftsministerium.de/Redaktion/DE/Artikel/Service/Gesetzesvorhaben/2026/20260821-uebertragungsnetzkosten-2027-bis-2029.html)).
 - **Erlösgrenze:** Am Jahresende zieht die Behörde 70 % des nicht investierten Gewinns ein, wenn das Konto über 60 % eines Jahresumsatzes (mindestens 15 Mio. €) liegt.
-- **Faire Gebühr:** Was Bewohner akzeptieren, folgt träge Löhnen, Strompreis und Netzentgelt.
+- **Fairer Preis:** Was Kunden im Schnitt akzeptieren, folgt träge Löhnen, Strompreis und Netzentgelt.
 
 ## Weltlagen und Ereignisse
 
@@ -74,8 +74,8 @@ Automatische Spieler, je 12 Spiele über bis zu zehn Amtszeiten (40 Spieljahre) 
 |---|---|
 | untätig | 0 von 12 |
 | hortet Geld, hohe Gebühr | 7 von 12 |
-| repariert und baut erst, wenn es voll ist | 9 von 12 |
-| vorausschauend, fossil | 11 von 12 |
+| repariert und baut erst, wenn es voll ist | 10 von 12 |
+| vorausschauend, fossil | 9 von 12 |
 | vorausschauend, grün | 12 von 12 |
 
 Bei nur 12 Spielen je Stil sind kleine Unterschiede Zufall. Ausführliche Tabellen: `LongRunTest` mit der Umgebungsvariable `BALANCE=1`.
@@ -87,6 +87,32 @@ Jede Quelle bietet zu ihren **Grenzkosten** an, also zu dem, was eine weitere MW
 Der **Sparplan** (`Savings`) rechnet dieselbe Einsatzplanung für Januar, April, Juli und Oktober mit und ohne eine Maßnahme durch. Vom Vorteil geht die Rate für den Bau über die Lebensdauer ab. Jede Maßnahme baut auf den vorherigen auf, deshalb darf man sie addieren. Es gelten heutige Preise ohne Krisen. Speicher schlägt der Plan nicht vor: Das Spiel berechnet ihr Laden vereinfacht, der Vorteil wäre zu schön gerechnet.
 
 Abgeschaltet wird nur, was auch in einer Dunkelflaute im Januar nicht fehlt. Eine Störung im Überlandnetz berücksichtigt der Plan nicht.
+
+### Kosten je Anlage
+
+`PlantCosts` rechnet für jede Anlage einzeln: bezahlte Baukosten als Rate über ihre Lebensdauer, feste Wartung und laufende Kosten, geteilt durch ihren Strom im letzten Jahr. Bis zwölf Monate nach dem Bau gilt der erwartete Ertrag. Für Anlagen aus älteren Spielständen werden die Baukosten geschätzt. Wer zuerst liefert, entscheiden weiter nur die laufenden Kosten: Das Geld für den Bau ist ausgegeben, ob die Anlage läuft oder nicht.
+
+Dach-PV gehört den Haushalten. Ihre Einspeisung wird immer abgenommen, mit 60 €/MWh vergütet (`Economy.ROOF_EUR`) und steckt im Preis aller Verträge. Einen Marktpreis setzt sie nicht.
+
+## Verträge
+
+`Contracts` teilt die Last in Privathaushalte, Gewerbe und Industrie. Jede Gruppe zahlt eine Grundgebühr je Kunde und einen Preis je kWh. Die Grundgebühr fließt auch, wenn Strom ausfällt. Haushalte finden etwas höhere Preise je MWh fair als die Industrie. Macht die Grundgebühr mehr als 35 % der Rechnung aus, gilt das als ungerecht, und die Haushalte sparen weniger.
+
+| Vertrag | Technik | Wirkung |
+|---|---|---|
+| Tag und Nacht | Smart Meter und Leitsystem | Last −3 %, Nachlass 2 % |
+| Dynamisch | Dynamische Tarife | Last −6 %, Nachlass 4 %, der halbe Strompreis folgt dem Markt |
+| Abschaltbar (Industrie) | Lastmanagement Industrie | Last −15 %, Nachlass 10 % |
+
+Solange nichts geändert wurde, gelten übliche Verträge zur bisherigen Durchschnittsgebühr. So laufen alte Spielstände unverändert weiter.
+
+## Flächen und Fernkraftwerke
+
+`Ground` begrenzt, was vor Ort gebaut werden kann: Hektar für Solar, Kohle, Gas und Speicher, MW für Wind, Wasser, Biomasse, Erdwärme und Pumpspeicher. Jede Erweiterung der Zone bringt Platz dazu. Mit jedem Windpark sinkt der Ertrag des nächsten, weil die windigsten Kuppen vergeben sind.
+
+Fernkraftwerke hängen am Überlandnetz. Sie teilen sich den Anschluss mit dem Zukauf, zählen beim Netzentgelt mit und liefern bei Störungen dort nichts. Sie erhöhen die Autarkie nicht und stören niemanden vor Ort. Offshore-Wind gibt es nur so.
+
+Die Mengen sind Spielwerte, keine Potenzialstudie für den Westerwald.
 
 ## Landschaftskarte
 

@@ -91,6 +91,8 @@ data class RegulatoryYear(
 
 object Economy {
     const val HISTORY = 48
+    /** Einspeisevergütung für Dach-PV der Haushalte, Euro pro MWh. Sie wird über die Strompreise umgelegt. */
+    const val ROOF_EUR = 60.0
     const val REFORM_FROM_MONTH = 24
     const val REFORM_CHANCE = 0.05
     /** Einspeiseentgelt nach der Reform: rund 5 Euro pro kW und Jahr. */
@@ -140,7 +142,7 @@ object Economy {
         val m = state.market
         val learn = when (type) {
             PlantType.SOLAR, PlantType.BATTERY -> m.learning
-            PlantType.WIND, PlantType.SEASONAL, PlantType.FLOW, PlantType.LIQUID_AIR -> (1.0 + m.learning) / 2
+            PlantType.WIND, PlantType.OFFSHORE, PlantType.SEASONAL, PlantType.FLOW, PlantType.LIQUID_AIR -> (1.0 + m.learning) / 2
             else -> 1.0
         }
         val glut = if ((type == PlantType.SOLAR || type == PlantType.BATTERY) && m.on(MarketEvent.CHEAP_MODULES)) 0.75 else 1.0

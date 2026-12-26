@@ -30,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mazieb.westerwald.game.Savings
+import io.github.mazieb.westerwald.game.PlantCosts
+import io.github.mazieb.westerwald.game.Ground
 import io.github.mazieb.westerwald.game.Advisor
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.CostParts
@@ -57,21 +60,27 @@ private fun costText(c: CostParts, grid: Boolean = false): String = listOf(
 
 // ---- Auslastung -------------------------------------------------------------------------
 
-/** Auslastung einer Anlage: kräftig, was sie liefert, blass, was sie gerade noch könnte. */
+/** Auslastung einer Anlage: kräftig, was sie liefert, blass, was sie gerade noch könnte. Darunter ihre eigenen Kosten je MWh. */
 @Composable
-internal fun PlantUsage(state: GameState, report: MonthReport?, p: Plant) {
-    val marginal = "Grenzkosten ${Economy.marginalCost(state, p.type)} €/MWh"
+internal fun PlantUsage(state: GameState, report: MonthReport?, p: Plant) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     val offer = report?.offers?.firstOrNull { it.plantId == p.id }
     if (p.outageMonthsLeft > 0 || offer == null) {
-        Text((if (p.outageMonthsLeft > 0) "defekt, liefert nichts" else "Auslastung nach dem nächsten Monat") + " · $marginal", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-    } else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(if (p.outageMonthsLeft > 0) "defekt, liefert nichts" else "Auslastung nach dem nächsten Monat", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    } else {
         UsageBar(offer.usedKw, offer.availableKw, p.capacityKw)
         Text(
             "liefert ${Texts.power(offer.usedKw)}, noch ${Texts.power(offer.freeKw)} frei" +
-                (if (offer.availableKw < 0.98 * p.capacityKw) " (möglich waren ${Texts.power(offer.availableKw)})" else "") + " · $marginal",
+                if (offer.availableKw < 0.98 * p.capacityKw) " (möglich waren ${Texts.power(offer.availableKw)})" else "",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )
     }
+    val c = PlantCosts.of(state, p)
+    if (p.capacityKw > 0 && c.mwhPerMonth < mwh(p.capacityKw * 0.01)) {
+        Text("Läuft fast nie. Bau und Wartung kosten trotzdem ${Texts.mio(c.capitalMio + c.upkeepMio)} im Monat.", style = MaterialTheme.typography.labelSmall, color = Bp.Warn)
+    } else Text(
+        "Kosten ${c.fullEur.roundToInt()} €/MWh: Bau ${c.capitalEur.roundToInt()}, Wartung ${c.upkeepEur.roundToInt()}, laufend ${c.running.eur}" + if (c.expected) " (geschätzt)" else "",
+        style = MaterialTheme.typography.labelSmall, color = Bp.Accent,
+    )
 }
 
 @Composable
@@ -103,13 +112,23 @@ internal fun FleetUsage(state: GameState, report: MonthReport?) {
 
 /** Kosten je Megawattstunde einer Anlage, die gebaut werden soll. */
 @Composable
-internal fun PlantCostInfo(state: GameState, type: PlantType, kw: Int, buildMio: Double) {
+internal fun PlantCostInfo(state: GameState, type: PlantType, kw: Int, buildMio: Double, stationId: String, replacing: Plant? = null) {
     val c = Economy.marginalParts(state, type)
-    val full = FullCost.perMwh(state, type, kw, buildMio)
-    val parts = costText(c)
+    val site = Ground.newYield(state, type, stationId, kw, replacing)
+    val full = FullCost.perMwh(state, type, kw, buildMio, site)
+    val energy = mwh(kw * FullCost.yearlyYield(state, type, site))
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text("Grenzkosten: ${c.eur} €/MWh" + if (parts.isEmpty()) "" else " ($parts)", style = MaterialTheme.typography.bodyMedium)
-        if (full != null) Text("Mit Bau und Unterhalt: rund ${full.roundToInt()} €/MWh, verteilt auf ${type.lifetimeMonths / 12} Jahre", style = MaterialTheme.typography.bodyMedium)
+        if (full != null) {
+            val build = Savings.rateMio(state, type, buildMio) * 1e6 / energy
+            Text("Kosten: rund ${full.roundToInt()} €/MWh", style = MaterialTheme.typography.bodyMedium)
+            Text("Bau und Zinsen ${build.roundToInt()}, verteilt auf ${type.lifetimeMonths / 12} Jahre · Wartung ${(full - build - c.eur).roundToInt()} · laufend ${c.eur}", style = MaterialTheme.typography.bodySmall)
+        }
+        val parts = costText(c)
+        if (parts.isNotEmpty()) Text("Laufend heißt: $parts. Das ist der Preis für jede weitere MWh.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        if (type.isVariable) Text(
+            "${Ground.fullLoadHours(state, type, site)} Volllaststunden im Jahr" + if (type == PlantType.WIND && site < 0.95) ". Die windigsten Flächen sind schon vergeben." else ".",
+            style = MaterialTheme.typography.bodySmall, color = if (site < 0.8) Bp.Warn else Bp.Text,
+        ) else if (!type.isStorage) Text("Gerechnet bei voller Auslastung. Läuft sie seltener, wird jede MWh teurer.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
         Text("Zum Vergleich: Strom aus dem Überlandnetz kostet ${Economy.importPrice(state)} €/MWh.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
     }
 }
@@ -130,8 +149,9 @@ internal fun PricePanel(state: GameState, report: MonthReport?) {
         if (setter != null) Text("Den Preis setzt: ${setter.label}. Das ist die teuerste Quelle, die noch gebraucht wird.", style = MaterialTheme.typography.bodySmall)
         MeritChart(merit)
         Text(
-            "Jede Säule ist eine Quelle: Breite = mögliche Leistung, Höhe = Grenzkosten, also was eine weitere MWh kostet. " +
-                "Von links nach rechts kommt die billigste zuerst dran, bis der Bedarf gedeckt ist (Merit-Order). Blasse Teile bleiben ungenutzt.",
+            "Jede Säule ist eine Quelle: Breite = mögliche Leistung, gefüllte Höhe = laufende Kosten für eine weitere MWh. Blasse Teile bleiben ungenutzt. " +
+                "Der weiße Strich zeigt die vollen Kosten mit Bau und Wartung. Wer zuerst liefert, entscheiden nur die laufenden Kosten (Merit-Order), " +
+                "denn das Geld für den Bau ist schon ausgegeben, ob die Anlage läuft oder nicht.",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )
     }
@@ -162,7 +182,7 @@ internal fun PricePanel(state: GameState, report: MonthReport?) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Bp.GridMajor))
         val rest = report.revenueMio * 1e6 / max(1.0, mwh(report.servedKw.toDouble())) - merit.totalEur
         SumRow("Zusammen", euroPerMwh(merit.totalEur), Bp.Text)
-        SumRow("Gebühr der Bewohner", euroPerMwh(rest + merit.totalEur), Bp.Text)
+        SumRow("Preis der Verträge", euroPerMwh(rest + merit.totalEur), Bp.Text)
         SumRow(if (rest >= 0) "Bleibt übrig" else "Fehlt", euroPerMwh(abs(rest)), if (rest >= 0) Bp.Ok else Bp.Bad)
         Text(
             "Der CO₂-Preis von ${Economy.co2Eur(state)} € je Tonne kostete dich ${Advisor.euro(merit.co2CostMio)}. Er trifft Kohle, Gas und den Fernstrom.",
@@ -186,7 +206,8 @@ private fun MeritRow(s: MeritStep) = Row(Modifier.fillMaxWidth(), horizontalArra
         Text(s.label + if (s.setsPrice) " (setzt den Preis)" else "", style = MaterialTheme.typography.bodySmall, fontWeight = if (s.setsPrice) FontWeight.Bold else FontWeight.Normal)
         val parts = costText(s.cost, grid = s.label == Source.GRID.label)
         Text(
-            "liefert ${Texts.power(s.usedKw)}, ${Texts.power(max(0, s.availableKw - s.usedKw))} frei" + if (parts.isEmpty()) "" else " · $parts",
+            "liefert ${Texts.power(s.usedKw)}, ${Texts.power(max(0, s.availableKw - s.usedKw))} frei" + (if (parts.isEmpty()) "" else " · $parts") +
+                if (s.fullEur > s.cost.eur + 0.5) " · mit Bau und Wartung ${s.fullEur.roundToInt()} €" else "",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )
     }
@@ -206,7 +227,9 @@ private fun MeritChart(m: MeritOrder) {
         var before = 0
         val lastUsed = m.steps.maxOf { s -> (if (s.usedKw > 0) before + s.usedKw else 0).also { before += s.availableKw } }
         val span = min(before.toFloat(), max(m.demandKw, lastUsed) * 1.35f).coerceAtLeast(1f)
-        val top = max(10, m.steps.maxOf { it.cost.eur }) * 1.05f
+        // Selten genutzte Anlagen haben riesige Kosten je MWh und würden alles andere platt drücken.
+        val highest = m.steps.maxOf { it.cost.eur }
+        val top = max(10f, max(highest.toFloat(), m.steps.maxOf { min(it.fullEur, 2.0 * highest) }.toFloat())) * 1.05f
         fun x(kw: Float) = left + (size.width - left) * (kw / span).coerceIn(0f, 1f)
         fun y(eur: Float) = h - (h - head) * eur / top
         for (v in listOf(0f, top / 2, top)) {
@@ -223,6 +246,11 @@ private fun MeritChart(m: MeritOrder) {
             val c = sourceColor(s.source)
             val gap = if (b - a > 6.dp.toPx()) 1.5.dp.toPx() else 0f
             if (b > a) drawRect(c.copy(alpha = 0.3f), Offset(a, ty), Size(max(1f, b - a - gap), h - ty))
+            if (b > a && s.fullEur > s.cost.eur + 0.5) {
+                val fy = y(min(s.fullEur.toFloat(), top))
+                drawLine(Color.White, Offset(a, fy), Offset(max(a + 1f, b - gap), fy), 2.dp.toPx())
+                drawLine(Color.White.copy(alpha = 0.35f), Offset((a + b - gap) / 2, fy), Offset((a + b - gap) / 2, ty), 1.dp.toPx())
+            }
             if (u > a) drawRect(c, Offset(a, ty), Size(max(1f, min(u, b - gap) - a), h - ty))
             val t = measurer.measure("${s.cost.eur}", strong)
             if (b - a > t.size.width + 4.dp.toPx() && !s.setsPrice) drawText(t, topLeft = Offset((a + b - t.size.width) / 2, ty - t.size.height - 1.dp.toPx()))
@@ -285,7 +313,7 @@ internal fun SavingsPanel(state: GameState, plan: SavingsPlan?, onRequest: (Buil
 
 @Composable
 private fun SavingCard(state: GameState, nr: Int, s: SavingStep, onRequest: (BuildRequest) -> Unit, onPlace: (BuildOrder) -> RejectReason?) = Card {
-    Text("$nr. ${s.type.label} ${Texts.power(s.capacityKw)} " + if (s.plantId == null) "bauen" else "abschalten", style = MaterialTheme.typography.titleSmall)
+    Text("$nr. ${s.type.label} ${Texts.power(s.capacityKw)} " + (if (s.plantId == null && Ground.isFar(state, s.stationId)) "${Texts.at(state, s.stationId, s.type)} " else "") + if (s.plantId == null) "bauen" else "abschalten", style = MaterialTheme.typography.titleSmall)
     Text(
         "Spart ${Advisor.euro(s.savedMio)}" + (if (s.co2Tons >= 1) " und ${Advisor.tons(s.co2Tons)} CO₂" else "") + " im Monat. Kostet ${Texts.mio(s.buildMio)}.",
         style = MaterialTheme.typography.bodySmall,

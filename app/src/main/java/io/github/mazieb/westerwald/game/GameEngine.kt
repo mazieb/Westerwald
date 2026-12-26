@@ -26,13 +26,17 @@ class Dispatch(
     val demand: Map<String, Int>, val flow: PowerFlow.Result, val activeLines: List<Line>,
     val infeedSupplyId: Map<String, Int>, val trafoEdgeIds: Map<String, Int>, val offers: List<MarketOffer>,
     val demandKw: Int, val servedKw: Int, val importKw: Int, val pvKw: Int,
+    /** Strom eigener Fernkraftwerke, der wie der Zukauf über den Anschluss ans Überlandnetz kommt. */
+    val farKw: Int,
 )
 
 /** Geld, das vom Einsatz der Kraftwerke abhängt, in Mio. Euro. */
 class Books(
-    val revenueMio: Double, val importCostMio: Double, val localFuelMio: Double, val upkeepPlantsMio: Double,
+    val sales: Map<CustomerGroup, Double>, val roofMio: Double, val importCostMio: Double, val localFuelMio: Double, val upkeepPlantsMio: Double,
     val feedInFeeMio: Double, val servicesMio: Double, val climate: Climate, val premiumMio: Double, val co2CostMio: Double,
-)
+) {
+    val revenueMio: Double get() = sales.values.sum()
+}
 
 @Serializable
 data class StationReport(
@@ -73,6 +77,10 @@ data class MonthReport(
     val offers: List<MarketOffer> = emptyList(),
     /** CO₂-Preis, der in Fernstrom und Brennstoff steckt. */
     val co2CostMio: Double = 0.0,
+    /** Einnahmen je Kundengruppe aus Grundgebühr und Strompreis. */
+    val sales: Map<CustomerGroup, Double> = emptyMap(),
+    /** Vergütung für Dach-PV der Haushalte. */
+    val roofMio: Double = 0.0,
     val importCostMio: Double = 0.0,
     val localFuelMio: Double = 0.0,
     val upkeepPlantsMio: Double = 0.0,
@@ -118,6 +126,8 @@ sealed interface PlaceResult {
 
 enum class RejectReason {
     GAME_OVER, UNKNOWN_STATION, SAME_STATION, NOT_ALLOWED, INVALID_CAPACITY, NOT_ENOUGH_MONEY,
+    /** Fläche oder Vorkommen in der Region sind vergeben. */
+    NO_SPACE,
 }
 
 object GameEngine {
@@ -148,9 +158,14 @@ object GameEngine {
     fun avail(state: GameState, type: PlantType): Double =
         (type.availability(state.monthOfYear) * techYield(state, type) * weather(state, type)).coerceAtMost(0.95)
 
+    /** Wie [avail], aber mit dem Ertrag am Standort: Gute Windflächen sind knapp, in der Ferne weht mehr Wind. */
+    fun avail(state: GameState, p: Plant): Double =
+        (p.type.availability(state.monthOfYear) * techYield(state, p.type) * Ground.siteYield(state, p.type, p.stationId) * weather(state, p.type)).coerceAtMost(0.95)
+
     /** Mehrertrag durch erforschte Technik. */
     fun techYield(state: GameState, type: PlantType): Double = when (type) {
         PlantType.WIND -> (if (state.has(Tech.BIG_WIND)) 1.15 else 1.0) * (if (state.has(Tech.HIGH_WIND)) 1.20 else 1.0)
+        PlantType.OFFSHORE -> if (state.has(Tech.BIG_WIND)) 1.10 else 1.0
         PlantType.SOLAR -> if (state.has(Tech.TANDEM_PV)) 1.25 else 1.0
         PlantType.BATTERY -> (if (state.has(Tech.VPP)) 1.5 else 1.0) * (if (state.has(Tech.IRON_AIR)) 1.25 else 1.0)
         else -> 1.0
@@ -162,7 +177,7 @@ object GameEngine {
         if (state.renewFactor >= 1.0) return 0.0
         val storedKwh = state.plants.filter { it.outageMonthsLeft == 0 && it.type.storageHours in 5..100 }
             .sumOf { it.capacityKw.toDouble() * it.type.storageHours }
-        val lullKw = state.plants.filter { it.type == PlantType.WIND || it.type == PlantType.SOLAR }
+        val lullKw = state.plants.filter { it.type.isVariable }
             .sumOf { it.capacityKw * it.type.availability(state.monthOfYear) * Rules.LOAD_FACTOR }
         return if (lullKw <= 0) 0.0 else (storedKwh / (lullKw * FLAUTE_HOURS)).coerceAtMost(0.5)
     }
@@ -175,6 +190,8 @@ object GameEngine {
         return when (type) {
             // Speicher für mehrere Tage überbrücken die halbe Dunkelflaute.
             PlantType.WIND, PlantType.SOLAR -> state.renewFactor + (1 - state.renewFactor) * flauteBridge(state)
+            // Auf See ist die Flaute seltener ganz still.
+            PlantType.OFFSHORE -> 0.3 + 0.7 * (state.renewFactor + (1 - state.renewFactor) * flauteBridge(state))
             PlantType.HYDRO -> if (heat) 0.5 else 1.0
             PlantType.COAL, PlantType.GAS, PlantType.SMR -> if (heat) 0.85 else 1.0
             else -> 1.0
@@ -210,6 +227,9 @@ object GameEngine {
 
     /** Verstärken einer Leitung ist günstiger als eine neue Trasse. */
     const val LINE_UPGRADE_COST_FACTOR = 0.7
+
+    /** Anschluss eines Fernkraftwerks ans Überlandnetz, Mio. Euro pro MW. */
+    const val FAR_CONNECTION_PER_MW = 0.10
 
     const val NEXT_TERM_MONTHS = 48
 
@@ -282,7 +302,9 @@ object GameEngine {
     }
 
     fun setFee(state: GameState, feePerMwh: Int): GameState =
-        state.copy(feePerMwh = feePerMwh.coerceIn(Rules.MIN_FEE, Rules.MAX_FEE))
+        Contracts.scale(state, feePerMwh)
+
+    fun setContract(state: GameState, group: CustomerGroup, contract: Contract): GameState = Contracts.set(state, group, contract)
 
     // ---- Kosten und Bauzeiten ------------------------------------------------------------
 
@@ -338,7 +360,7 @@ object GameEngine {
             val mw = order.capacityKw / 1000.0
             PlantCost(
                 buildMio = order.type.buildCostPerMw * mw * (if (rooftop) 1.2 else 1.0) * subsidy * tech,
-                landMio = if (rooftop) 0.0 else order.type.landCostPerMw * mw * subsidy,
+                landMio = if (rooftop) 0.0 else (order.type.landCostPerMw + if (st.kind == StationKind.INFEED) FAR_CONNECTION_PER_MW else 0.0) * mw * subsidy,
                 demolitionMio = 0.0,
             )
         }
@@ -393,7 +415,7 @@ object GameEngine {
     fun seasonalCharge(state: GameState): Double {
         val seasonal = state.plants.filter { it.type == PlantType.SEASONAL }.sumOf { it.capacityKw }
         if (seasonal == 0) return 0.0
-        val renewable = state.plants.filter { it.type == PlantType.WIND || it.type == PlantType.SOLAR }.sumOf { it.capacityKw } +
+        val renewable = state.plants.filter { it.type.isVariable }.sumOf { it.capacityKw } +
             state.trendKw[Trend.PV].orEmpty().values.sum()
         return min(1.0, renewable / ((if (state.has(Tech.HYDROGEN)) 1.0 else 2.0) * seasonal))
     }
@@ -455,6 +477,7 @@ object GameEngine {
                 val range = Placement.plantRange(order.type, st.kind) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
                 if (!unlocked(state, order.type)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
                 if (order.capacityKw !in range.min..range.max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
+                if (order.capacityKw > Ground.freeKw(state, order.type, st.id)) return PlaceResult.Rejected(RejectReason.NO_SPACE)
             }
             is BuildOrder.BuildLine -> {
                 val a = state.station(order.from)
@@ -480,6 +503,7 @@ object GameEngine {
                 val range = Placement.plantRange(order.type, st.kind) ?: return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
                 if (order.capacityKw !in range.min..range.max) return PlaceResult.Rejected(RejectReason.INVALID_CAPACITY)
                 if (plantBusy(state, p.id) || !unlocked(state, order.type)) return PlaceResult.Rejected(RejectReason.NOT_ALLOWED)
+                if (order.capacityKw > Ground.freeKw(state, order.type, st.id, p)) return PlaceResult.Rejected(RejectReason.NO_SPACE)
             }
             is BuildOrder.Extend -> {
                 val p = state.plants.firstOrNull { it.id == order.plantId } ?: return PlaceResult.Rejected(RejectReason.UNKNOWN_STATION)
@@ -528,25 +552,33 @@ object GameEngine {
 
     internal fun bus(stationId: String, v: Voltage) = "$stationId:${v.name}"
 
+    /** Das Überlandnetz jenseits der Einspeisung. */
+    private fun outside(stationId: String) = "$stationId:OUT"
+
     private fun trendKw(state: GameState, trend: Trend, stationId: String): Double =
         state.trendKw[trend]?.get(stationId) ?: 0.0
 
     /** Spitzenlast einer Ortsnetzstation im laufenden Monat in kW (Grundlast, Wallboxen, Wärmepumpen, Neubau, Sparen). */
-    fun stationLoadKw(state: GameState, stationId: String): Double {
+    fun stationLoadKw(state: GameState, stationId: String): Double = stationParts(state, stationId).sum()
+
+    /** Dieselbe Last, aufgeteilt nach [CustomerGroup]. Dach, Auto und Heizung gehören zu den Haushalten. */
+    internal fun stationParts(state: GameState, stationId: String): DoubleArray {
+        val parts = DoubleArray(CustomerGroup.entries.size)
+        fun add(g: CustomerGroup, kw: Double) { parts[g.ordinal] += kw * Contracts.flex(state, g) }
         val season = 1 + Rules.DEMAND_SEASON_AMPLITUDE * Rules.seasonFactor(state.monthOfYear)
-        val organic = state.baseLoadKw[stationId].orEmpty().entries.sumOf { (type, kw) ->
-            kw * growth(type.growthPerMonth, state.month)
-        } * season * coldSnap(state)
+        for ((type, kw) in state.baseLoadKw[stationId].orEmpty()) add(CustomerGroup.of(type), kw * growth(type.growthPerMonth, state.month) * season * coldSnap(state))
         // Wärmepumpen laufen im Winter voll und im Sommer kaum.
         val heat = trendKw(state, Trend.HEAT_PUMP, stationId) * (0.5 + 0.5 * Rules.seasonFactor(state.monthOfYear)) *
             (if (state.has(Tech.DISTRICT_HEAT)) 0.7 else 1.0) * coldSnap(state)
         // Netzdienliche Heimspeicher kappen einen Teil der Spitze
         val storage = trendKw(state, Trend.HOME_STORAGE, stationId) * storageShaving(state)
         val wallbox = trendKw(state, Trend.WALLBOX, stationId) * if (state.has(Tech.V2G)) 0.6 else 1.0
-        val extra = -storage + wallbox + trendKw(state, Trend.HOUSING, stationId) +
-            Society.settlementKw(state, stationId)
-        return (organic + heat + extra) * (1 - state.savingFraction) * (if (state.has(Tech.SMART_METER)) 0.97 else 1.0) *
+        add(CustomerGroup.PRIVATE, heat - storage + wallbox + trendKw(state, Trend.HOUSING, stationId))
+        for (s in state.settlements) if (s.stationId == stationId) add(CustomerGroup.of(s.kind), s.loadKw)
+        val used = (1 - state.savingFraction) * (if (state.has(Tech.SMART_METER)) 0.97 else 1.0) *
             (if (state.has(Tech.DYNAMIC_TARIFF)) 0.95 else 1.0)
+        for (i in parts.indices) parts[i] *= used
+        return parts
     }
 
     private fun coldSnap(state: GameState) = if (state.market.on(MarketEvent.COLD_SNAP)) 1.10 else 1.0
@@ -555,11 +587,17 @@ object GameEngine {
     fun stationPvKw(state: GameState, stationId: String): Double =
         trendKw(state, Trend.PV, stationId) * avail(state, PlantType.SOLAR)
 
-    fun externalLoadKw(state: GameState, st: Station): Double {
+    fun externalLoadKw(state: GameState, st: Station): Double = externalParts(state, st).sum()
+
+    /** Umland und Ansiedlungen direkt am Umspannwerk, aufgeteilt nach [CustomerGroup]. */
+    internal fun externalParts(state: GameState, st: Station): DoubleArray {
         val season = 1 + Rules.DEMAND_SEASON_AMPLITUDE * Rules.seasonFactor(state.monthOfYear)
         val organic = st.externalLoadKw * growth(state.externalGrowthPerMonth, state.month)
-        return (organic + Society.settlementKw(state, st.id)) * season * coldSnap(state) *
-            (1 - state.savingFraction) * (if (state.has(Tech.DEMAND_RESPONSE)) 0.92 else 1.0)
+        val parts = DoubleArray(CustomerGroup.entries.size) { organic * Contracts.EXTERNAL_MIX[it] }
+        for (s in state.settlements) if (s.stationId == st.id) parts[CustomerGroup.of(s.kind).ordinal] += s.loadKw
+        val used = season * coldSnap(state) * (1 - state.savingFraction) * (if (state.has(Tech.DEMAND_RESPONSE)) 0.92 else 1.0)
+        for (g in CustomerGroup.entries) parts[g.ordinal] *= used * Contracts.flex(state, g)
+        return parts
     }
 
     fun setPolicy(state: GameState, trend: Trend, level: Int): GameState =
@@ -580,7 +618,7 @@ object GameEngine {
                     (if (t == Trend.PV && state.has(Tech.ENERGY_SHARING)) 1.2 else 1.0)).coerceAtMost(peak0 * t.cap)
             }
         }
-        val saving = (state.savingFraction + Trend.SAVING.monthlyRate * mult(Trend.SAVING)).coerceAtMost(Trend.SAVING.cap)
+        val saving = (state.savingFraction + Trend.SAVING.monthlyRate * mult(Trend.SAVING) * Contracts.savingIncentive(state)).coerceAtMost(Trend.SAVING.cap)
         return state.copy(trendKw = trends, savingFraction = saving)
     }
 
@@ -647,8 +685,10 @@ object GameEngine {
         LifeRule.EXTEND -> BuildOrder.Extend(p.id)
         LifeRule.DEMOLISH -> BuildOrder.Decommission(p.id)
         LifeRule.REBUILD -> {
-            val type = p.rule.type ?: p.type
-            state.station(p.stationId)?.let { Placement.plantRange(type, it.kind) }?.let { r ->
+            // Ist für den gewünschten Ersatz kein Platz mehr, wird das Alte erneuert.
+            val wish = p.rule.type ?: p.type
+            val type = if (Ground.range(state, wish, p.stationId, p) != null) wish else p.type
+            Ground.range(state, type, p.stationId, p)?.let { r ->
                 val o = BuildOrder.Repower(p.id, type, (p.rule.capacityKw ?: p.capacityKw).coerceIn(r.min, r.max), p.rule.financing)
                 // Passt die Finanzierung nicht mehr (z. B. zu kleiner Betrag), wird bar bezahlt.
                 if (financingShare(o.financing, type, orderCost(state, o) ?: 0.0) < 0) o.copy(financing = Financing.CASH) else o
@@ -713,7 +753,7 @@ object GameEngine {
         val demand = LinkedHashMap<String, Int>()
         for (st in state.stations) {
             when (st.kind) {
-                StationKind.INFEED -> demand[bus(st.id, Voltage.HV)] = 0
+                StationKind.INFEED -> { demand[bus(st.id, Voltage.HV)] = 0; demand[outside(st.id)] = 0 }
                 StationKind.SUBSTATION -> {
                     demand[bus(st.id, Voltage.HV)] = 0
                     demand[bus(st.id, Voltage.MV)] = ceil(externalLoadKw(state, st)).toInt()
@@ -731,15 +771,16 @@ object GameEngine {
         val supplies = mutableListOf<PowerFlow.Supply>()
         for (st in infeeds) {
             val kw = if (st.outageMonthsLeft == 0) st.transformerKw else 0
-            supplies += PowerFlow.Supply(infeedSupplyId.getValue(st.id), bus(st.id, Voltage.HV), kw, importPrice)
+            supplies += PowerFlow.Supply(infeedSupplyId.getValue(st.id), outside(st.id), kw, importPrice)
         }
         val stationById = state.stations.associateBy { it.id }
         for (p in state.plants.filter { it.outageMonthsLeft == 0 }) {
             val st = stationById.getValue(p.stationId)
             val charge = if (p.type == PlantType.SEASONAL) seasonalCharge(state) else 1.0
-            val kw = (p.capacityKw * avail(state, p.type) * charge * (if (p.remainingMonths < 0) 0.75 else 1.0)).roundToInt()
+            val kw = (p.capacityKw * avail(state, p) * charge * (if (p.remainingMonths < 0) 0.75 else 1.0)).roundToInt()
             if (kw > 0) {
-                supplies += PowerFlow.Supply(p.id, bus(st.id, Placement.voltage(p.type, st.kind)), kw, marginalCost(state, p.type))
+                val at = if (st.kind == StationKind.INFEED) outside(st.id) else bus(st.id, Placement.voltage(p.type, st.kind))
+                supplies += PowerFlow.Supply(p.id, at, kw, marginalCost(state, p.type))
             }
         }
 
@@ -760,13 +801,14 @@ object GameEngine {
         val trafoEdgeIds = HashMap<String, Int>()
         state.stations.forEachIndexed { i, st ->
             val (upper, lower) = when (st.kind) {
-                StationKind.SUBSTATION -> Voltage.HV to Voltage.MV
-                StationKind.SECONDARY -> Voltage.MV to Voltage.LV
-                StationKind.INFEED -> return@forEachIndexed
+                StationKind.SUBSTATION -> bus(st.id, Voltage.HV) to bus(st.id, Voltage.MV)
+                StationKind.SECONDARY -> bus(st.id, Voltage.MV) to bus(st.id, Voltage.LV)
+                // Zukauf und Fernkraftwerke teilen sich den Anschluss ans Überlandnetz.
+                StationKind.INFEED -> outside(st.id) to bus(st.id, Voltage.HV)
             }
             val id = TRAFO_ID_BASE + i
             trafoEdgeIds[st.id] = id
-            if (st.outageMonthsLeft == 0) edges += PowerFlow.LineCap(id, bus(st.id, upper), bus(st.id, lower), effTrafoKw(state, st))
+            if (st.outageMonthsLeft == 0) edges += PowerFlow.LineCap(id, upper, lower, effTrafoKw(state, st))
         }
 
         val flow = PowerFlow.solve(demand, supplies, edges)
@@ -779,10 +821,11 @@ object GameEngine {
         val offers = supplies.filter { it.id in gridIds }.map { MarketOffer(null, null, it.kw, produced(it.id), importParts) } +
             supplies.filter { it.id in byId }.map { MarketOffer(byId.getValue(it.id).type, it.id, it.kw, produced(it.id), Economy.marginalParts(state, byId.getValue(it.id).type)) } +
             (if (roofIds.isEmpty()) emptyList()
-            else listOf(MarketOffer(PlantType.SOLAR, null, supplies.filter { it.id in roofIds }.sumOf { it.kw }, roofIds.sumOf { produced(it) }, CostParts())))
+            else listOf(MarketOffer(PlantType.SOLAR, null, supplies.filter { it.id in roofIds }.sumOf { it.kw }, roofIds.sumOf { produced(it) }, CostParts(other = Economy.ROOF_EUR))))
         return Dispatch(
             demand, flow, activeLines, infeedSupplyId, trafoEdgeIds, offers,
             demand.values.sum(), flow.servedKw.values.sum(), gridIds.sumOf { produced(it) }, roofIds.sumOf { produced(it) },
+            state.plants.filter { Ground.isFar(state, it.stationId) }.sumOf { produced(it.id) },
         )
     }
 
@@ -791,7 +834,8 @@ object GameEngine {
         val produced = state.plants.associate { it.id to (d.flow.producedKw[it.id] ?: 0) }
         val climate = Society.climate(state, produced, d.importKw, d.pvKw, d.servedKw, d.demandKw)
         return Books(
-            revenueMio = energyMwh(d.servedKw.toDouble()) * state.feePerMwh / 1e6,
+            sales = Contracts.bills(state).associate { it.group to Contracts.revenueMio(it, if (d.demandKw == 0) 0.0 else d.servedKw.toDouble() / d.demandKw) },
+            roofMio = energyMwh(d.pvKw.toDouble()) * Economy.ROOF_EUR / 1e6,
             importCostMio = energyMwh(d.importKw.toDouble()) * Economy.importPrice(state) / 1e6,
             localFuelMio = state.plants.sumOf { energyMwh(produced.getValue(it.id).toDouble()) * marginalCost(state, it.type) } / 1e6,
             upkeepPlantsMio = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth } * Economy.upkeepFactor(state),
@@ -831,12 +875,12 @@ object GameEngine {
         val revenue = b.revenueMio
         val importCost = b.importCostMio
         val localFuel = b.localFuelMio
-        val fuel = importCost + localFuel
+        val fuel = importCost + localFuel + b.roofMio
         val upkeepPlants = b.upkeepPlantsMio
         val upkeepLines = state.lines.sumOf { it.capacityKw / 1000.0 * it.lengthM / 1000.0 * (if (it.voltage == Voltage.HV) 0.0002 else 0.0003) } * Economy.upkeepFactor(state)
         val upkeepStations = state.stations.sumOf { it.transformerKw / 1000.0 * 0.0004 } * Economy.upkeepFactor(state)
         val upkeep = upkeepPlants + upkeepLines + upkeepStations
-        val gridFee = Economy.gridFeeMio(state, importKw)
+        val gridFee = Economy.gridFeeMio(state, importKw + d.farKw)
         val feedInFee = b.feedInFeeMio
         val services = b.servicesMio
         val policyCost = policyCostMio(state)
@@ -855,8 +899,7 @@ object GameEngine {
         val budgetAfter = budgetBefore - clawback
 
         // 5. Stimmung der Ortsnetzgebiete
-        val feePenalty = (((state.feePerMwh - state.fairFee).toDouble() / state.fairFee)
-            .coerceIn(0.0, 1.0)) * Rules.FEE_PENALTY_MAX
+        val feePenalty = Contracts.penalty(Contracts.bills(state))
         val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
         val satParts = mutableListOf<Pair<Double, Satisfaction>>()
         val reports = secondary.map { st ->
@@ -867,7 +910,7 @@ object GameEngine {
             var pollution = 0.0
             for (p in state.plants) {
                 val prod = flow.producedKw[p.id] ?: 0
-                if (prod <= 0 || p.type.pollutionPerMw == 0.0) continue
+                if (prod <= 0 || p.type.pollutionPerMw == 0.0 || Ground.isFar(state, p.stationId)) continue
                 val d = kotlin.math.hypot(p.x - st.x, p.y - st.y)
                 pollution += p.type.pollutionPerMw * prod / 1000.0 * max(0.0, 1.0 - d / p.type.pollutionRadiusM)
             }
@@ -900,7 +943,7 @@ object GameEngine {
             "Kaum Wind und Sonne in diesem Monat: Wind und Solar liefern nur ein Viertel. Der Rest kommt aus regelbaren Kraftwerken, Speichern oder dem Fernnetz.")
         news += marketNews
         if (clawback > 0.0) news += NewsItem(state.month, NewsIcon.CASH, NewsTone.WARN, "Regulierungsbehörde zieht Überschuss ein",
-            "Netze sind ein Monopol, deshalb ist der Gewinn begrenzt. %.1f Mio. € gehen an die Kunden zurück. Wer investiert oder die Gebühr senkt, behält mehr davon.".format(java.util.Locale.GERMANY, clawback))
+            "Netze sind ein Monopol, deshalb ist der Gewinn begrenzt. %.1f Mio. € gehen an die Kunden zurück. Wer investiert oder die Preise senkt, behält mehr davon.".format(java.util.Locale.GERMANY, clawback))
 
         // 6. Bürgermeister
         val weights = reports.associate { it.stationId to (state.residents[it.stationId] ?: 1.0).coerceAtLeast(1.0) }
@@ -924,18 +967,14 @@ object GameEngine {
         val trafoUtil = HashMap<String, Double>()
         for (st in state.stations) {
             if (st.outageMonthsLeft > 0 || st.transformerKw == 0) continue
-            val load = if (st.kind == StationKind.INFEED) {
-                flow.producedKw[d.infeedSupplyId.getValue(st.id)] ?: 0
-            } else {
-                flow.lineLoadKw[d.trafoEdgeIds.getValue(st.id)] ?: 0
-            }
+            val load = flow.lineLoadKw[d.trafoEdgeIds.getValue(st.id)] ?: 0
             trafoUtil[st.id] = load.toDouble() / effTrafoKw(state, st)
         }
         trafoUtil.filterValues { it >= 0.999 }.keys.forEach { events += GameEvent.CongestedTransformer(it) }
 
         // 8. Ausfälle: laufende Reparaturen zählen herunter, intakte Teile können neu ausfallen
         val plants = state.plants.mapNotNull { p0 ->
-            val p = p0.copy(ageMonths = p0.ageMonths + 1)
+            val p = p0.copy(ageMonths = p0.ageMonths + 1, meanKw = PlantCosts.nextMean(p0, flow.producedKw[p0.id] ?: 0))
             val name = p.type.label
             if (p.rule.kind == LifeRule.ASK) when (p.remainingMonths) {
                 24, 6 -> news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.WARN, "$name wird alt",
@@ -998,6 +1037,7 @@ object GameEngine {
         var nextId = state.nextId
         val builtPlants = mutableListOf<Plant>()
         val merged = mutableMapOf<Int, Int>()
+        val paid = HashMap<Int, Double>()
         val repowered = HashMap<Int, BuildOrder.Repower>()
         val removedPlants = HashSet<Int>()
         val extended = HashSet<Int>()
@@ -1026,11 +1066,11 @@ object GameEngine {
                     val existing = plants.firstOrNull { it.stationId == st.id && it.type == o.type && !plantBusy(state, it.id) }
                     val fresh = builtPlants.indexOfFirst { it.stationId == st.id && it.type == o.type }
                     when {
-                        existing != null -> merged[existing.id] = (merged[existing.id] ?: 0) + o.capacityKw
-                        fresh >= 0 -> builtPlants[fresh] = builtPlants[fresh].copy(capacityKw = builtPlants[fresh].capacityKw + o.capacityKw)
+                        existing != null -> { merged[existing.id] = (merged[existing.id] ?: 0) + o.capacityKw; paid[existing.id] = (paid[existing.id] ?: 0.0) + project.costMio }
+                        fresh >= 0 -> builtPlants[fresh] = builtPlants[fresh].copy(capacityKw = builtPlants[fresh].capacityKw + o.capacityKw, paidMio = (builtPlants[fresh].paidMio ?: 0.0) + project.costMio)
                         else -> builtPlants += Plant(
                             nextId++, o.type, st.id, o.capacityKw,
-                            st.x + off * kotlin.math.cos(angle), st.y + off * kotlin.math.sin(angle),
+                            st.x + off * kotlin.math.cos(angle), st.y + off * kotlin.math.sin(angle), paidMio = project.costMio,
                         )
                     }
                 }
@@ -1046,9 +1086,9 @@ object GameEngine {
                 is BuildOrder.RepairPlant -> repairedPlants += o.plantId
                 is BuildOrder.RepairLine -> repairedLines += o.lineId
                 is BuildOrder.RepairStation -> repairedStations += o.stationId
-                is BuildOrder.Repower -> repowered[o.plantId] = o
+                is BuildOrder.Repower -> { repowered[o.plantId] = o; paid[o.plantId] = project.costMio }
                 is BuildOrder.Decommission -> removedPlants += o.plantId
-                is BuildOrder.Extend -> extended += o.plantId
+                is BuildOrder.Extend -> { extended += o.plantId; paid[o.plantId] = project.costMio }
                 is BuildOrder.UpgradeLine -> upgradedLines[o.lineId] = (upgradedLines[o.lineId] ?: 0) + o.addKw
                 is BuildOrder.UpgradeTransformer -> {
                     stations = stations.map {
@@ -1108,7 +1148,7 @@ object GameEngine {
             lastTrafoUtil = trafoUtil,
             lessons = state.lessons + newLessons.map { it.id },
             renewFactor = 1.0,
-            importPeaks = (state.importPeaks + importKw).takeLast(12),
+            importPeaks = (state.importPeaks + (importKw + d.farKw)).takeLast(12),
             regYear = (if (yearEnds) RegulatoryYear(spentAtStartMio = state.spentOnBuildingMio) else year).copy(
                 usualRevenueMio = if (state.regYear.usualRevenueMio == 0.0) revenue else 0.92 * state.regYear.usualRevenueMio + 0.08 * revenue,
             ),
@@ -1125,12 +1165,12 @@ object GameEngine {
             },
             plants = (plants + builtPlants).filter { it.id !in removedPlants }.map {
                 var p = if (it.id in repairedPlants) it.copy(outageMonthsLeft = 0) else it
-                repowered[p.id]?.let { o -> p = p.copy(type = o.type, capacityKw = o.capacityKw, ageMonths = 0, outageMonthsLeft = 0) }
-                if (p.id in extended) p = p.copy(ageMonths = max(0, p.ageMonths - EXTEND_MONTHS))
+                repowered[p.id]?.let { o -> p = p.copy(type = o.type, capacityKw = o.capacityKw, ageMonths = 0, outageMonthsLeft = 0, paidMio = paid[p.id], meanKw = null) }
+                if (p.id in extended) p = p.copy(ageMonths = max(0, p.ageMonths - EXTEND_MONTHS), paidMio = PlantCosts.paidMio(state, p) + (paid[p.id] ?: 0.0))
                 // Der Zubau ist neu: das Alter der Anlage sinkt anteilig.
                 merged[p.id]?.let { add ->
                     val total = p.capacityKw + add
-                    p.copy(capacityKw = total, ageMonths = (p.ageMonths.toDouble() * p.capacityKw / total).roundToInt())
+                    p.copy(capacityKw = total, paidMio = PlantCosts.paidMio(state, p) + (paid[p.id] ?: 0.0), meanKw = p.meanKw?.let { it * total / p.capacityKw }, ageMonths = (p.ageMonths.toDouble() * p.capacityKw / total).roundToInt())
                 } ?: p
             },
             projects = ongoingFinal,
@@ -1164,7 +1204,8 @@ object GameEngine {
         )
         val (offered, zoneNews) = Zone.offer(newState1.copy(metrics = metrics))
         zoneNews?.let { news += it }
-        val newState = if (zoneNews != null) offered.copy(news = (offered.news + zoneNews).takeLast(Society.NEWS_LIMIT)) else offered
+        val newState = Contracts.refresh(if (zoneNews != null) offered.copy(news = (offered.news + zoneNews).takeLast(Society.NEWS_LIMIT)) else offered)
+        val byPlant = state.plants.associateBy { it.id }
         val report = MonthReport(
             month = state.month,
             demandKw = demandTotal,
@@ -1181,7 +1222,9 @@ object GameEngine {
             brokenLines = state.lines.filter { it.outageMonthsLeft > 0 }.map { it.id }.toSet(),
             plantProductionKw = state.plants.associate { it.id to (flow.producedKw[it.id] ?: 0) },
             pvKw = pvProducedKw,
-            offers = d.offers,
+            offers = d.offers.map { o -> if (o.plantId == null) o else o.copy(fixedEur = PlantCosts.of(state, byPlant.getValue(o.plantId)).fixedEur) },
+            sales = b.sales,
+            roofMio = b.roofMio,
             co2CostMio = b.co2CostMio,
             importCostMio = importCost,
             localFuelMio = localFuel,

@@ -83,7 +83,7 @@ enum class PlantType(
     val buildCostPerMw: Double,
     /** Fixkosten in Mio. Euro pro MW und Monat. */
     val upkeepPerMwMonth: Double,
-    /** Brennstoffkosten in Euro pro MWh. */
+    /** Brennstoff, Betriebsmittel und Verschleiß in Euro pro MWh. */
     val marginalCostPerMwh: Int,
     val buildMonths: Int,
     /** Belästigung der Anwohner pro erzeugtem MW im Nahbereich. */
@@ -93,8 +93,8 @@ enum class PlantType(
 ) {
     COAL("Kohlekraftwerk", "K", 1.5, 0.004, 40, 36, 3.0, 2500.0),
     GAS("Gaskraftwerk", "G", 0.9, 0.003, 60, 18, 1.0, 1500.0),
-    WIND("Windpark", "W", 1.4, 0.002, 0, 12, 0.6, 1000.0),
-    SOLAR("Solaranlage", "S", 0.7, 0.001, 0, 6, 0.0, 0.0),
+    WIND("Windpark", "W", 1.4, 0.0012, 5, 12, 0.6, 1000.0),
+    SOLAR("Solaranlage", "S", 0.7, 0.0008, 3, 6, 0.0, 0.0),
     /** Großbatterie: speist zu Spitzenzeiten ein, lädt bei Überschuss. Stabilisiert das Netz. */
     BATTERY("Großbatterie", "B", 0.6, 0.002, 15, 9, 0.0, 0.0),
     /** Saisonspeicher (Wasserstoff): Sommerstrom für den Winter. Braucht Erzeugungsüberschuss zum Laden. */
@@ -108,7 +108,7 @@ enum class PlantType(
     /** Carnot-Batterie: speichert Strom als Wärme in Salz und macht daraus wieder Strom. */
     CARNOT("Carnot-Batterie", "C", 0.8, 0.003, 34, 15, 0.0, 0.0),
     /** Laufwasserkraft: gleichmäßig, im Winter und Frühjahr stärker, aber nur wo ein Fluss ist. */
-    HYDRO("Wasserkraft", "L", 2.2, 0.002, 0, 24, 0.3, 500.0),
+    HYDRO("Wasserkraft", "L", 2.2, 0.001, 4, 24, 0.3, 500.0),
     /** Biogas: regelbar und fast klimaneutral, aber Geruch und Brennstoff (Mais, Gülle) kosten. */
     BIOGAS("Biogasanlage", "M", 1.4, 0.004, 55, 15, 1.2, 1200.0),
     /** Geothermie: Grundlast ohne CO₂, aber sehr teuer und langsam zu bauen. */
@@ -116,7 +116,9 @@ enum class PlantType(
     /** Kleiner Kernreaktor: verlässlich, aber sehr teuer und umstritten. Erst nach Forschung. */
     SMR("Kleiner Kernreaktor", "R", 8.5, 0.012, 12, 48, 1.5, 3000.0),
     /** Fusion: Kosten und Zeitplan sind reine Annahmen. */
-    FUSION("Fusionskraftwerk", "F", 10.0, 0.010, 5, 48, 0.0, 0.0);
+    FUSION("Fusionskraftwerk", "F", 10.0, 0.010, 5, 48, 0.0, 0.0),
+    /** Anteil an einem Windpark auf See: viel mehr Wind, aber teuer und nur über das Überlandnetz erreichbar. */
+    OFFSHORE("Offshore-Windpark", "O", 2.8, 0.0022, 6, 30, 0.0, 0.0);
 
     /** Diese Technik muss erforscht sein, bevor man bauen darf. */
     val unlockedBy: Tech?
@@ -135,6 +137,7 @@ enum class PlantType(
             COAL -> 240
             GAS -> 168
             WIND -> 168
+            OFFSHORE -> 200
             SOLAR -> 180
             BATTERY -> 108
             SEASONAL -> 144
@@ -154,6 +157,7 @@ enum class PlantType(
             COAL -> 0.10
             GAS -> 0.05
             WIND -> 0.15
+            OFFSHORE -> 0.20
             SOLAR -> 0.15
             BATTERY -> 0.03
             SEASONAL -> 0.05
@@ -171,6 +175,7 @@ enum class PlantType(
             COAL -> 0.15
             GAS -> 0.06
             WIND -> 0.08
+            OFFSHORE -> 0.25
             SOLAR -> 0.03
             BATTERY -> 0.04
             SEASONAL -> 0.08
@@ -182,6 +187,11 @@ enum class PlantType(
             SMR -> 1.5
             FUSION -> 0.4
         }
+
+    val isWind: Boolean get() = this == WIND || this == OFFSHORE
+
+    /** Hängt am Wetter und lässt sich nicht hochfahren. */
+    val isVariable: Boolean get() = isWind || this == SOLAR
 
     val isStorage: Boolean get() = storageHours > 0
 
@@ -212,7 +222,7 @@ enum class PlantType(
     val isGreen: Boolean get() = this != COAL && this != GAS && this != SMR
 
     /** Erzeugt Strom aus erneuerbaren Quellen. */
-    val isRenewable: Boolean get() = this == WIND || this == SOLAR || this == HYDRO || this == BIOGAS || this == GEOTHERMAL
+    val isRenewable: Boolean get() = isVariable || this == HYDRO || this == BIOGAS || this == GEOTHERMAL
 
     /** Anteil der Nennleistung, der im Durchschnitt des jeweiligen Monats nutzbar ist. */
     fun availability(monthOfYear: Int): Double {
@@ -221,6 +231,8 @@ enum class PlantType(
             COAL, GAS -> 0.90
             // Jahresertrag, umgerechnet auf den Lastfaktor des Netzes (real rund 25 % Wind, 10 % Sonne).
             WIND -> 0.38 + 0.10 * season
+            // Auf See weht der Wind stärker und gleichmäßiger: rund 3.700 statt 2.000 Volllaststunden.
+            OFFSHORE -> 0.70 + 0.12 * season
             SOLAR -> 0.17 - 0.10 * season
             BATTERY -> 0.40
             PUMPED -> 0.45
@@ -259,10 +271,22 @@ object Placement {
             PlantType.GEOTHERMAL -> KwRange(2_000, 40_000, 1_000)
             PlantType.SMR -> KwRange(10_000, 100_000, 10_000)
             PlantType.FUSION -> KwRange(20_000, 200_000, 20_000)
+            PlantType.OFFSHORE -> null
         }
         // Kraftwerke und Speicher stehen zentral am Umspannwerk. In den Ortsnetzen wächst nur Dach-PV (Politik).
         StationKind.SECONDARY -> null
-        StationKind.INFEED -> null
+        // Fernkraftwerke: Was hier keinen Platz hat, steht anderswo und kommt über das Überlandnetz.
+        StationKind.INFEED -> when (type) {
+            PlantType.OFFSHORE -> KwRange(3_000, 100_000, 1_000)
+            PlantType.WIND -> KwRange(3_000, 60_000, 1_500)
+            PlantType.SOLAR -> KwRange(2_000, 100_000, 1_000)
+            PlantType.HYDRO -> KwRange(1_000, 10_000, 500)
+            PlantType.BIOGAS -> KwRange(1_000, 10_000, 500)
+            PlantType.COAL, PlantType.GAS, PlantType.GEOTHERMAL, PlantType.PUMPED, PlantType.SMR, PlantType.FUSION ->
+                plantRange(type, StationKind.SUBSTATION)
+            // Batterien und ähnliche Speicher brauchen kaum Platz und nützen vor Ort mehr.
+            else -> null
+        }
     }
 
     /** An welche Sammelschiene die Anlage angeschlossen wird. */
@@ -376,6 +400,10 @@ data class Plant(
     val ageMonths: Int = 0,
     /** Was am Lebensende von selbst passiert. Gilt dauerhaft, bis der Spieler sie ändert. */
     val rule: PlantRule = PlantRule(),
+    /** Was der Bau gekostet hat, in Mio. Euro. Null bei Anlagen, die schon vorher da waren. */
+    val paidMio: Double? = null,
+    /** Mittlere Leistung im letzten Jahr, null vor dem ersten Monat. */
+    val meanKw: Double? = null,
 ) {
     /** Verbleibende Monate bis zum Lebensende, negativ danach. */
     val remainingMonths: Int get() = type.lifetimeMonths - ageMonths
@@ -503,6 +531,7 @@ data class GameState(
     /** Anzahl bereits gespielter Monate. 0 entspricht dem Januar. */
     val month: Int,
     val budgetMio: Double,
+    /** Durchschnitt aller Verträge aus Grundgebühr und Strompreis. */
     val feePerMwh: Int,
     val stations: List<Station>,
     val lines: List<Line>,
@@ -566,6 +595,8 @@ data class GameState(
     val market: Market = Market(),
     /** Höchster Bezug aus dem Überlandnetz je Monat, die letzten 12 Monate (kW). */
     val importPeaks: List<Int> = emptyList(),
+    /** Leer, solange der Spieler nichts geändert hat: Dann gelten übliche Verträge zur Durchschnittsgebühr. */
+    val contracts: Map<CustomerGroup, Contract> = emptyMap(),
     val regYear: RegulatoryYear = RegulatoryYear(),
     /** Bereits erklärte Lerninhalte zur Energiewende. */
     val lessons: Set<String> = emptySet(),

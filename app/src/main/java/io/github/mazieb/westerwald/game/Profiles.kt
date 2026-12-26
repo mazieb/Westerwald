@@ -29,6 +29,12 @@ data class DayProfile(
     val stores: List<LoadShift.Store> = emptyList(),
     /** Anteil der Dächer an [solar] (0..1), der Rest sind Solarparks. */
     val rooftopShare: Double = 1.0,
+    /** Davon Wind auf See. */
+    val offshoreKw: Double = 0.0,
+    /** Davon Wind aus Fernkraftwerken, der über den Anschluss ans Überlandnetz kommt. */
+    val farWindKw: Double = 0.0,
+    /** Anteil des Solarstroms aus der Ferne. */
+    val farSolarShare: Double = 0.0,
 ) {
     val peakHour: Int get() = net.indices.maxByOrNull { net[it] } ?: 0
     val peakNet: Double get() = net.max()
@@ -91,20 +97,21 @@ object Profiles {
         val s = season(moy)
         val amp = 1.0 + Rules.DEMAND_SEASON_AMPLITUDE * s
         val secondary = state.stations.filter { it.kind == StationKind.SECONDARY && (scope == null || it.id == scope) }
-        val ids = if (scope == null) state.stations.filter { it.kind != StationKind.INFEED }.map { it.id }.toSet() else setOf(scope)
         var res = 0.0; var biz = 0.0; var hp = 0.0; var wb = 0.0
         var pvTrend = 0.0; var shave = 0.0
         for (st in secondary) {
             for ((type, kw) in state.baseLoadKw[st.id].orEmpty()) {
-                val v = kw * GameEngine.growth(type.growthPerMonth, state.month) * amp
+                val v = kw * GameEngine.growth(type.growthPerMonth, state.month) * amp * Contracts.flex(state, CustomerGroup.of(type))
                 if (type == BuildingType.HOUSE || type == BuildingType.APARTMENTS) res += v else biz += v
             }
-            hp += (state.trendKw[Trend.HEAT_PUMP]?.get(st.id) ?: 0.0) * (0.5 + 0.5 * s) * (if (state.has(Tech.DISTRICT_HEAT)) 0.7 else 1.0)
-            wb += (state.trendKw[Trend.WALLBOX]?.get(st.id) ?: 0.0) * (if (state.has(Tech.V2G)) 0.6 else 1.0)
+            val home = Contracts.flex(state, CustomerGroup.PRIVATE)
+            hp += home * (state.trendKw[Trend.HEAT_PUMP]?.get(st.id) ?: 0.0) * (0.5 + 0.5 * s) * (if (state.has(Tech.DISTRICT_HEAT)) 0.7 else 1.0)
+            wb += home * (state.trendKw[Trend.WALLBOX]?.get(st.id) ?: 0.0) * (if (state.has(Tech.V2G)) 0.6 else 1.0)
             pvTrend += state.trendKw[Trend.PV]?.get(st.id) ?: 0.0
             shave += (state.trendKw[Trend.HOME_STORAGE]?.get(st.id) ?: 0.0) * GameEngine.storageShaving(state)
             for (se in state.settlements.filter { it.stationId == st.id }) {
-                if (se.kind == SettlementKind.HOUSING) res += se.loadKw else biz += se.loadKw
+                val kw = se.loadKw * Contracts.flex(state, CustomerGroup.of(se.kind))
+                if (se.kind == SettlementKind.HOUSING) res += kw else biz += kw
             }
         }
         // Smart Meter und dynamische Tarife senken die Spitze in den Ortsnetzen.
@@ -118,19 +125,28 @@ object Profiles {
         var solarKw = pvTrend
         var otherKw = 0.0
         var windKw = 0.0
+        var offshoreKw = 0.0; var farWindKw = 0.0; var farSolarKw = 0.0
         val storages = mutableListOf(LoadShift.Store(shave, shave * HOME_STORAGE_HOURS, 0.9, "Heimspeicher"))
         val charge = GameEngine.seasonalCharge(state)
-        for (p in state.plants.filter { it.stationId in ids && it.outageMonthsLeft == 0 }) {
+        for (p in state.plants.filter { (scope == null || it.stationId == scope) && it.outageMonthsLeft == 0 }) {
+            val far = Ground.isFar(state, p.stationId)
+            if (far && state.station(p.stationId)?.outageMonthsLeft != 0) continue
             when (p.type) {
-                PlantType.SOLAR -> solarKw += p.capacityKw
+                PlantType.SOLAR -> {
+                    val kw = p.capacityKw * Ground.siteYield(state, p.type, p.stationId)
+                    solarKw += kw
+                    if (far) farSolarKw += kw
+                }
                 PlantType.SEASONAL -> otherKw += p.capacityKw * p.type.availability(moy) * charge
                 else -> if (p.type.isStorage) {
                     val kw = p.capacityKw * 0.8 * GameEngine.techYield(state, p.type)
                     storages += LoadShift.Store(kw, kw * p.type.storageHours, p.type.storageEfficiency, p.type.label)
                 } else {
-                    val kw = p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type)
+                    val kw = p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type) * Ground.siteYield(state, p.type, p.stationId)
                     otherKw += kw
-                    if (p.type == PlantType.WIND) windKw += kw
+                    if (p.type.isWind) windKw += kw
+                    if (p.type == PlantType.OFFSHORE) offshoreKw += kw
+                    if (p.type.isWind && far) farWindKw += kw
                 }
             }
         }
@@ -149,7 +165,7 @@ object Profiles {
         else (state.station(scope)?.let { GameEngine.effTrafoKw(state, it) } ?: 0).toDouble()
         return DayProfile(moy, load, solar, other, storage, net, capacity,
             part(res, RESIDENTIAL), part(biz, BUSINESS), part(hp, HEAT_PUMP), part(wb, WALLBOX), windKw, storages,
-            if (solarKw > 0) pvTrend / solarKw else 1.0)
+            if (solarKw > 0) pvTrend / solarKw else 1.0, offshoreKw, farWindKw, if (solarKw > 0) farSolarKw / solarKw else 0.0)
     }
 
     fun season(state: GameState, scope: String?): SeasonProfile {

@@ -18,6 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import io.github.mazieb.westerwald.game.FullCost
+import io.github.mazieb.westerwald.game.ResourceUse
+import io.github.mazieb.westerwald.game.Resource
+import io.github.mazieb.westerwald.game.Ground
 import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.Lessons
 import io.github.mazieb.westerwald.game.PricePoint
@@ -28,7 +32,6 @@ import io.github.mazieb.westerwald.game.Tech
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -228,7 +231,7 @@ fun BuildMenu(
     val broken = buildList<Pair<String, BuildOrder>> {
         state.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }.forEach { add("Trafo ${it.name}" to BuildOrder.RepairStation(it.id)) }
         state.plants.filter { it.outageMonthsLeft > 0 }.forEach { p ->
-            add("${p.type.label} (${Texts.power(p.capacityKw)}) bei ${state.station(p.stationId)?.name}" to BuildOrder.RepairPlant(p.id))
+            add("${p.type.label} (${Texts.power(p.capacityKw)}) ${Texts.at(state, p.stationId, p.type)}" to BuildOrder.RepairPlant(p.id))
         }
         state.lines.filter { it.outageMonthsLeft > 0 }.forEach { l ->
             add("Leitung ${state.station(l.from)?.name} – ${state.station(l.to)?.name}" to BuildOrder.RepairLine(l.id))
@@ -272,7 +275,7 @@ fun BuildMenu(
         if (state.plants.isNotEmpty()) TreeNode(
             "Kraftwerke (${state.plants.size})",
             when (undecided) {
-                0 -> "Auslastung, Grenzkosten und Regeln fürs Lebensende"
+                0 -> "Auslastung, Kosten je MWh und Regeln fürs Lebensende"
                 1 -> "1 Anlage braucht bald eine Entscheidung"
                 else -> "$undecided Anlagen brauchen bald eine Entscheidung"
             },
@@ -283,6 +286,7 @@ fun BuildMenu(
                 style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
             )
             state.plants.sortedBy { it.remainingMonths }.forEach { p -> key(p.id) { PlantLifeCard(state, report, p, onPlace, onRule) } }
+            RoofCard(state, report)
         }
 
         TreeNode("In Bau (${state.projects.size})", if (state.projects.isEmpty()) "Keine Baustellen" else "Fortschritt der Aufträge", startOpen = state.projects.isNotEmpty()) {
@@ -306,15 +310,20 @@ fun BuildMenu(
         }
 
         SectionTitle("Neu bauen")
-        TreeNode("Kraftwerke und Speicher", "zentral am Umspannwerk. Dach-PV wächst über die Politik", startOpen = true) {
-            substations.forEach { uw ->
-                PlantType.entries.filter { Placement.plantRange(it, uw.kind) != null && GameEngine.unlocked(state, it) }.forEach { type ->
-                    val range = Placement.plantRange(type, uw.kind)!!
-                    val minCost = GameEngine.orderCost(state, BuildOrder.BuildPlant(type, uw.id, range.min)) ?: 0.0
-                    TreeLeaf(type.label, "${Texts.hint(type)}. Ab ${Texts.mio(minCost)}, ${type.buildMonths} Monate. Grenzkosten ${Economy.marginalCost(state, type)} €/MWh.") {
-                        onRequest(BuildRequest(DialogKind.PLANT, uw.id, type))
-                    }
-                }
+        TreeNode("Platz in der Region", Ground.use(state).filter { it.resource == Resource.LAND || it.resource == Resource.WIND }.joinToString(", ") { "${it.resource.label}: ${amount(it, it.free)} frei" }) {
+            GroundCard(state)
+        }
+        TreeNode("Kraftwerke und Speicher vor Ort", "am Umspannwerk. Dach-PV wächst über die Politik", startOpen = true) {
+            substations.forEach { uw -> PlantLeaves(state, uw, onRequest) }
+        }
+        state.stations.filter { it.kind == StationKind.INFEED }.forEach { st ->
+            TreeNode("Fernkraftwerke", "Offshore-Wind und alles, was hier keinen Platz hat") {
+                Text(
+                    "Sie liefern über deinen Anschluss ans Überlandnetz (${Texts.power(st.transformerKw)}), den sie sich mit dem Zukauf teilen. " +
+                        "Das Netzentgelt für die Lastspitze fällt weiter an, und bei einer Störung im Überlandnetz liefern sie nichts.",
+                    style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+                )
+                PlantLeaves(state, st, onRequest)
             }
         }
         TreeNode("Leitungen", "von welcher Station soll sie ausgehen?") {
@@ -330,6 +339,66 @@ fun BuildMenu(
             substations.forEach { st -> TreeLeaf(st.name, stationDetail(st, report)) { onRequest(BuildRequest(DialogKind.UPGRADE, st.id)) } }
             secondary.forEach { st -> TreeLeaf(st.name, stationDetail(st, report)) { onRequest(BuildRequest(DialogKind.UPGRADE, st.id)) } }
         }
+    }
+}
+
+private fun amount(u: ResourceUse, v: Double) =
+    if (u.resource == Resource.LAND) "${v.roundToInt()} ha" else String.format(java.util.Locale.GERMANY, "%.1f MW", v)
+
+/** Baubare Anlagen einer Station. Was keinen Platz mehr hat, steht darunter, damit klar ist, warum es fehlt. */
+@Composable
+private fun PlantLeaves(state: GameState, st: Station, onRequest: (BuildRequest) -> Unit) {
+    val (fits, full) = Ground.offered(state, st.id).partition { Ground.range(state, it, st.id) != null }
+    fits.forEach { type ->
+        val range = Ground.range(state, type, st.id)!!
+        val cost = GameEngine.orderCost(state, BuildOrder.BuildPlant(type, st.id, range.min)) ?: 0.0
+        val yield = Ground.newYield(state, type, st.id, range.min)
+        val full1 = FullCost.perMwh(state, type, range.min, cost, yield)
+        TreeLeaf(
+            type.label,
+            "${Texts.hint(type)}. Platz für ${Texts.power(Ground.freeKw(state, type, st.id))}. " +
+                (if (type.isVariable) "${Ground.fullLoadHours(state, type, yield)} Volllaststunden. " else "") +
+                "Ab ${Texts.mio(cost)}, ${type.buildMonths} Monate." +
+                (full1?.let { " Strom kostet rund ${it.roundToInt()} €/MWh, davon ${Economy.marginalCost(state, type)} € laufend." } ?: ""),
+        ) { onRequest(BuildRequest(DialogKind.PLANT, st.id, type)) }
+    }
+    if (full.isNotEmpty()) Text(
+        "Kein Platz mehr für: ${full.joinToString(", ") { it.label }}." + if (st.kind == StationKind.SUBSTATION) " Das geht nur noch als Fernkraftwerk." else "",
+        style = MaterialTheme.typography.bodySmall, color = Bp.Warn,
+    )
+}
+
+/** Belegte und freie Flächen und Vorkommen. */
+@Composable
+private fun GroundCard(state: GameState) = Card {
+    Ground.use(state).forEach { u ->
+        val share = if (u.total <= 0) 1f else (u.used / u.total).toFloat().coerceIn(0f, 1f)
+        Row(Modifier.fillMaxWidth()) {
+            Text(u.resource.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("${amount(u, u.used)} von ${amount(u, u.total)}", style = MaterialTheme.typography.bodySmall)
+        }
+        LinearProgressIndicator(progress = { share }, color = if (share >= 0.9f) Bp.Warn else Bp.Accent, trackColor = Bp.Background, modifier = Modifier.fillMaxWidth().height(5.dp))
+    }
+    val next = state.stations.firstOrNull { it.kind == StationKind.SUBSTATION }?.let { Ground.fullLoadHours(state, PlantType.WIND, Ground.newYield(state, PlantType.WIND, it.id, 1500)) }
+    Text(
+        "Freie Flächen teilen sich Solar, Kohle, Gas und Speicher. Windräder kommen zuerst auf die windigen Kuppen, danach bleiben schwächere Lagen" +
+            (next?.let { ": Das nächste käme auf $it Volllaststunden im Jahr" } ?: "") + ". Mit jedem Ort, der sich anschließt, kommt Platz dazu.",
+        style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+    )
+}
+
+/** Dach-PV aller Haushalte als ein Kraftwerk: Du bezahlst die Einspeisung und legst sie auf die Verträge um. */
+@Composable
+private fun RoofCard(state: GameState, report: MonthReport?) {
+    val kw = state.trendKw[Trend.PV].orEmpty().values.sum()
+    if (kw < 1) return
+    Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Dach-PV der Haushalte (${Texts.power(kw)})", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Zählt wie ein eigenes Kraftwerk. Bau und Wartung zahlen die Haushalte, du vergütest die Einspeisung mit ${Economy.ROOF_EUR.roundToInt()} €/MWh und legst das auf alle Verträge um." +
+                (report?.let { " Zuletzt ${Texts.power(it.pvKw)} für ${Texts.mio(it.roofMio)}." } ?: ""),
+            style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
+        )
     }
 }
 
@@ -423,37 +492,33 @@ fun NetworkMenu(
 
 @Composable
 fun CostMenu(
-    state: GameState, report: MonthReport?, history: List<MonthReport>, onFeeChange: (Int) -> Unit, onLoan: () -> Unit = {},
+    state: GameState, report: MonthReport?, history: List<MonthReport>, contracts: ContractActions, onLoan: () -> Unit = {},
     sub: Int = 0, onSub: (Int) -> Unit = {}, plan: SavingsPlan? = null,
     onRequest: (BuildRequest) -> Unit = {}, onPlace: (BuildOrder) -> RejectReason? = { null },
 ) = Column(Modifier.fillMaxSize()) {
-    SubTabs(listOf("Übersicht", "Strompreis", "Sparen"), sub, onSub)
+    SubTabs(listOf("Übersicht", "Verträge", "Preis", "Sparen"), sub, onSub)
     Box(Modifier.weight(1f)) {
-        if (sub == 0) CostOverview(state, report, history, onFeeChange, onLoan)
+        if (sub == 0) CostOverview(state, report, history, onLoan) { onSub(1) }
         else key(sub) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (sub == 1) PricePanel(state, report) else SavingsPanel(state, plan, onRequest, onPlace)
+                when (sub) {
+                    1 -> ContractsPanel(state, report, contracts)
+                    2 -> PricePanel(state, report)
+                    else -> SavingsPanel(state, plan, onRequest, onPlace)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CostOverview(state: GameState, report: MonthReport?, history: List<MonthReport>, onFeeChange: (Int) -> Unit, onLoan: () -> Unit) {
+private fun CostOverview(state: GameState, report: MonthReport?, history: List<MonthReport>, onLoan: () -> Unit, onContracts: () -> Unit) {
     fun m(v: Double) = Texts.mio(v)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Card {
             Text("Kontostand ${m(state.budgetMio)}", style = MaterialTheme.typography.titleSmall)
-            Text("Gebühr: ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = state.feePerMwh.toFloat(),
-                onValueChange = { onFeeChange((it / 10).roundToInt() * 10) },
-                valueRange = Rules.MIN_FEE.toFloat()..Rules.MAX_FEE.toFloat(),
-            )
-            Text(
-                "Bis ${state.fairFee} € finden die Bewohner fair, darüber ärgern sie sich. Die Grenze folgt langsam den Löhnen und Strompreisen.",
-                style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
-            )
+            Text("Stromverträge: im Schnitt ${state.feePerMwh} € pro MWh, fair bis ${state.fairFee} €", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onContracts, modifier = Modifier.fillMaxWidth()) { Text("Preise und Verträge ändern", maxLines = 1) }
             val debt = state.debts.sumOf { it.remainingMio }
             Button(onClick = onLoan, enabled = Economy.bankLoanAllowed(state), modifier = Modifier.fillMaxWidth()) {
                 Text(if (Economy.bankLoanAllowed(state)) "${Texts.mio(Economy.bankLoanMio(state))} leihen" else "Schulden zu hoch", maxLines = 1)
@@ -472,11 +537,13 @@ private fun CostOverview(state: GameState, report: MonthReport?, history: List<M
             Text("Noch kein Monat gespielt.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
         } else {
             Card {
-                CostLine("Einnahmen aus Gebühren", report.revenueMio, income = true)
+                if (report.sales.isEmpty()) CostLine("Einnahmen aus Stromverträgen", report.revenueMio, income = true)
+                report.sales.forEach { (g, mio) -> CostLine("Verträge ${g.label}", mio, income = true) }
                 CostLine("Strom aus dem Überlandnetz", -report.importCostMio)
                 CostLine("Netzentgelt für deine Lastspitze", -report.gridFeeMio)
                 if (report.feedInFeeMio > 0) CostLine("Einspeiseentgelt für Kraftwerke und Speicher", -report.feedInFeeMio)
-                CostLine("Brennstoff und CO₂ eigener Kraftwerke", -report.localFuelMio)
+                CostLine("Brennstoff, CO₂ und Verschleiß eigener Kraftwerke", -report.localFuelMio)
+                if (report.roofMio > 0) CostLine("Vergütung für Dach-PV der Haushalte", -report.roofMio)
                 CostLine("Unterhalt Kraftwerke", -report.upkeepPlantsMio)
                 CostLine("Unterhalt Leitungen", -report.upkeepLinesMio)
                 CostLine("Unterhalt Trafos", -report.upkeepStationsMio)
@@ -560,7 +627,7 @@ private fun PlantLifeCard(state: GameState, report: MonthReport?, p: Plant, onPl
     // null: kein Dialog, true: Regel festlegen, false: sofort bauen
     var dialogForRule by remember { mutableStateOf<Boolean?>(null) }
     Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("${p.type.label} (${Texts.power(p.capacityKw)}) bei ${st.name}", style = MaterialTheme.typography.bodySmall)
+        Text("${p.type.label} (${Texts.power(p.capacityKw)}) ${Texts.at(state, st.id, p.type)}", style = MaterialTheme.typography.bodySmall)
         Text(status, style = MaterialTheme.typography.labelSmall, color = color)
         PlantUsage(state, report, p)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -686,11 +753,11 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                 }
             }
         }
-        TreeNode("Zufriedenheit: ${m.satisfaction.total.roundToInt()} von 100", "Gebühr, Netzsicherheit, CO₂ und Image", startOpen = false) {
+        TreeNode("Zufriedenheit: ${m.satisfaction.total.roundToInt()} von 100", "Preise, Netzsicherheit, CO₂ und Image", startOpen = false) {
             Card {
                 val sat = m.satisfaction
                 Text("Gesamt ${sat.total.roundToInt()} von 100: das Ziel der Stimmung in den Ortsnetzen.", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                ScoreBar("Gebühr (${(Society.W_FEE * 100).roundToInt()} %)", sat.fee, "Bis ${state.fairFee} € pro MWh ist alles gut, danach wird es teuer.")
+                ScoreBar("Preise (${(Society.W_FEE * 100).roundToInt()} %)", sat.fee, "Im Schnitt bis ${state.fairFee} € pro MWh ist alles gut. Jede Kundengruppe hat ihre eigene Grenze.")
                 ScoreBar("Netzsicherheit (${(Society.W_SECURITY * 100).roundToInt()} %)", sat.security, "Keine Ausfälle, jetzt und über die letzten Monate.")
                 ScoreBar("CO₂-Neutralität (${(Society.W_CLIMATE * 100).roundToInt()} %)", sat.climate, "Weniger CO₂ als zu Beginn, saubere Luft, Wärmepumpen und Wallboxen.")
                 ScoreBar("Image (${(Society.W_IMAGE * 100).roundToInt()} %)", sat.image, "Wenige Wutbürger, dazu Image-Kampagne und Genossenschaft.")
@@ -768,7 +835,7 @@ fun PoliticsMenu(state: GameState, onPolicy: (Trend, Int) -> Unit, onZone: (Bool
                     style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
                 )
                 ScoreBar("Zuverlässige Versorgung", a.reliability, "Wenig Ausfälle: repariere und baue aus.")
-                ScoreBar("Günstige Gebühr", a.price, "Niedrige Gebühren locken an (ab 60 € pro MWh voll).")
+                ScoreBar("Günstiger Strom", (a.price + a.commercePrice + a.industryPrice) / 3, "Günstige Verträge locken an: für Haushalte neue Bewohner, für Gewerbe und Industrie neue Betriebe.")
                 ScoreBar("Grüner Strom", a.green, "Weniger CO₂ pro kWh: Wind und Solar statt Zukauf und Kohle.")
                 ScoreBar("Netzreserve am Umspannwerk", a.capacity, "Freie Trafo-Kapazität für große Betriebe.")
                 ScoreBar("Eigenversorgung", a.independence, "Eigene Erzeugung schützt vor Störungen von außen.")
@@ -809,9 +876,9 @@ private fun benefit(trend: Trend, state: GameState): String? {
         }
         Trend.HEAT_PUMP -> {
             val t = sum(Trend.HEAT_PUMP) * 0.25
-            "Wärmepumpe statt Öl/Gas: −${t.roundToInt()} t CO₂ pro Monat. Mehr Verbrauch bringt auch mehr Gebühren."
+            "Wärmepumpe statt Öl/Gas: −${t.roundToInt()} t CO₂ pro Monat. Mehr Verbrauch bringt auch mehr Einnahmen."
         }
-        Trend.HOUSING -> "Neue Einwohner zahlen Gebühren und Steuern. Sie kommen eher, wenn Strom sicher, billig und grün ist."
+        Trend.HOUSING -> "Neue Einwohner zahlen Strom und Steuern. Sie kommen eher, wenn Strom sicher, billig und grün ist."
         Trend.COMMERCE -> "Betriebe bringen Arbeitsplätze und Steuern. Sie kommen, wenn das Umspannwerk Reserven hat."
         Trend.HOME_STORAGE -> "Weniger Spitzenlast heißt weniger Trafo-Ausbau. Auch Großbatterien und Saisonspeicher sind dann ${(GameEngine.storageSubsidy(state) * 100).roundToInt()} % günstiger. Saisonspeicher brauchen Wind- und Solar-Überschuss."
         Trend.SAVING -> null

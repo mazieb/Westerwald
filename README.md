@@ -1,6 +1,6 @@
 # Westerwald Netz
 
-Ein Aufbauspiel über das Stromnetz einer echten Region im Westerwald, für Android. Du planst Leitungen, Trafos, Kraftwerke und Speicher, hältst die Gebühren bezahlbar und musst am Ende der Amtszeit wiedergewählt werden.
+Ein Aufbauspiel über das Stromnetz einer echten Region im Westerwald, für Android. Du planst Leitungen, Trafos, Kraftwerke und Speicher, hältst den Strom bezahlbar und musst am Ende der Amtszeit wiedergewählt werden.
 
 Kostenlos, ohne Werbung, ohne Tracker und ohne Internetzugriff. Gedacht für Jugendliche von 14 bis 18 Jahren.
 
@@ -23,7 +23,7 @@ Kostenlos, ohne Werbung, ohne Tracker und ohne Internetzugriff. Gedacht für Jug
 
 1. Tippe auf Stationen und Leitungen, zoome mit zwei Fingern. Der Berater unten sagt, was dringend ist.
 2. Unter **Netz** siehst du Engpässe, unter **Bauen** Reparaturen, Baustellen und Kraftwerke.
-3. Stelle unter **Kosten** die Gebühr ein und behalte **Politik** und **Technik** im Blick.
+3. Lege unter **Kosten › Verträge** Grundgebühr und Strompreis für Haushalte, Gewerbe und Industrie fest und behalte **Politik** und **Technik** im Blick.
 4. Tippe auf „Nächster Monat“. Mit mindestens 75 % Vertrauen am Ende der Amtszeit geht es weiter.
 
 Der Spielstand wird gespeichert, sobald du die App verlässt. Über **☰ Menü** oben rechts legst du Zwischenstände an, lädst sie oder beginnst ein neues Spiel mit einem anderen Szenario.

@@ -58,7 +58,7 @@ data class NewsItem(
 )
 
 enum class AngerCause(val label: String, val hint: String) {
-    FEE("Gebühren", "Die Netzgebühren sind höher, als die Leute fair finden."),
+    FEE("Strompreise", "Die Verträge sind teurer, als die Kunden fair finden."),
     POLLUTION("Dreck", "Kohle- und Gaskraftwerke verschmutzen die Luft in der Nachbarschaft."),
     BLACKOUT("Stromausfälle", "Ein Teil der Haushalte hat keinen Strom bekommen."),
     BUILDING("Bauwut", "Zu viele Neubauten und Kraftwerks-Baustellen auf einmal."),
@@ -89,10 +89,13 @@ data class Attractiveness(
     val capacity: Double = 50.0,
     val independence: Double = 0.0,
     val mood: Double = 60.0,
+    /** Bewertung der Preise für Gewerbe und Industrie, [price] gilt für Haushalte. */
+    val commercePrice: Double = 50.0,
+    val industryPrice: Double = 50.0,
 ) {
     val housing: Double get() = 0.30 * reliability + 0.25 * price + 0.25 * green + 0.20 * mood
-    val commerce: Double get() = 0.35 * reliability + 0.20 * price + 0.25 * capacity + 0.10 * green + 0.10 * independence
-    val industry: Double get() = 0.30 * reliability + 0.20 * price + 0.30 * capacity + 0.10 * green + 0.10 * independence
+    val commerce: Double get() = 0.35 * reliability + 0.20 * commercePrice + 0.25 * capacity + 0.10 * green + 0.10 * independence
+    val industry: Double get() = 0.30 * reliability + 0.20 * industryPrice + 0.30 * capacity + 0.10 * green + 0.10 * independence
 
     fun of(kind: SettlementKind): Double = when (kind) {
         SettlementKind.HOUSING -> housing
@@ -103,20 +106,20 @@ data class Attractiveness(
     private fun weights(kind: SettlementKind): List<Pair<String, Double>> = when (kind) {
         SettlementKind.HOUSING -> listOf(
             "weil die Stromversorgung zuverlässig ist" to 0.30 * reliability,
-            "weil die Netzgebühren niedrig sind" to 0.25 * price,
+            "weil Strom für Haushalte günstig ist" to 0.25 * price,
             "weil der Strom hier immer grüner wird" to 0.25 * green,
             "weil die Stimmung im Ort gut ist" to 0.20 * mood,
         )
         SettlementKind.COMMERCE -> listOf(
             "weil die Stromversorgung zuverlässig ist" to 0.35 * reliability,
-            "weil die Netzgebühren niedrig sind" to 0.20 * price,
+            "weil die Verträge für Gewerbe günstig sind" to 0.20 * commercePrice,
             "weil das Netz noch Reserven für Wachstum hat" to 0.25 * capacity,
             "weil der Strom hier immer grüner wird" to 0.10 * green,
             "weil eigene Erzeugung vor Ausfällen im Überlandnetz schützt" to 0.10 * independence,
         )
         SettlementKind.INDUSTRY -> listOf(
             "weil die Stromversorgung zuverlässig ist" to 0.30 * reliability,
-            "weil die Netzgebühren niedrig sind" to 0.20 * price,
+            "weil die Verträge für Industrie günstig sind" to 0.20 * industryPrice,
             "weil das Umspannwerk noch Reserven hat" to 0.30 * capacity,
             "weil der Strom hier immer grüner wird" to 0.10 * green,
             "weil eigene Erzeugung vor Ausfällen im Überlandnetz schützt" to 0.10 * independence,
@@ -205,7 +208,7 @@ object Society {
     private fun gramsPerKwh(type: PlantType): Double = when (type) {
         PlantType.COAL -> 1000.0
         PlantType.GAS -> 450.0
-        PlantType.WIND -> 10.0
+        PlantType.WIND, PlantType.OFFSHORE -> 10.0
         PlantType.SOLAR -> 0.0
         PlantType.BATTERY -> 60.0
         PlantType.SEASONAL -> 30.0
@@ -250,7 +253,8 @@ object Society {
         for (p in state.plants) {
             val kw = (plantProdKw[p.id] ?: 0).toDouble()
             elec += mwh(kw) * gramsPerKwh(state, p.type) / 1000.0
-            local += kw
+            // Fernkraftwerke helfen nicht, wenn das Überlandnetz gestört ist.
+            if (!Ground.isFar(state, p.stationId)) local += kw
             if (p.type.isRenewable) renewable += kw
         }
         val total = elec + heatTrafficTons(state)
@@ -315,15 +319,23 @@ object Society {
 
     // ---- Anreize ---------------------------------------------------------------------------
 
-    fun attractiveness(state: GameState, reliability: Double, c: Climate, substationUtil: Double, avgMood: Double) =
-        Attractiveness(
+    fun attractiveness(state: GameState, reliability: Double, c: Climate, substationUtil: Double, avgMood: Double): Attractiveness {
+        val bills = Contracts.bills(state).associateBy { it.group }
+        // Jede Gruppe misst ihren Preis an dem, was für sie üblich ist.
+        fun price(g: CustomerGroup): Double {
+            val b = bills.getValue(g)
+            val alike = b.eurPerMwh / b.fairEur * state.fairFee
+            return (100.0 - (alike - 60) * 100.0 / 240.0).coerceIn(0.0, 100.0)
+        }
+        return Attractiveness(
             reliability = (reliability * 100.0).coerceIn(0.0, 100.0),
-            price = (100.0 - (state.feePerMwh - 60) * 100.0 / 240.0).coerceIn(0.0, 100.0),
+            price = price(CustomerGroup.PRIVATE), commercePrice = price(CustomerGroup.COMMERCE), industryPrice = price(CustomerGroup.INDUSTRY),
             green = (100.0 * (1.0 - c.intensityG / IMPORT_G)).coerceIn(0.0, 100.0),
             capacity = (100.0 * (1.0 - substationUtil)).coerceIn(0.0, 100.0),
             independence = (c.autarky * 100.0).coerceIn(0.0, 100.0),
             mood = avgMood.coerceIn(0.0, 100.0),
         )
+    }
 
     // ---- Wutbürger -------------------------------------------------------------------------
 
@@ -339,7 +351,7 @@ object Society {
         val recent = state.settlements.count { state.month - it.monthBuilt <= 6 }
         val heavy = state.projects.count {
             val o = it.order
-            o is BuildOrder.BuildPlant && (o.type == PlantType.COAL || o.type == PlantType.GAS || o.type == PlantType.WIND || o.type == PlantType.SMR)
+            o is BuildOrder.BuildPlant && !Ground.isFar(state, o.stationId) && (o.type == PlantType.COAL || o.type == PlantType.GAS || o.type == PlantType.WIND || o.type == PlantType.SMR)
         }
         val raw = mapOf(
             AngerCause.FEE to feePenalty / Rules.FEE_PENALTY_MAX * ANGER_MAX,
@@ -392,7 +404,7 @@ object Society {
             if (n > o && (n == 1 || n == 3 || n == 5)) {
                 val (title, text) = when (c) {
                     AngerCause.FEE -> "Wutbürger: „Strom ist zu teuer!“" to
-                        (if (n == 1) "Die ersten Bürger schimpfen über die Netzgebühren." else "$n Wutbürger demonstrieren vor dem Rathaus gegen die Gebühren.")
+                        (if (n == 1) "Die ersten Bürger schimpfen über die Strompreise." else "$n Wutbürger demonstrieren vor dem Rathaus gegen die Strompreise.")
                     AngerCause.POLLUTION -> "Wutbürger: „Dreckschleuder!“" to
                         (if (n == 1) "Anwohner beschweren sich über Abgase aus dem Kraftwerk." else "$n Wutbürger blockieren die Zufahrt zum Kraftwerk.")
                     AngerCause.BLACKOUT -> "Wutbürger: „Schon wieder dunkel!“" to
@@ -610,6 +622,8 @@ object Society {
                 "${order.capacityKw} kW Solarstrom, ohne CO₂. Sie hilft im Sommer, im Winter kaum.")
             PlantType.WIND -> NewsItem(month, NewsIcon.WIND, NewsTone.GOOD, "Windrad dreht sich",
                 "${order.capacityKw} kW Windstrom, vor allem im Winter. Kaum CO₂, aber Anwohner sehen es.")
+            PlantType.OFFSHORE -> NewsItem(month, NewsIcon.WIND, NewsTone.GOOD, "Strom von der Nordsee",
+                "${order.capacityKw} kW Anteil am Windpark auf See. Er liefert fast doppelt so viel wie an Land, kommt aber nur über das Überlandnetz zu dir.", big = true)
             PlantType.GAS -> NewsItem(month, NewsIcon.FLAME, NewsTone.INFO, "Gaskraftwerk läuft",
                 "${order.capacityKw} kW regelbare Leistung. Sie springt ein, wenn Sonne und Wind fehlen, stößt aber CO₂ aus.")
             PlantType.BATTERY -> NewsItem(month, NewsIcon.BOLT, NewsTone.GOOD, "Großbatterie am Netz",

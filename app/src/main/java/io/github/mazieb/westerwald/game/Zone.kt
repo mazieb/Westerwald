@@ -32,7 +32,7 @@ object Zone {
         val name = names[state.zone % names.size]
         val news = NewsItem(
             state.month, NewsIcon.HOUSE, NewsTone.INFO, "$name bittet um Anschluss",
-            "Gute Arbeit hat sich herumgesprochen. Im Menü Politik kannst du die Zone erweitern oder ablehnen. Mehr Gebiet heißt mehr Last, mehr Gebühren und mehr Arbeit.",
+            "Gute Arbeit hat sich herumgesprochen. Im Menü Politik kannst du die Zone erweitern oder ablehnen. Mehr Gebiet heißt mehr Last, mehr Einnahmen und mehr Arbeit.",
         )
         return state.copy(zoneOffer = true) to news
     }

@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
+import io.github.mazieb.westerwald.game.CustomerGroup
+import io.github.mazieb.westerwald.game.Contracts
+import io.github.mazieb.westerwald.game.Contract
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.GameEngine
@@ -126,6 +129,14 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
 
     fun takeLoan() {
         state = Economy.takeBankLoan(state)
+    }
+
+    fun setContract(group: CustomerGroup, contract: Contract) {
+        state = GameEngine.setContract(state, group, contract)
+    }
+
+    fun fairContracts() {
+        state = Contracts.fair(state)
     }
 
     fun setFee(fee: Int) {

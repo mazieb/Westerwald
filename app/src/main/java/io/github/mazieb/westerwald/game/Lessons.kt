@@ -31,6 +31,9 @@ object Lessons {
         Lesson("akzeptanz", "Akzeptanz vor Ort",
             "Windräder, Biogas und Kohle stören die Nachbarn. Wer nicht gefragt wird, klagt. " +
                 "Bürgerbeteiligung (Finanzierung beim Bauen) macht aus Gegnern Mitbesitzer, weil sie von der Anlage etwas haben."),
+        Lesson("flaechen", "Platz ist knapp",
+            "Gute Windflächen, Flüsse und freie Äcker gibt es nicht unbegrenzt. Auf den Kuppen weht viel Wind, in Tälern wenig: Dort laufen Windräder weniger Volllaststunden, und der Strom wird teurer. " +
+                "Deshalb kommt ein Teil von weit her, zum Beispiel von der Nordsee. Dafür braucht es starke Leitungen."),
         Lesson("alter", "Anlagen altern",
             "Kraftwerke halten nicht ewig. Am Lebensende kann man erneuern, auf eine andere Technik umbauen, die Laufzeit mit einer Revision verlängern oder zurückbauen. Auf dem alten Grundstück ist ein Neubau günstiger als auf der grünen Wiese: Netzanschluss und Fläche sind schon da, dafür kostet der Abriss. " +
                 "Das ist die Chance für den Wandel: Wer nur ersetzt, ändert nichts."),
@@ -85,6 +88,7 @@ object Lessons {
         if (state.plants.any { it.type.isStorage && it.type != PlantType.BATTERY } || state.has(Tech.VPP) || state.has(Tech.DYNAMIC_TARIFF)) out += "zeithorizont"
         if (c.congested) out += "engpass"
         if (c.buildingAnger >= 2) out += "akzeptanz"
+        if (Ground.use(state).any { (it.resource == Resource.LAND || it.resource == Resource.WIND) && it.used >= 0.6 * it.total } || state.plants.any { Ground.isFar(state, it.stationId) }) out += "flaechen"
         if (state.plants.any { it.remainingMonths <= 24 }) out += "alter"
         if (state.month >= 24 && state.plants.any { it.type == PlantType.COAL }) out += "kohle"
         if (state.plants.any { it.type == PlantType.HYDRO || it.type == PlantType.BIOGAS || it.type == PlantType.GEOTHERMAL }) out += "grundlast"

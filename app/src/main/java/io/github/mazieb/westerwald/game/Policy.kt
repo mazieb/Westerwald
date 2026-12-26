@@ -108,11 +108,11 @@ object Planner {
     /** Mögliche Einspeisung hinter dem Umspannwerk. Gas und Kohle speisen davor ein. Defekte Anlagen gelten als bald repariert. */
     private fun localKw(s: GameState, ahead: Int): Double {
         val sub = StationKind.SUBSTATION
-        fun kw(type: PlantType, capacityKw: Int) = if (Placement.voltage(type, sub) != Voltage.MV) 0.0
-        else capacityKw * GameEngine.avail(s, type) * (if (type == PlantType.SEASONAL) GameEngine.seasonalCharge(s) else 1.0)
+        fun kw(type: PlantType, capacityKw: Int, stationId: String) = if (Placement.voltage(type, sub) != Voltage.MV || Ground.isFar(s, stationId)) 0.0
+        else capacityKw * GameEngine.avail(s, type) * Ground.siteYield(s, type, stationId) * (if (type == PlantType.SEASONAL) GameEngine.seasonalCharge(s) else 1.0)
         val gone = s.projects.filter { it.monthsLeft <= ahead }.mapNotNull { (it.order as? BuildOrder.Decommission)?.plantId }.toSet()
-        return s.plants.filter { it.id !in gone }.sumOf { kw(it.type, it.capacityKw) } +
-            s.projects.filter { it.monthsLeft <= ahead }.sumOf { p -> (p.order as? BuildOrder.BuildPlant)?.let { kw(it.type, it.capacityKw) } ?: 0.0 }
+        return s.plants.filter { it.id !in gone }.sumOf { kw(it.type, it.capacityKw, it.stationId) } +
+            s.projects.filter { it.monthsLeft <= ahead }.sumOf { p -> (p.order as? BuildOrder.BuildPlant)?.let { kw(it.type, it.capacityKw, it.stationId) } ?: 0.0 }
     }
 
     fun forecast(state: GameState, months: Int = 36): List<ForecastPoint> {

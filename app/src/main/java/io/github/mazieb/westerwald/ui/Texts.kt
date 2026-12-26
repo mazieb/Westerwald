@@ -4,6 +4,7 @@ import java.util.Locale
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEvent
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.Ground
 import io.github.mazieb.westerwald.game.Outcome
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.RejectReason
@@ -44,7 +45,8 @@ object Texts {
     fun hint(type: PlantType): String = when (type) {
         PlantType.COAL -> "Zuverlässig, aber viel Dreck. Wird mit dem CO₂-Preis immer teurer"
         PlantType.GAS -> "Zuverlässig und sauberer als Kohle. Der Brennstoffpreis schwankt stark"
-        PlantType.WIND -> "Sauber, im Winter stärker, schwankt"
+        PlantType.WIND -> "Sauber, im Winter stärker, schwankt. Gute Windflächen sind knapp"
+        PlantType.OFFSHORE -> "Anteil an einem Windpark in der Nordsee. Fast doppelt so viel Ertrag wie an Land, aber teuer und nur über das Überlandnetz"
         PlantType.SOLAR -> "Sauber und schnell gebaut, im Sommer stärker"
         PlantType.BATTERY -> "Fängt Lastspitzen ab, speist zu Spitzenzeiten ein. Stabilisiert das Netz, ersetzt aber keine Erzeugung"
         PlantType.SEASONAL -> "Hebt Sommerstrom für den Winter auf. Lädt nur mit Überschuss aus Wind und Solar, teuer und langsam gebaut"
@@ -52,7 +54,7 @@ object Texts {
         PlantType.FLOW -> "Batterie mit Flüssigkeitstanks. Reicht rund 10 Stunden und hält länger als eine Großbatterie"
         PlantType.LIQUID_AIR -> "Speichert Strom als tiefgekühlte Luft. Reicht rund 12 Stunden, verliert knapp die Hälfte"
         PlantType.CARNOT -> "Speichert Strom als Hitze in Salz. Reicht rund 24 Stunden, verliert mehr als die Hälfte"
-        PlantType.HYDRO -> "Gleichmäßig und ohne CO₂, im Winter stärker. Teuer zu bauen, hält sehr lange"
+        PlantType.HYDRO -> "Gleichmäßig und ohne CO₂, im Winter stärker. Nur wo ein Bach genug Wasser führt, hält sehr lange"
         PlantType.BIOGAS -> "Regelbar und fast klimaneutral, hilft bei Flaute. Brennstoff kostet, Geruch stört Nachbarn"
         PlantType.GEOTHERMAL -> "Liefert rund um die Uhr ohne CO₂. Sehr teuer und lange Bauzeit, dafür verlässliche Grundlast"
         PlantType.SMR -> "Rund um die Uhr und CO₂-arm. Extrem teuer, lange Bauzeit, viele sind dagegen"
@@ -65,6 +67,7 @@ object Texts {
         RejectReason.SAME_STATION -> "Start und Ziel müssen verschieden sein."
         RejectReason.NOT_ALLOWED -> "Das ist hier technisch nicht möglich."
         RejectReason.INVALID_CAPACITY -> "Ungültige Leistung."
+        RejectReason.NO_SPACE -> "Dafür fehlt der Platz."
         RejectReason.NOT_ENOUGH_MONEY -> "Dafür fehlt das Geld."
     }
 
@@ -77,7 +80,7 @@ object Texts {
 
     fun outcomeText(outcome: Outcome): String = when (outcome) {
         Outcome.REELECTED -> "Die Bürger und der Bürgermeister vertrauen dir. Das Netz hat die Amtszeit überstanden. Weiter geht's mit der nächsten Runde: dasselbe Netz, mehr Startgeld, aber ein strengeres Klimaziel und eine neue Weltlage."
-        Outcome.VOTED_OUT -> "Das Vertrauen war am Ende der Amtszeit zu gering. Zu viele Ausfälle oder zu hohe Gebühren?"
+        Outcome.VOTED_OUT -> "Das Vertrauen war am Ende der Amtszeit zu gering. Zu viele Ausfälle oder zu teure Verträge?"
         Outcome.BANKRUPT -> "Die Gemeinde hat zu viele Schulden und kann nichts mehr bezahlen."
         Outcome.RUNNING -> ""
     }
@@ -85,10 +88,17 @@ object Texts {
     private fun line(state: GameState, id: Int): String =
         state.lines.firstOrNull { it.id == id }?.let { "${state.station(it.from)?.name ?: it.from} – ${state.station(it.to)?.name ?: it.to}" } ?: "?"
 
+    /** Wo eine Anlage steht, zum Einsetzen nach ihrem Namen. */
+    fun at(state: GameState, stationId: String, type: PlantType): String = when {
+        !Ground.isFar(state, stationId) -> "bei ${state.station(stationId)?.name ?: stationId}"
+        type == PlantType.OFFSHORE -> "in der Nordsee"
+        else -> "in der Ferne"
+    }
+
     fun projectName(o: BuildOrder, state: GameState): String {
         fun st(id: String) = state.station(id)?.name ?: id
         return when (o) {
-            is BuildOrder.BuildPlant -> "${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
+            is BuildOrder.BuildPlant -> "${o.type.label} (${power(o.capacityKw)}) ${at(state, o.stationId, o.type)}"
             is BuildOrder.BuildLine -> "Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
             is BuildOrder.UpgradeTransformer -> "Trafo ${st(o.stationId)} +${power(o.addKw)}"
             is BuildOrder.UpgradeLine -> "Leitung ${line(state, o.lineId)} verstärken +${power(o.addKw)}"
@@ -110,6 +120,7 @@ SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
 • Oben findest du die Menüs: Bauen, Netz (Engpässe, Analyse und Zustand), Kosten, Politik und Technik.
 • Kraftwerke und Speicher baust du zentral am Umspannwerk. Große Anlagen kannst du über einen Kredit finanzieren, grüne Technik auch mit Bürgerbeteiligung. In den Ortsnetzen wächst Dach-PV über die Politik.
+• Platz, Wind und Wasser sind hier knapp. Was nicht passt, baust du als Fernkraftwerk, das über das Überlandnetz liefert.
 • Typische Probleme der Energiewende (Dunkelflaute, Mittagsspitze, Engpässe, Akzeptanz) werden erklärt, sobald sie im Spiel auftreten. Nachlesen: Technik › Energiewende verstehen.
 • Kraftwerke altern. Lege unter Bauen › Kraftwerke für jedes eine Regel fest: Revision, Neubau oder Abbruch. Sie gilt, bis du sie änderst.
 • Mit der Zeit siedeln sich Wohngebiete, Gewerbe und Industrie an (bunte Symbole auf der Karte). Das bringt Arbeitsplätze, aber auch Last.
@@ -118,7 +129,7 @@ SO GEHT'S
 • Roter Ring = Stromausfall. Der Berater unten sagt dir, was zu tun ist.
 • Der Bedarf wächst: baue Trafos, Leitungen und Solaranlagen aus, bevor sie voll sind.
 • Geht etwas kaputt, tippe es an und repariere es.
-• Das Geld kommt aus der Gebühr. Ist sie zu hoch, ärgern sich die Bewohner.
+• Das Geld kommt aus den Stromverträgen (Kosten › Verträge). Sind sie zu teuer, ärgern sich die Kunden.
 • Strom, Gas, CO₂ und Löhne werden teurer oder billiger, und Krisen kommen überraschend. Im Menü Kosten siehst du die Preise und die Weltlage.
 • Unter Technik erforschst du Neues, vom Smart Meter bis zur Kernfusion.
 • Dann tippst du auf „Nächster Monat“.
@@ -133,12 +144,12 @@ SO GEHT'S
             is GameEvent.CongestedTransformer -> "Trafo ${st(event.stationId)} ist überlastet"
             is GameEvent.PlantFailed -> {
                 val p = state.plants.firstOrNull { it.id == event.plantId }
-                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} bei ${st(p.stationId)} ist kaputt. Bitte reparieren!"
+                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} ${at(state, p.stationId, p.type)} ist kaputt. Bitte reparieren!"
             }
             is GameEvent.LineFailed -> "Leitung ${line(event.lineId) ?: ""} ist kaputt. Bitte reparieren!"
             is GameEvent.TransformerFailed -> "Trafo ${st(event.stationId)} ist kaputt. Bitte reparieren!"
             is GameEvent.ProjectFinished -> when (val o = event.order) {
-                is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) bei ${st(o.stationId)}"
+                is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) ${at(state, o.stationId, o.type)}"
                 is BuildOrder.BuildLine -> "Fertig: Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
                 is BuildOrder.UpgradeTransformer -> "Fertig: Trafo ${st(o.stationId)} +${power(o.addKw)}"
                 is BuildOrder.UpgradeLine -> "Fertig: Leitung ${line(state, o.lineId) } verstärkt +${power(o.addKw)}"
@@ -149,7 +160,7 @@ SO GEHT'S
                 is BuildOrder.RepairLine -> "Repariert: Leitung ${line(o.lineId) ?: ""}"
                 is BuildOrder.RepairStation -> "Repariert: Trafo ${st(o.stationId)}"
             }
-            is GameEvent.FeeProtest -> "Protest bei ${st(event.stationId)}: Die Gebühren sind zu hoch"
+            is GameEvent.FeeProtest -> "Protest bei ${st(event.stationId)}: Strom ist zu teuer"
             is GameEvent.PollutionProtest -> "Protest bei ${st(event.stationId)}: Zu viel Dreck von den Kraftwerken"
             GameEvent.MayorWarning -> "Der Bürgermeister ist sauer und will mit dir reden!"
         }

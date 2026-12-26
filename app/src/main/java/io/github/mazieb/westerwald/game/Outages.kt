@@ -139,8 +139,10 @@ object Outages {
         val sub = state.stations.firstOrNull { it.kind == StationKind.SUBSTATION && GameEngine.bus(it.id, Voltage.MV) in region } ?: return emptyList()
         return listOf(PlantType.GAS, PlantType.BIOGAS, PlantType.BATTERY).mapNotNull { type ->
             if (!GameEngine.unlocked(state, type) || GameEngine.bus(sub.id, Placement.voltage(type, sub.kind)) !in region) return@mapNotNull null
-            val range = Placement.plantRange(type, sub.kind) ?: return@mapNotNull null
+            val range = Ground.range(state, type, sub.id) ?: return@mapNotNull null
             val need = missingKw / GameEngine.avail(state.copy(renewFactor = 1.0), type)
+            // Reicht der Platz vor Ort nicht für die Lücke, wäre der Vorschlag nur eine halbe Lösung.
+            if (need > range.max && Ground.freeKw(state, type, sub.id) < Placement.plantRange(type, sub.kind)!!.max) return@mapNotNull null
             val size = (ceil(need / range.step).toInt() * range.step).coerceIn(range.min, range.max)
             Fix("${type.label} ${kw(size)}", BuildOrder.BuildPlant(type, sub.id, size))
         }

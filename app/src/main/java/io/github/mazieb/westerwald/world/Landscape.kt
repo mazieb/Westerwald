@@ -112,7 +112,8 @@ object PlantSites {
         val taken = ArrayList<Spot>()
         fun apart(x: Double, y: Double, d: Double) = taken.none { hypot(it.x - x, it.y - y) < d }
 
-        return state.plants.sortedBy { it.id }.map { p ->
+        // Fernkraftwerke stehen weit weg und sind hier nicht zu sehen.
+        return state.plants.filter { state.station(it.stationId)?.kind != StationKind.INFEED }.sortedBy { it.id }.map { p ->
             val st = state.station(p.stationId)
             val here = Spot(p.x, p.y)
             val spots = if (st == null || st.kind != StationKind.SUBSTATION) listOf(here) else {

@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import io.github.mazieb.westerwald.game.StationKind
+import io.github.mazieb.westerwald.game.Ground
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.GameEngine
@@ -72,9 +74,9 @@ fun BuildPlantDialog(
     initialType: PlantType? = null,
     initialKw: Int? = null,
 ) {
-    val options = PlantType.entries.filter { Placement.plantRange(it, station.kind) != null && GameEngine.unlocked(state, it) }
+    val options = PlantType.entries.filter { GameEngine.unlocked(state, it) && Ground.range(state, it, station.id) != null }
     var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
-    val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
+    val range = Ground.range(state, type, station.id) ?: KwRange(0, 0, 1)
     var kw by remember { mutableFloatStateOf((initialKw ?: 0).coerceIn(range.min, range.max).toFloat()) }
     var financing by remember { mutableStateOf(Financing.CASH) }
     val baseOrder = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
@@ -85,7 +87,7 @@ fun BuildPlantDialog(
     val upfront = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost))
 
     BuildDialog(
-        title = "Kraftwerk bei ${station.name}",
+        title = if (station.kind == StationKind.INFEED) "Fernkraftwerk" else "Kraftwerk bei ${station.name}",
         state = state,
         order = order,
         upfrontMio = upfront,
@@ -96,18 +98,18 @@ fun BuildPlantDialog(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = type == option, onClick = {
                     type = option
-                    kw = Placement.plantRange(option, station.kind)!!.min.toFloat()
+                    kw = Ground.range(state, option, station.id)!!.min.toFloat()
                 })
                 Column {
                     Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                    Text("${Texts.hint(option)}. Grenzkosten ${Economy.marginalCost(state, option)} €/MWh", style = MaterialTheme.typography.bodySmall)
+                    Text("${Texts.hint(option)}. Platz für ${Texts.power(Ground.freeKw(state, option, station.id))}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         KwSlider("Leistung", range, kw) { kw = it }
-        PlantCostInfo(state, type, kw.roundToInt(), fullCost)
+        PlantCostInfo(state, type, kw.roundToInt(), fullCost, station.id)
         FinancingPicker(state, type, fullCost, fin) { financing = it }
-        GameEngine.plantCost(state, order)?.let { CostParts(it) }
+        GameEngine.plantCost(state, order)?.let { CostParts(it, station.kind == StationKind.INFEED) }
     }
 }
 
@@ -145,9 +147,9 @@ private fun FinancingPicker(state: GameState, type: PlantType, fullCost: Double,
 
 /** Kostenposten: Anlage, Grundstück, Rückbau. */
 @Composable
-private fun CostParts(c: PlantCost) {
+private fun CostParts(c: PlantCost, far: Boolean = false) {
     Text(
-        "Anlage ${Texts.mio(c.buildMio)} · Grundstück ${Texts.mio(c.landMio)}" + if (c.demolitionMio > 0) " · Abriss alt ${Texts.mio(c.demolitionMio)}" else "",
+        "Anlage ${Texts.mio(c.buildMio)} · ${if (far) "Standort und Anschluss" else "Grundstück"} ${Texts.mio(c.landMio)}" + if (c.demolitionMio > 0) " · Abriss alt ${Texts.mio(c.demolitionMio)}" else "",
         style = MaterialTheme.typography.bodySmall, color = Bp.TextDim, modifier = Modifier.padding(top = 6.dp),
     )
 }
@@ -166,7 +168,7 @@ fun RebuildDialog(
     onDismiss: () -> Unit,
     onConfirm: (BuildOrder.Repower) -> Unit,
 ) {
-    fun rangeOf(t: PlantType) = Placement.plantRange(t, station.kind)
+    fun rangeOf(t: PlantType) = Ground.range(state, t, station.id, plant)
     val options = PlantType.entries.filter { rangeOf(it) != null && GameEngine.unlocked(state, it) }
     val preset = plant.rule.takeIf { it.kind == LifeRule.REBUILD }
     var type by remember { mutableStateOf(preset?.type ?: plant.type) }
@@ -203,7 +205,7 @@ fun RebuildDialog(
         }
         Text(Texts.hint(type), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
         KwSlider("Leistung", range, kw) { kw = it }
-        PlantCostInfo(state, type, kw.roundToInt(), fullCost)
+        PlantCostInfo(state, type, kw.roundToInt(), fullCost, station.id, plant)
         FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
         GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw))?.let { green ->

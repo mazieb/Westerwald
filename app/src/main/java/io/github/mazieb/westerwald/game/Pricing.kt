@@ -27,6 +27,8 @@ data class MarketOffer(
     val availableKw: Int,
     val usedKw: Int,
     val cost: CostParts,
+    /** Abschreibung, Zinsen und Wartung dieser Anlage je gelieferter MWh. */
+    val fixedEur: Double = 0.0,
 ) {
     val freeKw: Int get() = max(0, availableKw - usedKw)
 }
@@ -38,6 +40,8 @@ data class MeritStep(
     val setsPrice: Boolean,
     /** Billiger als der Preis und trotzdem nicht voll genutzt: Leitungen oder Trafos sind im Weg. */
     val blocked: Boolean,
+    /** Betrieb plus Abschreibung, Zinsen und Wartung, in Euro je MWh. */
+    val fullEur: Double,
 )
 
 /** Kosten je gelieferter Megawattstunde. Negative Werte senken den Preis. */
@@ -61,21 +65,24 @@ class MeritOrder private constructor(val steps: List<MeritStep>, val demandKw: I
     companion object {
         fun of(report: MonthReport): MeritOrder? {
             if (report.offers.isEmpty()) return null
-            // Dach-PV und Solarparks gehören verschiedenen Leuten und stehen deshalb getrennt.
-            val groups = report.offers.groupBy { it.type to (it.type != null && it.plantId == null) }
-            val price = report.offers.filter { it.usedKw > 0 }.maxOfOrNull { it.cost.eur } ?: 0
+            // Jede Anlage steht für sich, denn jede hat andere Kosten.
+            fun roof(o: MarketOffer) = o.type != null && o.plantId == null
+            val twice = report.offers.filter { it.plantId != null }.groupingBy { it.type }.eachCount()
+            val groups = report.offers.groupBy { Triple(it.type, roof(it), it.plantId) }
+            // Dach-PV wird immer abgenommen und setzt deshalb keinen Preis.
+            val price = report.offers.filter { it.usedKw > 0 && !roof(it) }.maxOfOrNull { it.cost.eur } ?: 0
             var marked = false
             val steps = groups.map { (key, list) ->
-                val (type, roof) = key
+                val (type, roof, plant) = key
                 val eur = list.first().cost.eur
                 val u = list.sumOf { it.usedKw }
                 val a = list.sumOf { it.availableKw }
-                val sets = !marked && u > 0 && eur == price
+                val sets = !marked && u > 0 && eur == price && !roof
                 if (sets) marked = true
                 MeritStep(
-                    if (roof) "Dach-PV" else type?.label ?: Source.GRID.label,
+                    if (roof) "Dach-PV der Haushalte" else type?.let { it.label + if ((twice[it] ?: 0) > 1) " Nr. ${report.offers.filter { o -> o.type == it && o.plantId != null }.indexOfFirst { o -> o.plantId == plant } + 1}" else "" } ?: Source.GRID.label,
                     type?.let { Generation.sourceOf(it) } ?: Source.GRID, a, u, list.first().cost, sets,
-                    blocked = eur < price && a - u > max(5, a / 100),
+                    blocked = eur < price && a - u > max(5, a / 100), fullEur = eur + list.first().fixedEur,
                 )
             }.sortedWith(compareBy({ it.cost.eur }, { it.source.ordinal }))
             return MeritOrder(steps, report.demandKw, report)
@@ -86,7 +93,8 @@ class MeritOrder private constructor(val steps: List<MeritStep>, val demandKw: I
             if (energy <= 0) return emptyList()
             fun part(label: String, mio: Double) = PricePart(label, mio * 1e6 / energy)
             return listOf(
-                part("Strom ohne CO₂", r.fuelCostMio - r.co2CostMio),
+                part("Strom ohne CO₂", r.fuelCostMio - r.co2CostMio - r.roofMio),
+                part("Vergütung für Dach-PV", r.roofMio),
                 part("CO₂-Preis", r.co2CostMio),
                 part("Netzentgelt für die Lastspitze", r.gridFeeMio + r.feedInFeeMio),
                 part("Unterhalt von Netz und Anlagen", r.upkeepMio),
@@ -100,11 +108,50 @@ class MeritOrder private constructor(val steps: List<MeritStep>, val demandKw: I
 
 internal fun mwh(kw: Double) = kw / 1000.0 * Rules.HOURS_PER_MONTH * Rules.LOAD_FACTOR
 
+/** Kosten einer einzelnen Anlage: Was sie gekostet hat, wird auf ihre Lebensdauer und ihren Strom verteilt. */
+data class PlantCosts(
+    /** Abschreibung und Zinsen für den Bau, Mio. Euro pro Monat. */
+    val capitalMio: Double,
+    val upkeepMio: Double,
+    val running: CostParts,
+    /** Erzeugung im Monatsmittel. Neue Anlagen: erwarteter Ertrag am Standort. */
+    val mwhPerMonth: Double,
+    /** Noch kein ganzes Bild aus dem Betrieb, deshalb geschätzt. */
+    val expected: Boolean,
+) {
+    private fun per(mio: Double) = if (mwhPerMonth <= 0) 0.0 else mio * 1e6 / mwhPerMonth
+    val capitalEur: Double get() = per(capitalMio)
+    val upkeepEur: Double get() = per(upkeepMio)
+    val fixedEur: Double get() = capitalEur + upkeepEur
+    val fullEur: Double get() = running.eur + fixedEur
+
+    companion object {
+        /** Baukosten der Anlage, bei Altanlagen geschätzt mit den Grundpreisen. */
+        fun paidMio(state: GameState, p: Plant): Double = p.paidMio
+            ?: (p.capacityKw / 1000.0 * (p.type.buildCostPerMw + p.type.landCostPerMw + if (Ground.isFar(state, p.stationId)) GameEngine.FAR_CONNECTION_PER_MW else 0.0))
+
+        /** Gleitendes Jahresmittel der Leistung. In den ersten Monaten zählt der erwartete Ertrag mit. */
+        internal fun nextMean(p: Plant, kw: Int): Double = p.meanKw?.let { it + (kw - it) / 12 } ?: kw.toDouble()
+
+        fun of(state: GameState, p: Plant): PlantCosts {
+            val expected = p.ageMonths < 12 && p.paidMio != null || p.meanKw == null
+            val kw = if (expected) p.capacityKw * FullCost.yearlyYield(state, p.type, Ground.siteYield(state, p.type, p.stationId)) else p.meanKw!!
+            return PlantCosts(
+                Savings.rateMio(state, p.type, paidMio(state, p)), p.capacityKw / 1000.0 * p.type.upkeepPerMwMonth * Economy.upkeepFactor(state),
+                Economy.marginalParts(state, p.type), mwh(max(1.0, kw)), expected,
+            )
+        }
+    }
+}
+
 /** Was eine Megawattstunde einschließlich Bau und Unterhalt kostet, über die ganze Lebensdauer mit heutigen Preisen. */
 object FullCost {
-    fun perMwh(state: GameState, type: PlantType, capacityKw: Int, buildMio: Double): Double? {
-        val yield = (0 until 12).map { (type.availability(it) * GameEngine.techYield(state, type)).coerceAtMost(0.95) }.average()
-        val energy = mwh(capacityKw * yield)
+    /** Nutzbarer Anteil der Nennleistung im Jahresmittel. */
+    fun yearlyYield(state: GameState, type: PlantType, siteYield: Double): Double =
+        (0 until 12).map { (type.availability(it) * GameEngine.techYield(state, type) * siteYield).coerceAtMost(0.95) }.average()
+
+    fun perMwh(state: GameState, type: PlantType, capacityKw: Int, buildMio: Double, siteYield: Double = 1.0): Double? {
+        val energy = mwh(capacityKw * yearlyYield(state, type, siteYield))
         if (energy <= 0) return null
         val fixed = Savings.rateMio(state, type, buildMio) + capacityKw / 1000.0 * type.upkeepPerMwMonth * Economy.upkeepFactor(state)
         return fixed * 1e6 / energy + Economy.marginalParts(state, type).eur
@@ -174,10 +221,10 @@ object Savings {
             val d = GameEngine.dispatch(m)
             d to GameEngine.books(m, d)
         }
-        val fee = runs.maxOf { it.first.importKw } * Economy.gridFeeEur(s) / 12 / 1e6
+        val fee = runs.maxOf { it.first.importKw + it.first.farKw } * Economy.gridFeeEur(s) / 12 / 1e6
         fun mean(f: (Books) -> Double) = runs.map { f(it.second) }.average()
         return Year(
-            mean { it.revenueMio - it.importCostMio - it.localFuelMio - it.upkeepPlantsMio - it.feedInFeeMio + it.servicesMio + it.premiumMio } - fee,
+            mean { it.revenueMio - it.roofMio - it.importCostMio - it.localFuelMio - it.upkeepPlantsMio - it.feedInFeeMio + it.servicesMio + it.premiumMio } - fee,
             mean { it.co2CostMio - it.premiumMio }, mean { it.climate.co2Tons },
             runs.map { it.first.servedKw },
         )
@@ -200,9 +247,13 @@ object Savings {
 
         fun builds(limit: Double): List<Pair<SavingStep, GameState>> {
             val out = mutableListOf<Pair<SavingStep, GameState>>()
-            for (st in s.stations.filter { it.kind == StationKind.SUBSTATION }) for (type in PlantType.entries) {
-                val range = Placement.plantRange(type, st.kind) ?: continue
-                if (type.isStorage || !GameEngine.unlocked(state, type) || steps.any { it.type == type && it.plantId == null }) continue
+            // Laufende Baustellen stecken in s schon als fertige Anlagen.
+            val ground = s.copy(projects = emptyList())
+            for (st in s.stations.filter { it.kind != StationKind.SECONDARY }) for (type in PlantType.entries) {
+                val range = Ground.range(ground, type, st.id) ?: continue
+                if (type.isStorage || !GameEngine.unlocked(state, type) || steps.any { it.type == type && it.stationId == st.id && it.plantId == null }) continue
+                // Fern lohnt der Blick nur auf das, was es hier nicht oder nur schlechter gibt.
+                if (st.kind == StationKind.INFEED && type != PlantType.OFFSHORE && Ground.range(ground, type, s.stations.first { it.kind == StationKind.SUBSTATION }.id) != null) continue
                 val sizes = listOf(0.0, 0.1, 0.25, 0.5).map { (((demand * it - range.min) / range.step).roundToInt() * range.step + range.min).coerceIn(range.min, range.max) }.distinct()
                 for (kw in sizes) {
                     val cost = GameEngine.orderCost(state, BuildOrder.BuildPlant(type, st.id, kw)) ?: continue

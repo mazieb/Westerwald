@@ -39,7 +39,8 @@ object AdequacyCheck {
 
     fun all(current: GameState): List<Adequacy> {
         val s = current.copy(
-            plants = current.plants.map { it.copy(outageMonthsLeft = 0) }, stations = current.stations.map { it.copy(outageMonthsLeft = 0) },
+            // Fernkraftwerke hängen am Überlandnetz und zählen deshalb zu dessen Anteil.
+            plants = current.plants.filter { !Ground.isFar(current, it.stationId) }.map { it.copy(outageMonthsLeft = 0) }, stations = current.stations.map { it.copy(outageMonthsLeft = 0) },
         )
         val days = (0 until 12).map { Profiles.day(s, null, it) }
         return listOf(short(s, days), medium(s, days), long(s, days))
@@ -48,7 +49,7 @@ object AdequacyCheck {
     private fun wind(d: DayProfile) = d.windKw * Rules.LOAD_FACTOR
 
     private fun plantsKw(s: GameState, moy: Int) = s.plants
-        .filter { !it.type.isStorage && it.type != PlantType.WIND && it.type != PlantType.SOLAR }
+        .filter { !it.type.isStorage && !it.type.isVariable }
         .sumOf { it.capacityKw * it.type.availability(moy) * GameEngine.techYield(s, it.type) }
 
     private fun seasonalKw(s: GameState, moy: Int) =

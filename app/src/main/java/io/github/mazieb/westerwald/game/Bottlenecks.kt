@@ -63,14 +63,14 @@ object Bottlenecks {
         val rooftop = st.kind == StationKind.SECONDARY
         val battKw = if (rooftop) 150 else 3_000
         val solarKw = if (rooftop) 100 else 3_000
-        Placement.plantRange(PlantType.BATTERY, st.kind)?.let {
+        Ground.range(state, PlantType.BATTERY, st.id)?.let {
             fixes += Fix("Batterie ${kw(round(it, battKw))}", BuildOrder.BuildPlant(PlantType.BATTERY, st.id, round(it, battKw)))
         }
-        Placement.plantRange(PlantType.SOLAR, st.kind)?.let {
+        Ground.range(state, PlantType.SOLAR, st.id)?.let {
             fixes += Fix((if (rooftop) "Dach-PV " else "Solarpark ") + kw(round(it, solarKw)), BuildOrder.BuildPlant(PlantType.SOLAR, st.id, round(it, solarKw)))
         }
         if (st.kind == StationKind.SUBSTATION) {
-            Placement.plantRange(PlantType.WIND, st.kind)?.let {
+            Ground.range(state, PlantType.WIND, st.id)?.let {
                 fixes += Fix("Windpark ${kw(round(it, 3_000))}", BuildOrder.BuildPlant(PlantType.WIND, st.id, round(it, 3_000)))
             }
         }

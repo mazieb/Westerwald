@@ -45,10 +45,10 @@ class PricingTest {
     /** Preis je MWh minus Gebühr ist genau der Verlust je MWh. */
     @Test
     fun pricePartsExplainTheWholeMonth() {
-        val (s, r) = played(GameEngine.setPolicy(fresh(), Trend.PV, 2).with(PlantType.GAS to 4000), 14)
+        val (_, r) = played(GameEngine.setPolicy(fresh(), Trend.PV, 2).with(PlantType.GAS to 4000), 14)
         val m = MeritOrder.of(r)!!
         val energy = mwh(r.servedKw.toDouble())
-        assertEquals(s.feePerMwh - r.netMio * 1e6 / energy, m.totalEur, 0.4)
+        assertEquals((r.revenueMio - r.netMio) * 1e6 / energy, m.totalEur, 0.4)
     }
 
     @Test
@@ -64,8 +64,10 @@ class PricingTest {
         assertTrue(Economy.marginalParts(s, PlantType.COAL).co2 > Economy.marginalParts(s, PlantType.GAS).co2)
         assertEquals(0.0, Economy.marginalParts(s, PlantType.WIND).co2, 0.0)
         for (t in PlantType.entries) {
-            val cost = GameEngine.orderCost(s, BuildOrder.BuildPlant(t, uw.id, Placement.plantRange(t, uw.kind)!!.min))!!
-            assertTrue("$t", FullCost.perMwh(s, t, Placement.plantRange(t, uw.kind)!!.min, cost)!! > Economy.marginalCost(s, t))
+            val st = s.stations.last { Placement.plantRange(t, it.kind) != null }
+            val kw = Placement.plantRange(t, st.kind)!!.min
+            val cost = GameEngine.orderCost(s, BuildOrder.BuildPlant(t, st.id, kw))!!
+            assertTrue("$t", FullCost.perMwh(s, t, kw, cost)!! > Economy.marginalCost(s, t))
         }
     }
 
@@ -79,7 +81,7 @@ class PricingTest {
         assertTrue(plan.steps.isNotEmpty())
         assertTrue(plan.steps.all { it.savedMio > 0 && it.co2Tons >= -0.5 })
         assertTrue(plan.buildMio <= s.budgetMio)
-        assertEquals(plan.steps.size, plan.steps.map { it.type to it.plantId }.distinct().size)
+        assertEquals(plan.steps.size, plan.steps.map { Triple(it.type, it.stationId, it.plantId) }.distinct().size)
         val advice = Advisor.advise(s, null, max = 1, plan = plan)
         assertTrue(advice.any { it.savings && "Sparplan" in it.text })
     }
@@ -91,7 +93,7 @@ class PricingTest {
         val plan = Savings.plan(s)
         val built = plan.steps.filter { it.plantId == null }
         val gone = plan.steps.mapNotNull { it.plantId }
-        val with = s.copy(plants = s.plants.filter { it.id !in gone } + built.mapIndexed { i, p -> Plant(9500 + i, p.type, uw.id, p.capacityKw, uw.x, uw.y) })
+        val with = s.copy(plants = s.plants.filter { it.id !in gone } + built.mapIndexed { i, p -> Plant(9500 + i, p.type, p.stationId, p.capacityKw, uw.x, uw.y) })
         fun run(x: GameState): Pair<Double, Double> {
             val months = (0 until 12).map { GameEngine.endMonth(x.copy(month = it, importPeaks = emptyList()), Random(1)).report }
             return months.map { it.netMio + it.clawbackMio }.average() to months.map { it.metrics.co2Tons }.average()
@@ -123,8 +125,8 @@ class PricingTest {
     fun runningProjectsCount() {
         val s = fresh().copy(budgetMio = 60.0)
         val first = Savings.plan(s).steps.first { it.plantId == null }
-        val placed = (GameEngine.place(s, BuildOrder.BuildPlant(first.type, uw.id, first.capacityKw)) as PlaceResult.Placed).state
-        val again = Savings.plan(placed).steps.firstOrNull { it.type == first.type && it.plantId == null }
+        val placed = (GameEngine.place(s, BuildOrder.BuildPlant(first.type, first.stationId, first.capacityKw)) as PlaceResult.Placed).state
+        val again = Savings.plan(placed).steps.firstOrNull { it.type == first.type && it.stationId == first.stationId && it.plantId == null }
         assertTrue(again == null || again.savedMio < first.savedMio)
     }
 }

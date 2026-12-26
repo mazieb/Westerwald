@@ -90,6 +90,7 @@ fun plantColor(type: PlantType): Color = when (type) {
     PlantType.COAL -> Color(0xFF9AA5AE)
     PlantType.GAS -> Color(0xFFFF9A3C)
     PlantType.WIND -> Color(0xFF5DB8FF)
+    PlantType.OFFSHORE -> Color(0xFF2FA4C7)
     PlantType.SOLAR -> Color(0xFFFFD84D)
     PlantType.BATTERY -> Color(0xFF69F0AE)
     PlantType.SEASONAL -> Color(0xFFE040FB)
@@ -417,6 +418,7 @@ fun MapView(
             val c = Offset(t.screenX(p.x), t.screenY(p.x, p.y))
             if (c.x < -60 || c.y < -60 || c.x > size.width + 60 || c.y > size.height + 60) continue
             if (scene != null) {
+                if (stationsById[p.stationId]?.kind == StationKind.INFEED) continue
                 // In der Landschaft steht das Kraftwerk selbst da. Nur ein Defekt braucht ein Zeichen.
                 if (p.outageMonthsLeft > 0) {
                     val q = 9 * dp
@@ -432,8 +434,8 @@ fun MapView(
             drawLine(Bp.TextDim.copy(alpha = 0.5f), c, stationsById[p.stationId]?.let { Offset(t.screenX(it.x), t.screenY(it.x, it.y)) } ?: c, 1f * dp)
             drawCircle(Bp.Background, r, c)
             drawCircle(col, r, c, style = Stroke(2f * dp))
-            if (!down && (p.type == PlantType.WIND || p.type == PlantType.SOLAR)) {
-                drawGlyph(if (p.type == PlantType.WIND) NewsIcon.WIND else NewsIcon.SUN, c, r * 1.5f, col, phase)
+            if (!down && p.type.isVariable) {
+                drawGlyph(if (p.type.isWind) NewsIcon.WIND else NewsIcon.SUN, c, r * 1.5f, col, phase)
             } else {
                 val letter = textMeasurer.measure(p.type.letter, TextStyle(fontSize = 10.sp, color = col, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
                 drawText(letter, topLeft = Offset(c.x - letter.size.width / 2f, c.y - letter.size.height / 2f))
