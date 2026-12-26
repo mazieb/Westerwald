@@ -76,7 +76,7 @@ internal fun PlantUsage(state: GameState, report: MonthReport?, p: Plant) = Colu
     }
     val c = PlantCosts.of(state, p)
     if (p.capacityKw > 0 && c.mwhPerMonth < mwh(p.capacityKw * 0.01)) {
-        Text("Läuft fast nie. Bau und Wartung kosten trotzdem ${Texts.mio(c.capitalMio + c.upkeepMio)} im Monat.", style = MaterialTheme.typography.labelSmall, color = Bp.Warn)
+        Text("Läuft fast nie. Bau und Wartung kosten trotzdem ${Texts.money(c.capitalMio + c.upkeepMio)} im Monat.", style = MaterialTheme.typography.labelSmall, color = Bp.Warn)
     } else Text(
         "Kosten ${c.fullEur.roundToInt()} €/MWh: Bau ${c.capitalEur.roundToInt()}, Wartung ${c.upkeepEur.roundToInt()}, laufend ${c.running.eur}" + if (c.expected) " (geschätzt)" else "",
         style = MaterialTheme.typography.labelSmall, color = Bp.Accent,

@@ -1,6 +1,11 @@
 package io.github.mazieb.westerwald.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -396,7 +401,7 @@ private fun RoofCard(state: GameState, report: MonthReport?) {
         Text("Dach-PV der Haushalte (${Texts.power(kw)})", style = MaterialTheme.typography.bodySmall)
         Text(
             "Zählt wie ein eigenes Kraftwerk. Bau und Wartung zahlen die Haushalte, du vergütest die Einspeisung mit ${Economy.ROOF_EUR.roundToInt()} €/MWh und legst das auf alle Verträge um." +
-                (report?.let { " Zuletzt ${Texts.power(it.pvKw)} für ${Texts.mio(it.roofMio)}." } ?: ""),
+                (report?.let { " Zuletzt ${Texts.power(it.pvKw)} für ${Texts.money(it.roofMio)}." } ?: ""),
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )
     }
@@ -597,14 +602,14 @@ private fun CostOverview(state: GameState, report: MonthReport?, history: List<M
 
 @Composable
 private fun CostLine(label: String, mio: Double, income: Boolean = false, bold: Boolean = false) {
-    if (!income && !bold && kotlin.math.abs(mio) < 0.0005) return
+    if (!income && !bold && kotlin.math.abs(mio) < 0.00005) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
         Text(
-            (if (mio > 0.0005) "+" else "") + Texts.mio(mio),
+            (if (mio > 0.00005) "+" else "") + Texts.money(mio),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = when { income || mio > 0.0005 -> Bp.Ok; mio < -0.0005 -> Bp.Text; else -> Bp.TextDim },
+            color = when { income || mio > 0.00005 -> Bp.Ok; mio < -0.00005 -> Bp.Text; else -> Bp.TextDim },
         )
     }
 }
@@ -917,7 +922,15 @@ private fun KpiLine(icon: NewsIcon, tint: Color, label: String, value: String) {
 @Composable
 fun SubTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        labels.forEachIndexed { i, l -> FilterChip(i == selected, { onSelect(i) }, label = { Text(l, maxLines = 1) }) }
+        // Schmaler als FilterChip, damit auch vier Reiter auf ein kleines Handy passen.
+        labels.forEachIndexed { i, l ->
+            val shape = RoundedCornerShape(8.dp)
+            Box(
+                Modifier.weight(l.length + 2f).heightIn(min = 40.dp).clip(shape).background(if (i == selected) Bp.SurfaceHigh else Color.Transparent)
+                    .border(1.dp, if (i == selected) Bp.Accent else Bp.TextDim, shape).selectable(i == selected, role = Role.Tab) { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) { Text(l, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge, color = if (i == selected) Bp.Text else Bp.TextDim) }
+        }
     }
 }
 

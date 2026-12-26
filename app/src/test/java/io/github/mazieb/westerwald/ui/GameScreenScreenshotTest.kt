@@ -278,6 +278,7 @@ class GameScreenScreenshotTest {
         }
         show(state, report, null, menu = Menu.BUILD, history = history)
         composeRule.onNodeWithText("Platz in der Region").performScrollTo().performClick()
+        composeRule.onNodeWithText("Freie Flächen teilen sich", substring = true).performScrollTo()
         capture("menu_ground")
         composeRule.onNodeWithText("Kein Platz mehr für: Wasserkraft", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Fernkraftwerke").performScrollTo().performClick()

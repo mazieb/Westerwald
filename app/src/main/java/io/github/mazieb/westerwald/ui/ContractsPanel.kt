@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.mazieb.westerwald.game.Advisor
 import io.github.mazieb.westerwald.game.Contract
 import io.github.mazieb.westerwald.game.ContractKind
 import io.github.mazieb.westerwald.game.Contracts
@@ -63,7 +62,7 @@ private fun ContractCard(state: GameState, report: MonthReport?, b: GroupBill, a
     val c = b.contract
     Text(g.label, style = MaterialTheme.typography.titleSmall)
     Text(
-        "${b.customers.roundToInt()} ${g.who} · Last ${Texts.power(b.loadKw)}" + (report?.sales?.get(g)?.let { " · brachten ${Advisor.euro(it)}" } ?: ""),
+        "${b.customers.roundToInt()} ${g.who} · Last ${Texts.power(b.loadKw)}" + (report?.sales?.get(g)?.let { " · brachten ${Texts.money(it)}" } ?: ""),
         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
     )
     val top = Contracts.maxBaseEur(g)

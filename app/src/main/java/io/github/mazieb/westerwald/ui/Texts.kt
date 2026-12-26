@@ -32,6 +32,10 @@ object Texts {
     fun distance(m: Double): String =
         if (m >= 1000) String.format(Locale.GERMANY, "%.1f km", m / 1000.0) else String.format(Locale.GERMANY, "%.0f m", m)
 
+    /** Kleine Beträge in Euro (auf 100 gerundet), große in Mio. Euro. */
+    fun money(mio: Double): String =
+        if (kotlin.math.abs(mio) >= 0.9995) mio(mio) else String.format(Locale.GERMANY, "%,d €", Math.round(mio * 1e4) * 100)
+
     fun energy(kwh: Double): String =
         if (kwh >= 1000) String.format(Locale.GERMANY, if (kwh >= 100_000) "%,.0f MWh" else "%.1f MWh", kwh / 1000) else String.format(Locale.GERMANY, "%.0f kWh", kwh)
 
