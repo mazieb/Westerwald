@@ -62,7 +62,6 @@ class GameScreenScreenshotTest {
                     report = report,
                     selection = selection,
                     onSelect = {},
-                    onEndMonth = {},
                     onPlace = { null },
                     onRestart = {},
                     focus = focus,
@@ -335,12 +334,12 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Auf Platz 1 gespeichert.").assertIsDisplayed()
         capture("game_menu")
         composeRule.onNodeWithText("Weiterspielen").performClick()
-        composeRule.onNodeWithText("Nächster Monat").performClick()
-        assertEquals(2, vm.state.month)
+        composeRule.onNodeWithText("Nächster Tag").performClick()
+        assertEquals(1, vm.state.ops.day)
         composeRule.onNodeWithText("☰ Menü").performClick()
         composeRule.onAllNodesWithText("Laden")[0].performClick()
         composeRule.onAllNodesWithText("Laden").onLast().performClick()
-        assertEquals(1, vm.state.month)
+        assertEquals(0, vm.state.ops.day)
         composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("☰ Menü").performClick()
         composeRule.onNodeWithText("Krisenjahre").performScrollTo().performClick()
@@ -616,13 +615,51 @@ class GameScreenScreenshotTest {
     }
 
     @Test
-    fun nextMonthButtonAdvancesTheGame() {
+    fun dayButtonsAdvanceTheGame() {
         val vm = GameViewModel(level)
         vm.dismissIntro()
         composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
         composeRule.onNodeWithText("Jan · Jahr 1", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Nächster Monat").performClick()
+        repeat(20) { composeRule.onNodeWithText("Nächster Tag").performClick() }
         composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
+    }
+
+    /** Tagesgeschäft: Lücke kaufen, Fahrplan, Speicher und ein Trupp für eine Reparatur. */
+    @Test
+    fun dailyOperations() {
+        val vm = GameViewModel(level)
+        vm.dismissIntro()
+        vm.decide { s -> s.copy(plants = s.plants + mix(), ops = s.ops.copy(seed = 7), budgetMio = 20.0) }
+        composeRule.setContent { androidx.compose.runtime.CompositionLocalProvider(LocalPaintDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) { WesterwaldTheme { GameRoute(vm) } } }
+        capture("day_map")
+        composeRule.onNodeWithText("Betrieb").performClick()
+        composeRule.onNodeWithText("Werke").performClick()
+        composeRule.onAllNodesWithText("Aus")[0].performScrollTo().performClick()
+        composeRule.onAllNodesWithText("Aus")[1].performScrollTo().performClick()
+        assertEquals(0.0, io.github.mazieb.westerwald.game.Workdays.plan(vm.state).plantKw, 0.0)
+        capture("day_plants")
+        composeRule.onNodeWithText("Handel").performClick()
+        capture("day_trade")
+        composeRule.onNodeWithText("Lücke kaufen", substring = true).performScrollTo().performClick()
+        assertEquals(0.0, io.github.mazieb.westerwald.game.Workdays.plan(vm.state).gapKw, 1.0)
+        composeRule.onNodeWithText("Nächster Tag").performClick()
+        composeRule.onNodeWithText("Vorteil deiner Planung").performScrollTo().assertIsDisplayed()
+        capture("day_trade_2")
+        composeRule.onAllNodesWithText("Speicher")[0].performClick()
+        composeRule.onNodeWithText("Laden").performScrollTo().performClick()
+        capture("day_storage")
+        val line = vm.state.lines.first { it.voltage == io.github.mazieb.westerwald.game.Voltage.MV }.id
+        vm.decide { s -> s.copy(lines = s.lines.map { if (it.id == line) it.copy(outageMonthsLeft = 6) else it }) }
+        composeRule.onNodeWithText("Personal").performClick()
+        composeRule.onNodeWithText("Reparatur beauftragen (", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("hinschicken", substring = true).performScrollTo().performClick()
+        assertTrue(vm.state.ops.teams.any { it.projectId != null })
+        capture("day_staff")
+        composeRule.onNodeWithText("Einsatzplan", ignoreCase = true).performScrollTo()
+        composeRule.onNodeWithText("Trupp Buche").performScrollTo()
+        capture("day_staff_2")
+        composeRule.onNodeWithText("Vorspulen").performClick()
+        assertTrue(vm.state.ops.day > 1 || vm.state.month > 0)
     }
 
     /** Landschaftskarte: dieselbe Gegend mit verschiedenen Entscheidungen. */
@@ -632,7 +669,7 @@ class GameScreenScreenshotTest {
             androidx.compose.runtime.CompositionLocalProvider(LocalPaintDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) {
                 WesterwaldTheme {
                     GameScreen(
-                        state = state.copy(news = emptyList()), map = world.map, report = report?.copy(news = emptyList()), selection = selection, onSelect = {}, onEndMonth = {},
+                        state = state.copy(news = emptyList()), map = world.map, report = report?.copy(news = emptyList()), selection = selection, onSelect = {}, 
                         onPlace = { null }, onRestart = {}, focus = focus,
                     )
                 }

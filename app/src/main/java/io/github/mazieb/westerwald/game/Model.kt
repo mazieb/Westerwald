@@ -600,6 +600,8 @@ data class GameState(
     val regYear: RegulatoryYear = RegulatoryYear(),
     /** Bereits erklärte Lerninhalte zur Energiewende. */
     val lessons: Set<String> = emptySet(),
+    /** Tagesgeschäft: Handel, Fahrplan, Speicher und Personal. */
+    val ops: Ops = Ops(),
 ) {
     fun has(t: Tech) = t in techs
     /** Gebühr in Euro pro MWh, bei der Bewohner neutral sind (auf 5 Euro gerundet). */

@@ -81,6 +81,8 @@ data class MonthReport(
     val sales: Map<CustomerGroup, Double> = emptyMap(),
     /** Vergütung für Dach-PV der Haushalte. */
     val roofMio: Double = 0.0,
+    /** Löhne der Trupps, wenn der Monat Tag für Tag gespielt wurde. */
+    val staffMio: Double = 0.0,
     val importCostMio: Double = 0.0,
     val localFuelMio: Double = 0.0,
     val upkeepPlantsMio: Double = 0.0,
@@ -104,10 +106,10 @@ data class MonthReport(
     val news: List<NewsItem> = emptyList(),
     val metrics: Metrics = Metrics(),
 ) {
-    val netMio: Double get() = revenueMio - fuelCostMio - upkeepMio - policyCostMio + taxMio + premiumMio - dividendMio - debtMio -
+    val netMio: Double get() = revenueMio - fuelCostMio - upkeepMio - staffMio - policyCostMio + taxMio + premiumMio - dividendMio - debtMio -
         gridFeeMio - feedInFeeMio + servicesMio - clawbackMio
     /** Laufende Ausgaben ohne Bauaufträge. */
-    val expensesMio: Double get() = fuelCostMio + upkeepMio + policyCostMio + dividendMio + debtMio + gridFeeMio + feedInFeeMio + clawbackMio
+    val expensesMio: Double get() = fuelCostMio + upkeepMio + staffMio + policyCostMio + dividendMio + debtMio + gridFeeMio + feedInFeeMio + clawbackMio
     val unservedKw: Int get() = demandKw - servedKw
 
     /** Nur die Summen für den Kostenverlauf. So bleibt die Liste auch nach Jahrzehnten klein. */
@@ -220,10 +222,10 @@ object GameEngine {
         return if (r == 0.0) principalMio / months else principalMio * r / (1 - Math.pow(1 + r, -months.toDouble()))
     }
 
-    private fun riskFactor(state: GameState) =
+    internal fun riskFactor(state: GameState) =
         (if (state.has(Tech.FORECAST_AI)) 0.6 else 1.0) * (if (state.has(Tech.SELF_HEALING)) 0.6 else 1.0)
 
-    private fun outageMonths(state: GameState) = if (state.has(Tech.SELF_HEALING)) 3 else Rules.OUTAGE_MONTHS
+    internal fun outageMonths(state: GameState) = if (state.has(Tech.SELF_HEALING)) 3 else Rules.OUTAGE_MONTHS
 
     /** Verstärken einer Leitung ist günstiger als eine neue Trasse. */
     const val LINE_UPGRADE_COST_FACTOR = 0.7
@@ -745,8 +747,11 @@ object GameEngine {
         return s to news
     }
 
-    /** Einsatz aller Quellen in einem Monat. Ändert nichts und würfelt nicht. */
-    fun dispatch(state: GameState): Dispatch {
+    /**
+     * Einsatz aller Quellen in einem Monat. Ändert nichts und würfelt nicht.
+     * [ran]: Mittlere Leistung der Anlagen, wenn der Monat Tag für Tag gespielt wurde. Dann steht der Fahrplan schon fest.
+     */
+    fun dispatch(state: GameState, ran: Map<Int, Int> = emptyMap()): Dispatch {
         val importPrice = Economy.importPrice(state)
 
         // 1. Bedarf an allen Sammelschienen
@@ -777,10 +782,11 @@ object GameEngine {
         for (p in state.plants.filter { it.outageMonthsLeft == 0 }) {
             val st = stationById.getValue(p.stationId)
             val charge = if (p.type == PlantType.SEASONAL) seasonalCharge(state) else 1.0
-            val kw = (p.capacityKw * avail(state, p) * charge * (if (p.remainingMonths < 0) 0.75 else 1.0)).roundToInt()
+            val fixed = ran[p.id]
+            val kw = fixed ?: (p.capacityKw * avail(state, p) * charge * (if (p.remainingMonths < 0) 0.75 else 1.0)).roundToInt()
             if (kw > 0) {
                 val at = if (st.kind == StationKind.INFEED) outside(st.id) else bus(st.id, Placement.voltage(p.type, st.kind))
-                supplies += PowerFlow.Supply(p.id, at, kw, marginalCost(state, p.type))
+                supplies += PowerFlow.Supply(p.id, at, kw, if (fixed != null) 0 else marginalCost(state, p.type))
             }
         }
 
@@ -829,6 +835,13 @@ object GameEngine {
         )
     }
 
+    fun upkeepLinesMio(state: GameState): Double =
+        state.lines.sumOf { it.capacityKw / 1000.0 * it.lengthM / 1000.0 * (if (it.voltage == Voltage.HV) 0.0002 else 0.0003) } * Economy.upkeepFactor(state)
+    fun upkeepStationsMio(state: GameState): Double = state.stations.sumOf { it.transformerKw / 1000.0 * 0.0004 } * Economy.upkeepFactor(state)
+    fun upkeepPlantsMio(state: GameState): Double = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth } * Economy.upkeepFactor(state)
+    /** Unterhalt für Netz und Anlagen im Monat, Personal eingerechnet. */
+    fun upkeepMio(state: GameState): Double = upkeepLinesMio(state) + upkeepStationsMio(state) + upkeepPlantsMio(state)
+
     /** Einnahmen und Kosten, die vom Einsatz der Kraftwerke abhängen. */
     fun books(state: GameState, d: Dispatch): Books {
         val produced = state.plants.associate { it.id to (d.flow.producedKw[it.id] ?: 0) }
@@ -838,7 +851,7 @@ object GameEngine {
             roofMio = energyMwh(d.pvKw.toDouble()) * Economy.ROOF_EUR / 1e6,
             importCostMio = energyMwh(d.importKw.toDouble()) * Economy.importPrice(state) / 1e6,
             localFuelMio = state.plants.sumOf { energyMwh(produced.getValue(it.id).toDouble()) * marginalCost(state, it.type) } / 1e6,
-            upkeepPlantsMio = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth } * Economy.upkeepFactor(state),
+            upkeepPlantsMio = upkeepPlantsMio(state),
             feedInFeeMio = Economy.feedInFeeMio(state),
             servicesMio = Economy.servicesMio(state),
             climate = climate,
@@ -851,15 +864,19 @@ object GameEngine {
         if (initial.outcome != Outcome.RUNNING) return MonthResult(initial, emptyReport(initial))
         val (ruled, ruleNews) = applyRules(initial)
         val (state0, autoNews) = autopilot(ruled)
-        val dunkel = state0.monthOfYear in listOf(10, 11, 0, 1) && random.nextDouble() < 0.12
-        val state1 = state0.copy(renewFactor = if (dunkel) 0.25 else 1.0)
+        // Wurde jeder Tag einzeln gespielt, stehen Wetter, Störungen und Stromkosten schon fest.
+        val ops = state0.ops
+        val daily = ops.complete
+        val dunkel = if (daily) Workdays.month(state0, state0.month).any { it.flaute } else state0.monthOfYear in listOf(10, 11, 0, 1) && random.nextDouble() < 0.12
+        val state1 = state0.copy(renewFactor = if (dunkel && !daily) 0.25 else 1.0)
         val (market, marketNews) = Economy.step(state1, random)
         val state = state1.copy(market = market)
         val monthOfYear = state.monthOfYear
         val events = mutableListOf<GameEvent>()
 
         // 1. bis 3. Wer liefert wohin?
-        val d = dispatch(state)
+        val d = dispatch(state, if (daily) state.plants.filter { it.id in ops.runKw && it.outageMonthsLeft == 0 }.associate { it.id to (ops.runKw.getValue(it.id) / Workdays.DAYS).roundToInt() } else emptyMap())
+        val risk = if (daily) 0.0 else riskFactor(state)
         val demand = d.demand
         val flow = d.flow
         val activeLines = d.activeLines
@@ -873,12 +890,14 @@ object GameEngine {
         val localKw = state.plants.sumOf { flow.producedKw[it.id] ?: 0 }
         val b = books(state, d)
         val revenue = b.revenueMio
-        val importCost = b.importCostMio
-        val localFuel = b.localFuelMio
+        val importCost = if (daily) ops.tradeMio else b.importCostMio
+        val localFuel = if (daily) ops.fuelMio else b.localFuelMio
+        val staff = if (daily) ops.staffMio else 0.0
+        val upkeepShare = if (daily) 1 - Workdays.LABOUR else 1.0
         val fuel = importCost + localFuel + b.roofMio
-        val upkeepPlants = b.upkeepPlantsMio
-        val upkeepLines = state.lines.sumOf { it.capacityKw / 1000.0 * it.lengthM / 1000.0 * (if (it.voltage == Voltage.HV) 0.0002 else 0.0003) } * Economy.upkeepFactor(state)
-        val upkeepStations = state.stations.sumOf { it.transformerKw / 1000.0 * 0.0004 } * Economy.upkeepFactor(state)
+        val upkeepPlants = b.upkeepPlantsMio * upkeepShare
+        val upkeepLines = upkeepLinesMio(state) * upkeepShare
+        val upkeepStations = upkeepStationsMio(state) * upkeepShare
         val upkeep = upkeepPlants + upkeepLines + upkeepStations
         val gridFee = Economy.gridFeeMio(state, importKw + d.farKw)
         val feedInFee = b.feedInFeeMio
@@ -889,10 +908,12 @@ object GameEngine {
         val premiumMio = b.premiumMio
         val dividendMio = Society.dividendMio(state, revenue)
         val debtMio = state.debts.sumOf { it.monthlyMio }
+        // Handel, Brennstoff und Löhne sind im Tagesspiel schon bezahlt.
+        val prepaid = if (daily) importCost + localFuel else 0.0
         val budgetBefore = state.budgetMio + revenue - fuel - upkeep - policyCost + taxMio + premiumMio - dividendMio - debtMio -
-            gridFee - feedInFee + services
+            gridFee - feedInFee + services + prepaid
         val year = state.regYear.copy(
-            revenueMio = state.regYear.revenueMio + revenue, netMio = state.regYear.netMio + budgetBefore - state.budgetMio,
+            revenueMio = state.regYear.revenueMio + revenue, netMio = state.regYear.netMio + budgetBefore - state.budgetMio - prepaid - staff,
         )
         val yearEnds = state.monthOfYear == 11
         val clawback = if (yearEnds) Economy.clawbackMio(year, budgetBefore, state.spentOnBuildingMio) else 0.0
@@ -940,7 +961,7 @@ object GameEngine {
         news += ruleNews
         autoNews?.let { news += it }
         if (dunkel) news += NewsItem(state.month, NewsIcon.WRENCH, NewsTone.WARN, "Dunkelflaute",
-            "Kaum Wind und Sonne in diesem Monat: Wind und Solar liefern nur ein Viertel. Der Rest kommt aus regelbaren Kraftwerken, Speichern oder dem Fernnetz.")
+            "Kaum Wind und Sonne ${if (daily) "für ein paar Tage" else "in diesem Monat: Wind und Solar liefern nur ein Viertel"}. Der Rest kommt aus regelbaren Kraftwerken, Speichern oder dem Fernnetz.")
         news += marketNews
         if (clawback > 0.0) news += NewsItem(state.month, NewsIcon.CASH, NewsTone.WARN, "Regulierungsbehörde zieht Überschuss ein",
             "Netze sind ein Monopol, deshalb ist der Gewinn begrenzt. %.1f Mio. € gehen an die Kunden zurück. Wer investiert oder die Preise senkt, behält mehr davon.".format(java.util.Locale.GERMANY, clawback))
@@ -956,7 +977,9 @@ object GameEngine {
             extBuses.sumOf { demand.getValue(it) - (flow.servedKw[it] ?: 0) }.toDouble() / extDemand
         val extPenalty = min(Rules.BLACKOUT_PENALTY_MAX, extUnservedFraction * Rules.BLACKOUT_PENALTY_PER_FRACTION)
         val trustTarget = (avgMood - extPenalty + policyTrust(state) + Society.trustEffect(state, anger) - if (budgetAfter < 0) Rules.DEBT_TRUST_PENALTY else 0.0).coerceIn(0.0, 100.0)
-        val trust = (state.mayorTrust + (trustTarget - state.mayorTrust) * Rules.MAYOR_RATE).coerceIn(0.0, 100.0)
+        // Tage, an denen der Anschluss nicht reichte, gehen im Monatsmittel unter und zählen deshalb extra.
+        val dayGap = if (!daily || ops.loadMwh <= 0) 0.0 else min(3.0, 60.0 * max(0.0, ops.shortMwh / ops.loadMwh - unservedFraction))
+        val trust = (state.mayorTrust - dayGap + (trustTarget - state.mayorTrust) * Rules.MAYOR_RATE).coerceIn(0.0, 100.0)
         if (trust < 40.0) events += GameEvent.MayorWarning
 
         // 7. Auslastung und Engpässe
@@ -989,7 +1012,7 @@ object GameEngine {
             }
             when {
                 p.outageMonthsLeft > 0 -> p.copy(outageMonthsLeft = p.outageMonthsLeft - 1)
-                random.nextDouble() < Rules.PLANT_FAILURE_RISK * riskFactor(state) * (if (p.remainingMonths < 0) 3.0 else 1.0) -> {
+                random.nextDouble() < Rules.PLANT_FAILURE_RISK * risk * (if (p.remainingMonths < 0) 3.0 else 1.0) -> {
                     val months = outageMonths(state)
                     events += GameEvent.PlantFailed(p.id, months)
                     p.copy(outageMonthsLeft = months)
@@ -1007,7 +1030,7 @@ object GameEngine {
                     l.copy(outageMonthsLeft = outageMonths(state))
                 }
                 l.outageMonthsLeft > 0 -> l.copy(outageMonthsLeft = l.outageMonthsLeft - 1)
-                random.nextDouble() < Rules.LINE_FAILURE_RISK * riskFactor(state) -> {
+                random.nextDouble() < Rules.LINE_FAILURE_RISK * risk -> {
                     val months = outageMonths(state)
                     events += GameEvent.LineFailed(l.id, months)
                     l.copy(outageMonthsLeft = months)
@@ -1024,7 +1047,7 @@ object GameEngine {
                         "Der Strom von außen fällt einen Monat aus. Eigene Kraftwerke und Dach-PV halten das Licht an. Je unabhängiger, desto weniger Dunkelheit.")
                     st.copy(outageMonthsLeft = 1)
                 }
-                st.kind != StationKind.INFEED && random.nextDouble() < Rules.TRANSFORMER_FAILURE_RISK * riskFactor(state) -> {
+                st.kind != StationKind.INFEED && random.nextDouble() < Rules.TRANSFORMER_FAILURE_RISK * risk -> {
                     val months = outageMonths(state)
                     events += GameEvent.TransformerFailed(st.id, months)
                     st.copy(outageMonthsLeft = months)
@@ -1226,6 +1249,7 @@ object GameEngine {
             sales = b.sales,
             roofMio = b.roofMio,
             co2CostMio = b.co2CostMio,
+            staffMio = staff,
             importCostMio = importCost,
             localFuelMio = localFuel,
             upkeepPlantsMio = upkeepPlants,

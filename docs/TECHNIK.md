@@ -94,6 +94,20 @@ Abgeschaltet wird nur, was auch in einer Dunkelflaute im Januar nicht fehlt. Ein
 
 Dach-PV gehört den Haushalten. Ihre Einspeisung wird immer abgenommen, mit 60 €/MWh vergütet (`Economy.ROOF_EUR`) und steckt im Preis aller Verträge. Einen Marktpreis setzt sie nicht.
 
+## Tagesgeschäft
+
+`Workdays` spielt 20 Arbeitstage je Monat, das Wochenende steckt darin. Jeder Tag steht für ein Zwanzigstel der Monatsenergie.
+
+- **Wetter:** Es steht je Monat fest, der Spieler sieht nur die Vorhersage. Ihr Fehler wächst mit dem Abstand. In 45 % der Wintermonate kommt eine Dunkelflaute von 3 bis 5 Tagen.
+- **Handel:** Der Tagespreis steht am Vortag fest. Fehlender Strom kostet am Ende das 1,35-Fache, überschüssiger bringt das 0,55-Fache. Vorab verkauft gibt es 90 %, ein Wochenblock kostet 3 % Aufschlag.
+- **Speicher:** Verluste fallen beim Laden an. „Tagesgeschäft“ nutzt den Preisunterschied zwischen Mittag und Abend.
+- **Personal:** 40 % des Unterhalts sind Löhne. Beim Tagesspiel werden stattdessen die Trupps bezahlt. Verschleiß verändert das Ausfallrisiko um den Faktor 0,2 bis 1,8.
+- **Monatsende:** Netz, Stimmung und Wachstum rechnet weiter `GameEngine.endMonth`, mit der mittleren Leistung aus dem Fahrplan. Handel, Brennstoff und Löhne sind dann schon bezahlt.
+
+Vorspulen ersetzt den Handel durch einen Dienst für 4 € je MWh. In der Simulation (elf Monate, sieben Kraftwerksparks) liegt es nah am früheren Monatsspiel. Parks mit Speichern verdienen weniger, weil ihr Strom früher nichts kostete, und sehr große Kraftwerke mehr, weil sie Überschuss verkaufen.
+
+Das Verhalten der Speicher auf die Lastspitze im Netz rechnet weiter das Monatsmodell, unabhängig von ihrem Füllstand.
+
 ## Verträge
 
 `Contracts` teilt die Last in Privathaushalte, Gewerbe und Industrie. Jede Gruppe zahlt eine Grundgebühr je Kunde und einen Preis je kWh. Die Grundgebühr fließt auch, wenn Strom ausfällt. Haushalte finden etwas höhere Preise je MWh fair als die Industrie. Macht die Grundgebühr mehr als 35 % der Rechnung aus, gilt das als ungerecht, und die Haushalte sparen weniger.

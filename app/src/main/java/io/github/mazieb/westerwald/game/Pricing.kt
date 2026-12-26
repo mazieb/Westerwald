@@ -98,6 +98,7 @@ class MeritOrder private constructor(val steps: List<MeritStep>, val demandKw: I
                 part("CO₂-Preis", r.co2CostMio),
                 part("Netzentgelt für die Lastspitze", r.gridFeeMio + r.feedInFeeMio),
                 part("Unterhalt von Netz und Anlagen", r.upkeepMio),
+                part("Personal", r.staffMio),
                 part("Förderprogramme", r.policyCostMio),
                 part("Kreditraten, Dividende, Rückzahlung", r.debtMio + r.dividendMio + r.clawbackMio),
                 part("Klimaprämie, Steuern, Systemdienste", -(r.premiumMio + r.taxMio + r.servicesMio)),

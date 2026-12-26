@@ -55,11 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.withContext
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEvent
 import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.Workdays
 import io.github.mazieb.westerwald.game.LayerGrid
 import io.github.mazieb.westerwald.game.MapData
 import io.github.mazieb.westerwald.game.MapLayer
@@ -85,7 +87,9 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         report = viewModel.report,
         selection = viewModel.selection,
         onSelect = viewModel::select,
-        onEndMonth = viewModel::endMonth,
+        onNextDay = viewModel::nextDay,
+        onSkip = viewModel::skip,
+        decide = viewModel::decide,
         onPlace = viewModel::place,
         onRestart = viewModel::restart,
         onNextRound = viewModel::nextRound,
@@ -112,7 +116,6 @@ fun GameScreen(
     report: MonthReport?,
     selection: Selection?,
     onSelect: (Selection?) -> Unit,
-    onEndMonth: () -> Unit,
     onPlace: (BuildOrder) -> RejectReason?,
     onRestart: (Scenario) -> Unit,
     modifier: Modifier = Modifier,
@@ -128,6 +131,9 @@ fun GameScreen(
     onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
     onLoan: () -> Unit = {},
+    onNextDay: () -> Unit = {},
+    onSkip: () -> Unit = {},
+    decide: Decide = {},
     contracts: ContractActions = ContractActions(),
     saves: GameMenuActions = GameMenuActions(),
     initialMenu: Menu? = null,
@@ -144,7 +150,7 @@ fun GameScreen(
     var gameMenu by remember { mutableStateOf(false) }
     // Der Sparplan rechnet das Netz viele Male durch, deshalb im Hintergrund und nur, wenn sich etwas Wichtiges ändert.
     val dispatcher = LocalPaintDispatcher.current
-    val plan by produceState<SavingsPlan?>(null, state.month, state.plants, state.projects, state.budgetMio, state.stations) {
+    val plan by produceState<SavingsPlan?>(null, state.month, state.plants, state.projects, state.budgetMio.toInt(), state.stations) {
         value = withContext(dispatcher) { Savings.plan(state) }
     }
     var jump by remember { mutableStateOf<MapFocus?>(null) }
@@ -237,16 +243,18 @@ fun GameScreen(
                             Menu.COSTS -> CostMenu(state, report, history, contracts, onLoan, sub, { sub = it }, plan, onRequest = { request = it }, onPlace = onPlace)
                             Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
+                            Menu.OPS -> OpsMenu(state, sub, { sub = it }, decide, onPlace)
                             null -> Unit
                         }
                     }
                 }
             }
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
-                Button(
-                    onClick = onEndMonth,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                ) { Text("Nächster Monat") }
+DayBar(
+                    state, menu == Menu.OPS,
+                    onOpen = { tab -> if (tab < 0 && menu == Menu.OPS) menu = null else { sub = max(0, tab); menu = Menu.OPS } },
+                    onNextDay = onNextDay, onSkip = onSkip,
+                )
             }
         }
         if (gameMenu) Surface(Modifier.fillMaxSize(), color = Bp.Background) {
@@ -322,7 +330,7 @@ private fun StatusBar(state: GameState, onMenu: () -> Unit) {
             }
             val left = (state.termMonths - state.month).coerceAtLeast(0)
             Text(
-                (if (state.round > 1) "Runde ${state.round} · " else "") + "${Texts.date(state.month)} · noch $left Monate",
+                (if (state.round > 1) "Runde ${state.round} · " else "") + "${Texts.date(state.month)} · ${Workdays.label(state.ops.day)} · noch $left Monate",
                 style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
             )
             Spacer(Modifier.padding(top = 2.dp))

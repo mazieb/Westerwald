@@ -28,6 +28,18 @@ class GameViewModelTest {
     }
 
     @Test
+    fun daysAddUpToAMonthWithOneReport() {
+        val vm = GameViewModel(level)
+        repeat(19) { vm.nextDay() }
+        assertNull(vm.report)
+        vm.nextDay()
+        assertEquals(1, vm.state.month)
+        assertEquals(1, vm.history.size)
+        while (vm.state.month == 1) vm.skip()
+        assertEquals(2, vm.history.size)
+    }
+
+    @Test
     fun placingAnOrderCostsMoney() {
         val vm = GameViewModel(level)
         val before = vm.state.budgetMio

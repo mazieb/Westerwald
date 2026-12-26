@@ -136,7 +136,8 @@ SO GEHT'S
 • Das Geld kommt aus den Stromverträgen (Kosten › Verträge). Sind sie zu teuer, ärgern sich die Kunden.
 • Strom, Gas, CO₂ und Löhne werden teurer oder billiger, und Krisen kommen überraschend. Im Menü Kosten siehst du die Preise und die Weltlage.
 • Unter Technik erforschst du Neues, vom Smart Meter bis zur Kernfusion.
-• Dann tippst du auf „Nächster Monat“.
+• Unten spielst du Tag für Tag. Unter „Betrieb“ kaufst und verkaufst du Strom, steuerst Kraftwerke und Speicher und teilst deine Trupps ein.
+• „Vorspulen“ läuft weiter, bis etwas passiert. Am Monatsende wird abgerechnet.
 """.trimIndent()
 
     fun describe(event: GameEvent, state: GameState): String {

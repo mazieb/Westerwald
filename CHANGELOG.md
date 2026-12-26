@@ -5,6 +5,20 @@ Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://git
 ## v0.9.0
 
 **Neu**
+- Du spielst jetzt Arbeitstage statt Monate, 20 davon ergeben einen Monat. Eine Amtszeit hat rund 960 Tage, Bauten und Forschung wirken also über viel mehr Züge. „Vorspulen“ läuft weiter, bis etwas passiert.
+- Betrieb › Handel: Strom für den nächsten Tag kaufen und verkaufen oder einen Block für die nächste Woche sichern. Vorhersage und Preise ändern sich täglich, ungeplante Mengen sind teuer.
+- Betrieb › Werke: Kohle, Gas, Biogas, Geothermie und Kernkraft fährst du selbst hoch und herunter. Anfahren kostet.
+- Betrieb › Speicher: laden, halten, entladen oder täglich handeln, mit Füllstand und Verlusten.
+- Betrieb › Personal: Trupps einstellen, schulen, einteilen und ausruhen lassen. Sie warten das Netz, beheben Störungen und beschleunigen Baustellen.
+- Stürme, Dunkelflauten und Störungen treffen einzelne Tage.
+
+**Geändert**
+- Löhne stehen einzeln in der Abrechnung, dafür sinkt der Unterhalt.
+- Speicher müssen ihren Strom jetzt erst laden und bringen deshalb weniger Geld als bisher.
+
+## v0.8.2
+
+**Neu**
 - Platz ist knapp: Flächen, Windkuppen, Bäche, Biomasse und Erdwärme reichen nur für eine begrenzte Zahl von Anlagen. Die besten Windlagen sind zuerst weg, danach sinken die Volllaststunden. Bauen › Platz in der Region zeigt, was noch frei ist.
 - Fernkraftwerke: Was hier keinen Platz hat, baust du woanders. Es liefert über das Überlandnetz und fällt mit ihm aus.
 - Offshore-Windparks in der Nordsee: viel Ertrag, aber teuer.

@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 /** Automatische Spieler für Langzeit-Simulationen. Sie handeln wie Menschen: einmal im Monat, nur mit Aktionen aus der Oberfläche. */
 enum class Style {
-    /** Drückt nur „Nächster Monat“. */
+    /** Spielt nur weiter. */
     IDLE,
     /** Repariert und baut aus, was schon voll ist. Keine Technik, keine Politik. */
     CASUAL,

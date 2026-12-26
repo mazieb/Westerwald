@@ -13,6 +13,9 @@ import io.github.mazieb.westerwald.game.Contract
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.Economy
 import io.github.mazieb.westerwald.game.GameEngine
+import io.github.mazieb.westerwald.game.GameState
+import io.github.mazieb.westerwald.game.DayStep
+import io.github.mazieb.westerwald.game.Workdays
 import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.LevelConfig
 import io.github.mazieb.westerwald.game.Measure
@@ -26,6 +29,7 @@ import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.PlantRule
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Trend
+import kotlin.random.Random
 
 /** Was auf der Karte gerade ausgewählt ist. */
 sealed interface Selection {
@@ -37,7 +41,9 @@ sealed interface Selection {
 class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null) : ViewModel() {
     private val saved = store?.load(level.name)
 
-    var state by mutableStateOf(saved?.state ?: GameEngine.start(level))
+    private fun seeded(s: GameState) = Workdays.seeded(s, Random.nextLong(1, Long.MAX_VALUE))
+
+    var state by mutableStateOf(seeded(saved?.state ?: GameEngine.start(level)))
         private set
     var report by mutableStateOf(saved?.report)
         private set
@@ -70,7 +76,7 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
 
     fun loadFrom(slot: Int): Boolean {
         val game = store?.loadSlot(slot + 1, level.name) ?: return false
-        state = game.state
+        state = seeded(game.state)
         report = game.report
         history.clear()
         history += game.history
@@ -88,11 +94,30 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
         selection = value
     }
 
-    fun endMonth() {
+    /** Rechnet einen ganzen Monat auf einmal, ohne Tagesgeschäft. Nur für Tests. */
+    internal fun endMonth() {
         val result = GameEngine.endMonth(state)
         state = result.state
         report = result.report
         history += result.report.totalsOnly()
+    }
+
+    fun nextDay() = take(Workdays.nextDay(state))
+
+    /** Spult vor, bis etwas eine Entscheidung braucht oder der Monat endet. */
+    fun skip() = take(Workdays.skip(state))
+
+    private fun take(step: DayStep) {
+        state = step.state
+        step.month?.let {
+            report = it
+            history += it.totalsOnly()
+        }
+    }
+
+    /** Eine Entscheidung im Tagesgeschäft. */
+    fun decide(change: (GameState) -> GameState) {
+        state = change(state)
     }
 
     fun setPolicy(trend: Trend, level: Int) {
@@ -160,7 +185,7 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
     }
 
     fun restart(scenario: Scenario = Scenario.STEADY) {
-        state = GameEngine.start(level, scenario)
+        state = seeded(GameEngine.start(level, scenario))
         report = null
         selection = null
         history.clear()

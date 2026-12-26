@@ -77,6 +77,8 @@ enum class Menu(val label: String) {
     COSTS("Kosten"),
     POLITICS("Politik"),
     TECH("Technik"),
+    /** Öffnet sich über die Leiste am unteren Rand. */
+    OPS("Betrieb"),
 }
 
 enum class DialogKind { PLANT, LINE, UPGRADE }
@@ -106,7 +108,7 @@ fun healthOf(utilization: Double?, broken: Boolean): Health = when {
 @Composable
 fun MenuBar(selected: Menu?, onSelect: (Menu?) -> Unit) {
     Row(Modifier.fillMaxWidth().background(Bp.Surface)) {
-        val tabs: List<Menu?> = listOf(null) + Menu.entries
+        val tabs: List<Menu?> = listOf(null) + (Menu.entries - Menu.OPS)
         tabs.forEach { m ->
             val active = m == selected
             Box(
@@ -544,7 +546,7 @@ private fun CostOverview(state: GameState, report: MonthReport?, history: List<M
             Card {
                 if (report.sales.isEmpty()) CostLine("Einnahmen aus Stromverträgen", report.revenueMio, income = true)
                 report.sales.forEach { (g, mio) -> CostLine("Verträge ${g.label}", mio, income = true) }
-                CostLine("Strom aus dem Überlandnetz", -report.importCostMio)
+                CostLine(if (report.staffMio > 0) "Stromhandel (Kauf minus Verkauf)" else "Strom aus dem Überlandnetz", -report.importCostMio)
                 CostLine("Netzentgelt für deine Lastspitze", -report.gridFeeMio)
                 if (report.feedInFeeMio > 0) CostLine("Einspeiseentgelt für Kraftwerke und Speicher", -report.feedInFeeMio)
                 CostLine("Brennstoff, CO₂ und Verschleiß eigener Kraftwerke", -report.localFuelMio)
@@ -552,6 +554,7 @@ private fun CostOverview(state: GameState, report: MonthReport?, history: List<M
                 CostLine("Unterhalt Kraftwerke", -report.upkeepPlantsMio)
                 CostLine("Unterhalt Leitungen", -report.upkeepLinesMio)
                 CostLine("Unterhalt Trafos", -report.upkeepStationsMio)
+                CostLine("Löhne der Trupps", -report.staffMio)
                 CostLine("Förderprogramme", -report.policyCostMio)
                 CostLine("Steuern aus neuen Betrieben und Einwohnern", report.taxMio)
                 CostLine("Klimaprämie (Strom sauberer als aus dem Fernnetz)", report.premiumMio)

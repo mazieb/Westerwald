@@ -13,10 +13,10 @@ class GameScreenTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun nextMonthAdvancesTheDate() {
+    fun nextDayAdvancesTheDate() {
         composeRule.onNodeWithText("Los geht's").performClick()
-        composeRule.onNodeWithText("Jan · Jahr 1", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Nächster Monat").performClick()
-        composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Jan · Jahr 1 · Mo, Woche 1", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Nächster Tag").performClick()
+        composeRule.onNodeWithText("Jan · Jahr 1 · Di, Woche 1", substring = true).assertIsDisplayed()
     }
 }

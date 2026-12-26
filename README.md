@@ -24,7 +24,7 @@ Kostenlos, ohne Werbung, ohne Tracker und ohne Internetzugriff. Gedacht für Jug
 1. Tippe auf Stationen und Leitungen, zoome mit zwei Fingern. Der Berater unten sagt, was dringend ist.
 2. Unter **Netz** siehst du Engpässe, unter **Bauen** Reparaturen, Baustellen und Kraftwerke.
 3. Lege unter **Kosten › Verträge** Grundgebühr und Strompreis für Haushalte, Gewerbe und Industrie fest und behalte **Politik** und **Technik** im Blick.
-4. Tippe auf „Nächster Monat“. Mit mindestens 75 % Vertrauen am Ende der Amtszeit geht es weiter.
+4. Unten spielst du Tag für Tag: Unter **Betrieb** handelst du mit Strom, steuerst Kraftwerke und Speicher und teilst deine Trupps ein. „Vorspulen“ läuft bis zum nächsten Ereignis. Mit mindestens 75 % Vertrauen am Ende der Amtszeit geht es weiter.
 
 Der Spielstand wird gespeichert, sobald du die App verlässt. Über **☰ Menü** oben rechts legst du Zwischenstände an, lädst sie oder beginnst ein neues Spiel mit einem anderen Szenario.
 
