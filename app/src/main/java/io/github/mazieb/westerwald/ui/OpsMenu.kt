@@ -67,7 +67,7 @@ internal fun DayBar(state: GameState, open: Boolean, onOpen: (Int) -> Unit, onNe
     val tight = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            "${Workdays.label(state.ops.day)}: ${gapText(plan)} · Börse ${plan.priceEur} €/MWh",
+            "${Workdays.label(state.ops.day)}: ${gapText(plan)} · Börse ${plan.priceEur} €",
             style = MaterialTheme.typography.labelMedium, color = if (matters(plan)) Bp.Warn else Bp.Ok, maxLines = 1,
             modifier = Modifier.fillMaxWidth().clickable { onOpen(0) },
         )

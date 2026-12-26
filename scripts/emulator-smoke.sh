@@ -21,7 +21,7 @@ adb shell am start -n io.github.mazieb.westerwald/.MainActivity >/dev/null 2>&1 
 sleep 3
 adb exec-out screencap -p > "$OUT/home_$API.png" || true
 
-# Die Release-Fassung ist verkleinert (R8) und verhält sich dadurch manchmal anders: einen Monat
+# Die Release-Fassung ist verkleinert (R8) und verhält sich dadurch manchmal anders: einen Tag
 # spielen, App beenden und prüfen, ob der Spielstand wieder da ist. Signiert mit einem Wegwerf-Schlüssel.
 APP=io.github.mazieb.westerwald
 dump() { adb exec-out uiautomator dump /dev/tty 2>/dev/null; }
@@ -42,12 +42,12 @@ release_check() {
   SIGNING_KEYSTORE_PATH="$ks" SIGNING_STORE_PASSWORD=smoketest \
     SIGNING_KEY_ALIAS=smoke SIGNING_KEY_PASSWORD=smoketest ./gradlew installRelease --stacktrace || return 1
   adb shell am start -W -n "$APP/.MainActivity" || return 1
-  tap "Los geht's" && tap "Nächster Monat" && wait_for "Feb · Jahr 1" || return 1
+  tap "Los geht's" && tap "Nächster Tag" && wait_for "Di, Woche 1" || return 1
   adb shell input keyevent KEYCODE_HOME
   sleep 3
   adb shell am force-stop "$APP"
   adb shell am start -W -n "$APP/.MainActivity" || return 1
-  wait_for "Feb · Jahr 1" || return 1
+  wait_for "Di, Woche 1" || return 1
   echo "Release-Fassung: Spielstand nach Neustart vorhanden"
 }
 release_check || status=1
@@ -61,11 +61,11 @@ back_swipe() { adb shell input swipe 2 1200 700 1200 250; sleep 2; }
 back_check() {
   adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
   sleep 5
-  wait_for "Feb · Jahr 1" && tap "Bauen" && wait_for "Reparaturen" || return 1
+  wait_for "Di, Woche 1" && tap "Bauen" && wait_for "Reparaturen" || return 1
   back_swipe
-  wait_gone "Reparaturen" && wait_for "Feb · Jahr 1" || return 1
+  wait_gone "Reparaturen" && wait_for "Di, Woche 1" || return 1
   back_swipe
-  wait_gone "Feb · Jahr 1" || return 1
+  wait_gone "Di, Woche 1" || return 1
   echo "Zurück-Geste: schließt erst das Menü, dann die App"
 }
 back_check || status=1
@@ -77,7 +77,7 @@ tablet_check() {
     adb shell wm size "$size"
     sleep 5
     adb shell am start -W -n "$APP/.MainActivity" || return 1
-    wait_for "Feb · Jahr 1" && wait_for "Nächster Monat" || return 1
+    wait_for "Di, Woche 1" && wait_for "Nächster Tag" || return 1
     adb exec-out screencap -p > "$OUT/tablet_${size}_$API.png"
   done
   echo "Tablet: hoch und quer benutzbar"
