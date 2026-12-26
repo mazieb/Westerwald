@@ -290,7 +290,7 @@ private fun SavingCard(state: GameState, nr: Int, s: SavingStep, onRequest: (Bui
         "Spart ${Advisor.euro(s.savedMio)}" + (if (s.co2Tons >= 1) " und ${Advisor.tons(s.co2Tons)} CO₂" else "") + " im Monat. Kostet ${Texts.mio(s.buildMio)}.",
         style = MaterialTheme.typography.bodySmall,
     )
-    if (s.plantId != null) Text("Die Anlage läuft kaum und kostet nur noch Unterhalt. Als Reserve bei einer Störung im Überlandnetz fehlt sie dann.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    if (s.plantId != null) Text("Mit CO₂-Preis und Unterhalt ist sie teurer als der Strom, der sie ersetzt. Als Reserve bei einer Störung im Überlandnetz fehlt sie dann.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
     val id = s.plantId
     Button(
         onClick = { if (id == null) onRequest(BuildRequest(DialogKind.PLANT, s.stationId, s.type, s.capacityKw)) else onPlace(BuildOrder.Decommission(id)) },
