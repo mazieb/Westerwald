@@ -53,7 +53,8 @@ class GameScreenScreenshotTest {
 
     private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, sub: Int = 0, history: List<MonthReport> = emptyList(), layer: io.github.mazieb.westerwald.game.MapLayer? = null) {
         composeRule.setContent {
-            WesterwaldTheme {
+            // Der Sparplan rechnet sonst im Hintergrund und wäre auf dem Bild mal da, mal nicht.
+            androidx.compose.runtime.CompositionLocalProvider(LocalPaintDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) { WesterwaldTheme {
                 GameScreen(
                     state = state,
                     map = level.map,
@@ -71,7 +72,7 @@ class GameScreenScreenshotTest {
                     initialLayer = layer,
                     history = history,
                 )
-            }
+            } }
         }
     }
 
@@ -237,6 +238,80 @@ class GameScreenScreenshotTest {
         }
         show(state, report, null, menu = Menu.COSTS, history = history)
         capture("menu_costs")
+    }
+
+    /** Merit-Order mit Kohle, Gas, Wind und Speicher: Wer setzt den Preis? */
+    @Test
+    fun menuPrice() {
+        val (state, report, history) = playedWithHistory(9) { it.copy(plants = it.plants + mix()) }
+        show(state, report, null, menu = Menu.COSTS, sub = 1, history = history)
+        capture("menu_price")
+        composeRule.onNodeWithText("Gebühr der Bewohner").performScrollTo()
+        capture("menu_price_2")
+    }
+
+    @Test
+    fun menuSavings() {
+        val (state, report, history) = playedWithHistory(9) { it.copy(budgetMio = 30.0, plants = it.plants + mix()) }
+        show(state, report, null, menu = Menu.COSTS, sub = 2, history = history)
+        composeRule.onNodeWithText("Sparplan des Beraters", ignoreCase = true).assertIsDisplayed()
+        capture("menu_savings")
+        composeRule.onAllNodesWithText("Bau planen …")[0].performScrollTo().performClick()
+        composeRule.onAllNodesWithText("Mit Bau und Unterhalt", substring = true)[0].performScrollTo()
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_costs.png")
+    }
+
+    /** Der Hinweis des Beraters führt direkt zum Sparplan. */
+    @Test
+    fun advisorOpensSavings() {
+        val (state, report, _) = playedWithHistory(3) { it.copy(budgetMio = 30.0) }
+        show(state, report, null)
+        composeRule.onNodeWithText("Sparplan:", substring = true).performScrollTo()
+        capture("advisor_savings")
+        composeRule.onNodeWithText("Sparplan:", substring = true).performClick()
+        composeRule.onNodeWithText("Sparplan des Beraters", ignoreCase = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun plantUsageInNetworkMenu() {
+        val (state, report, _) = playedWithHistory(9) { it.copy(plants = it.plants + mix()) }
+        show(state, report, null, menu = Menu.NETWORK, sub = 2)
+        composeRule.onNodeWithText("Kräftig: geliefert", substring = true).performScrollTo()
+        capture("plant_usage")
+    }
+
+    private fun mix() = listOf(PlantType.WIND to 3000, PlantType.COAL to 5000, PlantType.GAS to 4000, PlantType.BATTERY to 1000)
+        .mapIndexed { i, (t, kw) -> Plant(9600 + i, t, uw.id, kw, uw.x, uw.y) }
+
+    /** Spielmenü: speichern, laden und ein neues Spiel mit anderem Szenario beginnen. */
+    @Test
+    fun gameMenuSavesLoadsAndRestarts() {
+        val dir = java.nio.file.Files.createTempDirectory("spiel").toFile()
+        val vm = GameViewModel(level, io.github.mazieb.westerwald.game.SaveStore(java.io.File(dir, "spielstand.json")))
+        vm.dismissIntro()
+        vm.endMonth()
+        composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
+        composeRule.onNodeWithText("☰ Menü").performClick()
+        composeRule.onAllNodesWithText("Speichern")[0].performClick()
+        composeRule.onNodeWithText("Auf Platz 1 gespeichert.").assertIsDisplayed()
+        capture("game_menu")
+        composeRule.onNodeWithText("Weiterspielen").performClick()
+        composeRule.onNodeWithText("Nächster Monat").performClick()
+        assertEquals(2, vm.state.month)
+        composeRule.onNodeWithText("☰ Menü").performClick()
+        composeRule.onAllNodesWithText("Laden")[0].performClick()
+        composeRule.onAllNodesWithText("Laden").onLast().performClick()
+        assertEquals(1, vm.state.month)
+        composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("☰ Menü").performClick()
+        composeRule.onNodeWithText("Krisenjahre").performScrollTo().performClick()
+        composeRule.onNodeWithText("Neu beginnen …").performScrollTo()
+        capture("game_menu_new")
+        composeRule.onNodeWithText("Neu beginnen …").performClick()
+        composeRule.onNodeWithText("Neu beginnen").performClick()
+        assertEquals(0, vm.state.month)
+        assertEquals(io.github.mazieb.westerwald.game.Scenario.CRISIS, vm.state.scenario)
+        dir.deleteRecursively()
     }
 
     @Test
@@ -493,6 +568,7 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
         composeRule.onNodeWithText("Politik").performClick()
         composeRule.onNodeWithText("Klima und Wirtschaft").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Vorausschau", substring = true).assertCountEquals(0)
         composeRule.onNodeWithText("Technik").performClick()
         composeRule.onNodeWithText("Forschung", ignoreCase = true).assertIsDisplayed()
         composeRule.onNodeWithText("Bauen").performClick()

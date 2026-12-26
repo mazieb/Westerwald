@@ -46,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.GameEvent
 import io.github.mazieb.westerwald.game.GameState
@@ -71,6 +73,9 @@ import io.github.mazieb.westerwald.game.PlantRule
 import io.github.mazieb.westerwald.game.PlantType
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Rules
+import io.github.mazieb.westerwald.game.Savings
+import io.github.mazieb.westerwald.game.SavingsPlan
+import io.github.mazieb.westerwald.game.Scenario
 
 @Composable
 fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
@@ -96,6 +101,7 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onAutomation = viewModel::setAutomation,
         onRule = viewModel::setRule,
         onLoan = viewModel::takeLoan,
+        saves = GameMenuActions(viewModel.slots, viewModel::readSlots, viewModel::saveTo, viewModel::loadFrom),
     )
 }
 
@@ -109,9 +115,9 @@ fun GameScreen(
     onEndMonth: () -> Unit,
     onFeeChange: (Int) -> Unit,
     onPlace: (BuildOrder) -> RejectReason?,
-    onRestart: () -> Unit,
+    onRestart: (Scenario) -> Unit,
     modifier: Modifier = Modifier,
-    onNextRound: () -> Unit = onRestart,
+    onNextRound: () -> Unit = { onRestart(Scenario.STEADY) },
     focus: MapFocus? = null,
     showIntro: Boolean = false,
     onDismissIntro: () -> Unit = {},
@@ -123,6 +129,7 @@ fun GameScreen(
     onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
     onLoan: () -> Unit = {},
+    saves: GameMenuActions = GameMenuActions(),
     initialMenu: Menu? = null,
     initialSub: Int = 0,
     initialLayer: MapLayer? = null,
@@ -134,6 +141,12 @@ fun GameScreen(
     var sub by remember { mutableIntStateOf(initialSub) }
     var layer by remember { mutableStateOf(initialLayer) }
     val layerGrid = remember(state, map, layer) { layer?.let { MapLayers.grid(state, map, it) } }
+    var gameMenu by remember { mutableStateOf(false) }
+    // Der Sparplan rechnet das Netz viele Male durch, deshalb im Hintergrund und nur, wenn sich etwas Wichtiges ändert.
+    val dispatcher = LocalPaintDispatcher.current
+    val plan by produceState<SavingsPlan?>(null, state.month, state.plants, state.projects, state.budgetMio, state.stations) {
+        value = withContext(dispatcher) { Savings.plan(state) }
+    }
     var jump by remember { mutableStateOf<MapFocus?>(null) }
     var jumpCount by remember { mutableIntStateOf(0) }
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
@@ -160,14 +173,14 @@ fun GameScreen(
     }
 
     // Die Zurück-Taste schließt erst das Menü, dann die Auswahl, und erst danach die App.
-    BackHandler(enabled = menu != null || selection != null) {
-        if (menu != null) menu = null else onSelect(null)
+    BackHandler(enabled = gameMenu || menu != null || selection != null) {
+        if (gameMenu) gameMenu = false else if (menu != null) menu = null else onSelect(null)
     }
 
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // Ab Android 15 zeichnet die App unter Statusleiste und Navigationsleiste: Rand freihalten.
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-            StatusBar(state)
+            StatusBar(state) { gameMenu = true }
             MenuBar(menu) { if (it != menu) sub = 0; menu = it }
             Box(modifier = Modifier.weight(1f)) {
                 Column(Modifier.fillMaxSize()) {
@@ -201,6 +214,8 @@ fun GameScreen(
                         onPlace = onPlace,
                         onSelect = ::showOnMap,
                         onBottlenecks = { sub = 0; menu = Menu.NETWORK },
+                        plan = plan,
+                        onSavings = { sub = 2; menu = Menu.COSTS },
                     )
                 }
                 if (menu != null) {
@@ -219,8 +234,8 @@ fun GameScreen(
                                     )
                                 }
                             }
-                            Menu.COSTS -> CostMenu(state, report, history, onFeeChange, onLoan)
-                            Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure, onRestart = { menu = null; onRestart() })
+                            Menu.COSTS -> CostMenu(state, report, history, onFeeChange, onLoan, sub, { sub = it }, plan, onRequest = { request = it }, onPlace = onPlace)
+                            Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             null -> Unit
                         }
@@ -232,6 +247,11 @@ fun GameScreen(
                     onClick = onEndMonth,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 ) { Text("Nächster Monat") }
+            }
+        }
+        if (gameMenu) Surface(Modifier.fillMaxSize(), color = Bp.Background) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                GameMenu(saves, state.scenario, onNew = { gameMenu = false; menu = null; onRestart(it) }, onClose = { gameMenu = false })
             }
         }
     }
@@ -246,7 +266,7 @@ fun GameScreen(
                 request = null
             }
             when (r.kind) {
-                DialogKind.PLANT -> BuildPlantDialog(state, st, onDismiss = { request = null }, onConfirm = confirm, initialType = r.plantType)
+                DialogKind.PLANT -> BuildPlantDialog(state, st, onDismiss = { request = null }, onConfirm = confirm, initialType = r.plantType, initialKw = r.kw)
                 DialogKind.LINE -> BuildLineDialog(state, st, onDismiss = { request = null }, onConfirm = confirm)
                 DialogKind.UPGRADE -> UpgradeTransformerDialog(state, st, onDismiss = { request = null }, onConfirm = confirm)
             }
@@ -269,32 +289,37 @@ fun GameScreen(
         )
     }
 
-    if (state.outcome != Outcome.RUNNING) {
+    if (state.outcome != Outcome.RUNNING && !gameMenu) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text(Texts.outcomeTitle(state.outcome)) },
             text = { Text(Texts.outcomeText(state.outcome)) },
             confirmButton = {
                 if (state.outcome == Outcome.REELECTED) TextButton(onClick = onNextRound) { Text("Nächste Runde") }
-                else TextButton(onClick = onRestart) { Text("Neu starten") }
+                else TextButton(onClick = { onRestart(state.scenario) }) { Text("Neu starten") }
             },
-            dismissButton = if (state.outcome == Outcome.REELECTED) {
-                { TextButton(onClick = onRestart) { Text("Neu starten") } }
-            } else null,
+            dismissButton = { TextButton(onClick = { gameMenu = true }) { Text("Spielmenü") } },
         )
     }
 }
 
 @Composable
-private fun StatusBar(state: GameState) {
+private fun StatusBar(state: GameState, onMenu: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(
-                "Kontostand: ${Texts.mio(state.budgetMio)}",
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (state.budgetMio < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Kontostand: ${Texts.mio(state.budgetMio)}",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (state.budgetMio < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "☰ Menü", style = MaterialTheme.typography.labelMedium, color = Bp.Accent,
+                    modifier = Modifier.clickable(onClick = onMenu).background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
             val left = (state.termMonths - state.month).coerceAtLeast(0)
             Text(
                 (if (state.round > 1) "Runde ${state.round} · " else "") + "${Texts.date(state.month)} · noch $left Monate",
@@ -358,8 +383,10 @@ private fun InfoPanel(
     onPlace: (BuildOrder) -> RejectReason?,
     onSelect: (Selection) -> Unit,
     onBottlenecks: () -> Unit,
+    plan: SavingsPlan?,
+    onSavings: () -> Unit,
 ) {
-    val advice = remember(state, report) { Advisor.advise(state, report, max = 2) }
+    val advice = remember(state, report, plan) { Advisor.advise(state, report, max = 2, plan = plan) }
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
         Column(
             modifier = Modifier
@@ -369,7 +396,7 @@ private fun InfoPanel(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            AdviceList(advice, onSelect, onBottlenecks)
+            AdviceList(advice, onSelect, onBottlenecks, onSavings)
             SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
             if (report != null) MonthSummary(state, report)
         }
@@ -535,12 +562,10 @@ private fun SelectionInfo(
             }
             val plants = state.plants.filter { it.stationId == st.id }
             if (plants.isNotEmpty()) {
-                Text(
-                    plants.joinToString(" · ") { p ->
-                        "${p.type.label} ${Texts.power(p.capacityKw)}" + if (p.outageMonthsLeft > 0) " (defekt)" else ""
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                plants.forEach { p ->
+                    Text("${p.type.label} ${Texts.power(p.capacityKw)}", style = MaterialTheme.typography.bodySmall)
+                    PlantUsage(state, report, p)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val canPlant = PlantType.entries.any { Placement.plantRange(it, st.kind) != null }
@@ -613,21 +638,21 @@ private fun RepairButton(state: GameState, order: BuildOrder, label: String, onP
 }
 
 @Composable
-private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit, onBottlenecks: () -> Unit) {
+private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit, onBottlenecks: () -> Unit, onSavings: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("BERATER", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         advice.forEach { a ->
             val color = when (a.kind) {
                 AdviceKind.REPAIR, AdviceKind.BLACKOUT -> Bp.Bad
                 AdviceKind.OVERLOAD, AdviceKind.AGING, AdviceKind.FEE, AdviceKind.MONEY, AdviceKind.ANGER -> Bp.Warn
-                AdviceKind.OK -> Bp.Ok
+                AdviceKind.OK, AdviceKind.SAVING -> Bp.Ok
             }
             val target = a.stationId?.let { Selection.OfStation(it) } ?: a.lineId?.let { Selection.OfLine(it) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
-                    .let { if (a.bottlenecks) it.clickable(onClick = onBottlenecks) else if (target != null) it.clickable { onSelect(target) } else it }
+                    .let { if (a.bottlenecks) it.clickable(onClick = onBottlenecks) else if (a.savings) it.clickable(onClick = onSavings) else if (target != null) it.clickable { onSelect(target) } else it }
                     .padding(6.dp),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

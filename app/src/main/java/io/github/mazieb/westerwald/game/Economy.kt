@@ -104,14 +104,18 @@ object Economy {
     fun co2Eur(state: GameState): Int = co2Price(state.market).toInt()
 
     /** Preis für Strom aus dem Überlandnetz, Euro pro MWh. Bei Dunkelflaute steigt er. */
-    fun importPrice(state: GameState): Int {
+    fun importPrice(state: GameState): Int = importParts(state).eur
+
+    fun importParts(state: GameState): CostParts {
         val m = state.market
-        val base = 35.0 * m.power + 13.0 * gasIndex(m) * m.greyness + 0.36 * m.greyness * co2Price(m)
-        return (base * if (state.renewFactor < 1.0) 1.5 else 1.0).toInt()
+        return CostParts(fuel = 13.0 * gasIndex(m) * m.greyness, co2 = 0.36 * m.greyness * co2Price(m), other = 35.0 * m.power) *
+            if (state.renewFactor < 1.0) 1.5 else 1.0
     }
 
-    /** Kosten je erzeugter MWh: Brennstoff, CO₂ und Verschleiß. */
-    fun marginalCost(state: GameState, type: PlantType): Int {
+    /** Grenzkosten: was eine zusätzliche MWh kostet. Brennstoff, CO₂ und Verschleiß. */
+    fun marginalCost(state: GameState, type: PlantType): Int = marginalParts(state, type).eur
+
+    fun marginalParts(state: GameState, type: PlantType): CostParts {
         val m = state.market
         val ccs = if (state.has(Tech.CARBON_CAPTURE)) 0.4 else 1.0
         val ccsCost = if (state.has(Tech.CARBON_CAPTURE)) 10.0 else 0.0
@@ -119,12 +123,12 @@ object Economy {
             PlantType.GAS -> {
                 val h2 = state.has(Tech.H2_NET)
                 val gas = if (h2) (gasIndex(m) + m.gas) / 2 else gasIndex(m)
-                34.0 * gas + (if (h2) 0.11 else 0.36) * ccs * co2Price(m) + ccsCost
+                CostParts(34.0 * gas, (if (h2) 0.11 else 0.36) * ccs * co2Price(m), ccsCost)
             }
-            PlantType.COAL -> 14.0 * m.coal + 0.85 * ccs * co2Price(m) + ccsCost
-            PlantType.BIOGAS -> 55.0 * m.biomass * if (m.on(MarketEvent.BIOMASS_CRISIS)) 1.6 else 1.0
-            else -> type.marginalCostPerMwh.toDouble()
-        }.toInt()
+            PlantType.COAL -> CostParts(14.0 * m.coal, 0.85 * ccs * co2Price(m), ccsCost)
+            PlantType.BIOGAS -> CostParts(fuel = 55.0 * m.biomass * if (m.on(MarketEvent.BIOMASS_CRISIS)) 1.6 else 1.0)
+            else -> CostParts(other = type.marginalCostPerMwh.toDouble())
+        }
     }
 
     private fun laborFactor(m: Market) = m.wage * if (m.on(MarketEvent.LABOR_SHORTAGE)) 1.2 else 1.0

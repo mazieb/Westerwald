@@ -91,6 +91,27 @@ class GameViewModelTest {
     }
 
     @Test
+    fun slotsKeepTheirOwnGames() {
+        val dir = java.nio.file.Files.createTempDirectory("plaetze").toFile()
+        val vm = GameViewModel(level, SaveStore(java.io.File(dir, "spielstand.json")))
+        vm.dismissIntro()
+        vm.endMonth()
+        assertTrue(vm.saveTo(0))
+        vm.endMonth()
+        assertTrue(vm.saveTo(2))
+        assertEquals(listOf(1, null, 2), vm.slots.map { it?.month })
+        vm.restart(io.github.mazieb.westerwald.game.Scenario.FAST)
+        assertEquals(io.github.mazieb.westerwald.game.Scenario.FAST, vm.state.scenario)
+        assertTrue(vm.loadFrom(0))
+        assertEquals(1, vm.state.month)
+        assertEquals(1, vm.history.size)
+        assertTrue(!vm.showIntro)
+        assertTrue("Leerer Platz", !vm.loadFrom(1))
+        assertEquals(1, vm.state.month)
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun historyCollectsReportsAndPolicyCanBeChanged() {
         val vm = GameViewModel(level)
         vm.endMonth()

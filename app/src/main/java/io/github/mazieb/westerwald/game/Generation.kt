@@ -42,7 +42,7 @@ data class SupplyProfile(
 
 /** Einsatz der Kraftwerke an einem typischen Tag. Rechnet nur zur Veranschaulichung, nicht im Spielzug. */
 object Generation {
-    private fun sourceOf(t: PlantType): Source = when (t) {
+    internal fun sourceOf(t: PlantType): Source = when (t) {
         PlantType.COAL, PlantType.GAS -> Source.FOSSIL
         PlantType.HYDRO, PlantType.BIOGAS, PlantType.GEOTHERMAL -> Source.STEADY
         PlantType.SMR, PlantType.FUSION -> Source.NUCLEAR

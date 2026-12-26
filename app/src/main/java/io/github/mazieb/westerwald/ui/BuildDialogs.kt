@@ -70,11 +70,12 @@ fun BuildPlantDialog(
     onDismiss: () -> Unit,
     onConfirm: (BuildOrder) -> Unit,
     initialType: PlantType? = null,
+    initialKw: Int? = null,
 ) {
     val options = PlantType.entries.filter { Placement.plantRange(it, station.kind) != null && GameEngine.unlocked(state, it) }
     var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
     val range = Placement.plantRange(type, station.kind) ?: KwRange(0, 0, 1)
-    var kw by remember { mutableFloatStateOf(Placement.plantRange(type, station.kind)?.min?.toFloat() ?: 0f) }
+    var kw by remember { mutableFloatStateOf((initialKw ?: 0).coerceIn(range.min, range.max).toFloat()) }
     var financing by remember { mutableStateOf(Financing.CASH) }
     val baseOrder = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
     val fullCost = GameEngine.orderCost(state, baseOrder) ?: 0.0
@@ -99,11 +100,12 @@ fun BuildPlantDialog(
                 })
                 Column {
                     Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                    Text(Texts.hint(option), style = MaterialTheme.typography.bodySmall)
+                    Text("${Texts.hint(option)}. Grenzkosten ${Economy.marginalCost(state, option)} €/MWh", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         KwSlider("Leistung", range, kw) { kw = it }
+        PlantCostInfo(state, type, kw.roundToInt(), fullCost)
         FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
     }
@@ -201,6 +203,7 @@ fun RebuildDialog(
         }
         Text(Texts.hint(type), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
         KwSlider("Leistung", range, kw) { kw = it }
+        PlantCostInfo(state, type, kw.roundToInt(), fullCost)
         FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
         GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw))?.let { green ->

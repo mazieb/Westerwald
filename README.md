@@ -26,7 +26,7 @@ Kostenlos, ohne Werbung, ohne Tracker und ohne Internetzugriff. Gedacht für Jug
 3. Stelle unter **Kosten** die Gebühr ein und behalte **Politik** und **Technik** im Blick.
 4. Tippe auf „Nächster Monat“. Mit mindestens 75 % Vertrauen am Ende der Amtszeit geht es weiter.
 
-Der Spielstand wird gespeichert, sobald du die App verlässt. Neu anfangen kannst du unten im Menü **Politik**.
+Der Spielstand wird gespeichert, sobald du die App verlässt. Über **☰ Menü** oben rechts legst du Zwischenstände an, lädst sie oder beginnst ein neues Spiel mit einem anderen Szenario.
 
 ## Installieren mit Obtainium
 

@@ -2,6 +2,25 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
+## v0.9.0
+
+**Neu**
+- Kosten › Strompreis zeigt, wie der Preis entsteht: Die billigste Quelle liefert zuerst, die teuerste noch gebrauchte setzt den Preis (Merit-Order). Darunter steht, was eine MWh mit CO₂, Netz, Unterhalt und Krediten am Ende kostet.
+- Kosten › Sparen: Der Berater rechnet durch, mit welchen Maßnahmen du Kosten und CO₂ zusammen senkst, einzeln und in der Summe.
+- Jede Anlage zeigt ihre Auslastung: was sie liefert, was noch frei ist und was das Wetter zuließ (Bauen › Kraftwerke, Netz › Zustand und auf der Karte).
+- Grenzkosten für jeden Kraftwerkstyp, beim Bauen und im Betrieb. Im Bau-Dialog stehen auch die Kosten je MWh mit Bau und Unterhalt.
+- Spielmenü (☰ oben rechts): drei Speicherplätze, laden, neu beginnen und dabei eines von vier Szenarien wählen.
+
+**Geändert**
+- Die Vorausschau unter Politik ist weg. Zu kleine Trafos meldet weiter der Berater, und Netz › Engpässe zeigt sie.
+- „Neues Spiel“ ist von Politik ins Spielmenü umgezogen.
+
+## v0.8.0
+
+**Neu**
+- Die Karte ist jetzt eine Landschaft von schräg oben, mit echten Hügeln, Wäldern und Bächen, Jahreszeiten und Tieren. Sie verändert sich mit deinen Entscheidungen: grau und dunstig um Kohle- und Gaskraftwerke, grün und lebendig mit Wind, Dach-PV und Wärmepumpen.
+- „Zum Schaltplan“ wechselt zur bisherigen Ansicht.
+
 ## v0.7.3
 
 **Neu**

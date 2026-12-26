@@ -60,7 +60,7 @@ private val CarColor = Color(0xFF9085E9)
 private val HeatPumpColor = Color(0xFFD95926)
 
 /** Farben der Stromquellen. Auch geprüft, wenn eine Quelle fehlt und andere Flächen aneinandergrenzen. */
-private fun sourceColor(s: Source) = when (s) {
+internal fun sourceColor(s: Source) = when (s) {
     Source.STEADY -> Color(0xFF008300)
     Source.NUCLEAR -> Color(0xFF9085E9)
     Source.FOSSIL -> Color(0xFFE66767)

@@ -80,7 +80,15 @@ Automatische Spieler, je 12 Spiele über bis zu zehn Amtszeiten (40 Spieljahre) 
 
 Bei nur 12 Spielen je Stil sind kleine Unterschiede Zufall. Ausführliche Tabellen: `LongRunTest` mit der Umgebungsvariable `BALANCE=1`.
 
-## Landschaftskarte (Experiment)
+## Strompreis und Sparplan
+
+Jede Quelle bietet zu ihren **Grenzkosten** an, also zu dem, was eine weitere MWh kostet: Brennstoff, CO₂-Preis und Verschleiß. Die Einsatzplanung (`PowerFlow`) nimmt die billigsten zuerst, soweit Leitungen und Trafos es erlauben. Die teuerste noch genutzte Quelle setzt den Preis. Weil dir die Kraftwerke gehören, zahlst du aber nur ihre eigenen Kosten, nicht den Preis der teuersten.
+
+Der **Sparplan** (`Savings`) rechnet dieselbe Einsatzplanung für Januar, April, Juli und Oktober mit und ohne eine Maßnahme durch. Vom Vorteil geht die Rate für den Bau über die Lebensdauer ab. Jede Maßnahme baut auf den vorherigen auf, deshalb darf man sie addieren. Es gelten heutige Preise ohne Krisen. Speicher schlägt der Plan nicht vor: Das Spiel berechnet ihr Laden vereinfacht, der Vorteil wäre zu schön gerechnet.
+
+Abgeschaltet wird nur, was auch in einer Dunkelflaute im Januar nicht fehlt. Eine Störung im Überlandnetz berücksichtigt der Plan nicht.
+
+## Landschaftskarte
 
 Die Karte zeigt die Gegend von schräg oben, wie in einem Aufbauspiel. Relief, Wälder und Tongruben sind echt, das Aussehen folgt den Entscheidungen:
 

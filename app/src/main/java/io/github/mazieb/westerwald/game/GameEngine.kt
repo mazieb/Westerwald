@@ -21,6 +21,19 @@ sealed interface GameEvent {
     @Serializable data object MayorWarning : GameEvent
 }
 
+/** Ergebnis der Einsatzplanung: Lastfluss und Angebote. */
+class Dispatch(
+    val demand: Map<String, Int>, val flow: PowerFlow.Result, val activeLines: List<Line>,
+    val infeedSupplyId: Map<String, Int>, val trafoEdgeIds: Map<String, Int>, val offers: List<MarketOffer>,
+    val demandKw: Int, val servedKw: Int, val importKw: Int, val pvKw: Int,
+)
+
+/** Geld, das vom Einsatz der Kraftwerke abhängt, in Mio. Euro. */
+class Books(
+    val revenueMio: Double, val importCostMio: Double, val localFuelMio: Double, val upkeepPlantsMio: Double,
+    val feedInFeeMio: Double, val servicesMio: Double, val climate: Climate, val premiumMio: Double, val co2CostMio: Double,
+)
+
 @Serializable
 data class StationReport(
     val stationId: String,
@@ -56,6 +69,10 @@ data class MonthReport(
     val plantProductionKw: Map<Int, Int> = emptyMap(),
     /** Erzeugung der Dach-PV in kW. */
     val pvKw: Int = 0,
+    /** Angebote aller Quellen, Grundlage der Merit-Order. */
+    val offers: List<MarketOffer> = emptyList(),
+    /** CO₂-Preis, der in Fernstrom und Brennstoff steckt. */
+    val co2CostMio: Double = 0.0,
     val importCostMio: Double = 0.0,
     val localFuelMio: Double = 0.0,
     val upkeepPlantsMio: Double = 0.0,
@@ -88,7 +105,7 @@ data class MonthReport(
     /** Nur die Summen für den Kostenverlauf. So bleibt die Liste auch nach Jahrzehnten klein. */
     fun totalsOnly() = copy(
         stations = emptyList(), lineUtilization = emptyMap(), transformerUtilization = emptyMap(),
-        events = emptyList(), brokenLines = emptySet(), plantProductionKw = emptyMap(), news = emptyList(), metrics = Metrics(),
+        events = emptyList(), brokenLines = emptySet(), plantProductionKw = emptyMap(), offers = emptyList(), news = emptyList(), metrics = Metrics(),
     )
 }
 
@@ -688,17 +705,9 @@ object GameEngine {
         return s to news
     }
 
-    fun endMonth(initial: GameState, random: Random = Random.Default): MonthResult {
-        if (initial.outcome != Outcome.RUNNING) return MonthResult(initial, emptyReport(initial))
-        val (ruled, ruleNews) = applyRules(initial)
-        val (state0, autoNews) = autopilot(ruled)
-        val dunkel = state0.monthOfYear in listOf(10, 11, 0, 1) && random.nextDouble() < 0.12
-        val state1 = state0.copy(renewFactor = if (dunkel) 0.25 else 1.0)
-        val (market, marketNews) = Economy.step(state1, random)
-        val state = state1.copy(market = market)
+    /** Einsatz aller Quellen in einem Monat. Ändert nichts und würfelt nicht. */
+    fun dispatch(state: GameState): Dispatch {
         val importPrice = Economy.importPrice(state)
-        val monthOfYear = state.monthOfYear
-        val events = mutableListOf<GameEvent>()
 
         // 1. Bedarf an allen Sammelschienen
         val demand = LinkedHashMap<String, Int>()
@@ -762,28 +771,78 @@ object GameEngine {
 
         val flow = PowerFlow.solve(demand, supplies, edges)
 
+        fun produced(id: Int) = flow.producedKw[id] ?: 0
+        val importParts = Economy.importParts(state)
+        val byId = state.plants.associateBy { it.id }
+        val gridIds = infeedSupplyId.values.toSet()
+        val roofIds = pvSupplyIds.values.toSet()
+        val offers = supplies.filter { it.id in gridIds }.map { MarketOffer(null, null, it.kw, produced(it.id), importParts) } +
+            supplies.filter { it.id in byId }.map { MarketOffer(byId.getValue(it.id).type, it.id, it.kw, produced(it.id), Economy.marginalParts(state, byId.getValue(it.id).type)) } +
+            (if (roofIds.isEmpty()) emptyList()
+            else listOf(MarketOffer(PlantType.SOLAR, null, supplies.filter { it.id in roofIds }.sumOf { it.kw }, roofIds.sumOf { produced(it) }, CostParts())))
+        return Dispatch(
+            demand, flow, activeLines, infeedSupplyId, trafoEdgeIds, offers,
+            demand.values.sum(), flow.servedKw.values.sum(), gridIds.sumOf { produced(it) }, roofIds.sumOf { produced(it) },
+        )
+    }
+
+    /** Einnahmen und Kosten, die vom Einsatz der Kraftwerke abhängen. */
+    fun books(state: GameState, d: Dispatch): Books {
+        val produced = state.plants.associate { it.id to (d.flow.producedKw[it.id] ?: 0) }
+        val climate = Society.climate(state, produced, d.importKw, d.pvKw, d.servedKw, d.demandKw)
+        return Books(
+            revenueMio = energyMwh(d.servedKw.toDouble()) * state.feePerMwh / 1e6,
+            importCostMio = energyMwh(d.importKw.toDouble()) * Economy.importPrice(state) / 1e6,
+            localFuelMio = state.plants.sumOf { energyMwh(produced.getValue(it.id).toDouble()) * marginalCost(state, it.type) } / 1e6,
+            upkeepPlantsMio = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth } * Economy.upkeepFactor(state),
+            feedInFeeMio = Economy.feedInFeeMio(state),
+            servicesMio = Economy.servicesMio(state),
+            climate = climate,
+            premiumMio = Society.premiumMio(state, climate),
+            co2CostMio = d.offers.sumOf { energyMwh(it.usedKw.toDouble()) * it.cost.co2 } / 1e6,
+        )
+    }
+
+    fun endMonth(initial: GameState, random: Random = Random.Default): MonthResult {
+        if (initial.outcome != Outcome.RUNNING) return MonthResult(initial, emptyReport(initial))
+        val (ruled, ruleNews) = applyRules(initial)
+        val (state0, autoNews) = autopilot(ruled)
+        val dunkel = state0.monthOfYear in listOf(10, 11, 0, 1) && random.nextDouble() < 0.12
+        val state1 = state0.copy(renewFactor = if (dunkel) 0.25 else 1.0)
+        val (market, marketNews) = Economy.step(state1, random)
+        val state = state1.copy(market = market)
+        val monthOfYear = state.monthOfYear
+        val events = mutableListOf<GameEvent>()
+
+        // 1. bis 3. Wer liefert wohin?
+        val d = dispatch(state)
+        val demand = d.demand
+        val flow = d.flow
+        val activeLines = d.activeLines
+        val stationById = state.stations.associateBy { it.id }
+
         // 4. Geld
-        val demandTotal = demand.values.sum()
-        val servedTotal = flow.servedKw.values.sum()
-        val importKw = infeedSupplyId.values.sumOf { flow.producedKw[it] ?: 0 }
+        val demandTotal = d.demandKw
+        val servedTotal = d.servedKw
+        val importKw = d.importKw
+        val pvProducedKw = d.pvKw
         val localKw = state.plants.sumOf { flow.producedKw[it.id] ?: 0 }
-        val revenue = energyMwh(servedTotal.toDouble()) * state.feePerMwh / 1e6
-        val importCost = energyMwh(importKw.toDouble()) * importPrice / 1e6
-        val localFuel = state.plants.sumOf { energyMwh((flow.producedKw[it.id] ?: 0).toDouble()) * marginalCost(state, it.type) } / 1e6
+        val b = books(state, d)
+        val revenue = b.revenueMio
+        val importCost = b.importCostMio
+        val localFuel = b.localFuelMio
         val fuel = importCost + localFuel
-        val upkeepPlants = state.plants.sumOf { it.capacityKw / 1000.0 * it.type.upkeepPerMwMonth } * Economy.upkeepFactor(state)
+        val upkeepPlants = b.upkeepPlantsMio
         val upkeepLines = state.lines.sumOf { it.capacityKw / 1000.0 * it.lengthM / 1000.0 * (if (it.voltage == Voltage.HV) 0.0002 else 0.0003) } * Economy.upkeepFactor(state)
         val upkeepStations = state.stations.sumOf { it.transformerKw / 1000.0 * 0.0004 } * Economy.upkeepFactor(state)
         val upkeep = upkeepPlants + upkeepLines + upkeepStations
         val gridFee = Economy.gridFeeMio(state, importKw)
-        val feedInFee = Economy.feedInFeeMio(state)
-        val services = Economy.servicesMio(state)
+        val feedInFee = b.feedInFeeMio
+        val services = b.servicesMio
         val policyCost = policyCostMio(state)
-        val pvProducedKw = pvSupplyIds.values.sumOf { flow.producedKw[it] ?: 0 }
-        val plantProd = state.plants.associate { it.id to (flow.producedKw[it.id] ?: 0) }
-        val climate = Society.climate(state, plantProd, importKw, pvProducedKw, servedTotal, demandTotal)
+        val climate = b.climate
         val taxMio = Society.taxMio(state)
-        val premiumMio = Society.premiumMio(state, climate)
+        val premiumMio = b.premiumMio
         val dividendMio = Society.dividendMio(state, revenue)
         val debtMio = state.debts.sumOf { it.monthlyMio }
         val budgetBefore = state.budgetMio + revenue - fuel - upkeep - policyCost + taxMio + premiumMio - dividendMio - debtMio -
@@ -866,9 +925,9 @@ object GameEngine {
         for (st in state.stations) {
             if (st.outageMonthsLeft > 0 || st.transformerKw == 0) continue
             val load = if (st.kind == StationKind.INFEED) {
-                flow.producedKw[infeedSupplyId.getValue(st.id)] ?: 0
+                flow.producedKw[d.infeedSupplyId.getValue(st.id)] ?: 0
             } else {
-                flow.lineLoadKw[trafoEdgeIds.getValue(st.id)] ?: 0
+                flow.lineLoadKw[d.trafoEdgeIds.getValue(st.id)] ?: 0
             }
             trafoUtil[st.id] = load.toDouble() / effTrafoKw(state, st)
         }
@@ -1122,6 +1181,8 @@ object GameEngine {
             brokenLines = state.lines.filter { it.outageMonthsLeft > 0 }.map { it.id }.toSet(),
             plantProductionKw = state.plants.associate { it.id to (flow.producedKw[it.id] ?: 0) },
             pvKw = pvProducedKw,
+            offers = d.offers,
+            co2CostMio = b.co2CostMio,
             importCostMio = importCost,
             localFuelMio = localFuel,
             upkeepPlantsMio = upkeepPlants,

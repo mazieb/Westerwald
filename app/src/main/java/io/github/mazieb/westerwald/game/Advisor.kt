@@ -2,10 +2,10 @@ package io.github.mazieb.westerwald.game
 
 import java.util.Locale
 
-enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, AGING, FEE, ANGER, MONEY, OK }
+enum class AdviceKind { REPAIR, BLACKOUT, OVERLOAD, AGING, FEE, ANGER, MONEY, OK, SAVING }
 
 /** Ein Hinweis des Beraters. Beim Antippen springt die Karte zur Station oder Leitung. */
-data class Advice(val kind: AdviceKind, val text: String, val stationId: String? = null, val lineId: Int? = null, /** Führt ins Menü Netz › Engpässe. */ val bottlenecks: Boolean = false)
+data class Advice(val kind: AdviceKind, val text: String, val stationId: String? = null, val lineId: Int? = null, /** Führt ins Menü Netz › Engpässe. */ val bottlenecks: Boolean = false, /** Führt ins Menü Kosten › Sparen. */ val savings: Boolean = false)
 
 /**
  * Sagt dem Spieler, was gerade am wichtigsten ist: Defekte, Stromausfälle mit Ursache,
@@ -14,7 +14,12 @@ data class Advice(val kind: AdviceKind, val text: String, val stationId: String?
 object Advisor {
     private fun kw(v: Int) = if (v >= 1000) String.format(Locale.GERMANY, "%.1f MW", v / 1000.0) else "$v kW"
 
-    fun advise(state: GameState, report: MonthReport?, max: Int = 3): List<Advice> {
+    fun euro(mio: Double): String =
+        if (mio >= 0.9995) String.format(Locale.GERMANY, "%.1f Mio. €", mio) else "${Math.round(mio * 1000)}.000 €"
+
+    fun tons(t: Double): String = String.format(Locale.GERMANY, "%,.0f t", t)
+
+    fun advise(state: GameState, report: MonthReport?, max: Int = 3, plan: SavingsPlan? = null): List<Advice> {
         val out = mutableListOf<Advice>()
         fun name(id: String) = state.station(id)?.name ?: id
 
@@ -90,8 +95,15 @@ object Advisor {
         }
 
         if (out.isEmpty()) out += Advice(AdviceKind.OK, "Alles in Ordnung. Der Bedarf wächst jeden Monat: plane voraus.")
+        // 6. Kosten und CO₂ zusammen senken
+        plan?.takeIf { it.steps.isNotEmpty() }?.let { p ->
+            val n = if (p.steps.size == 1) "Eine Maßnahme senkt" else "${p.steps.size} Maßnahmen senken"
+            val wait = if (p.missingMio > 0) String.format(Locale.GERMANY, " Dafür fehlen noch %.1f Mio. €.", p.missingMio) else ""
+            out += Advice(AdviceKind.SAVING, "Sparplan: $n deine Kosten um ${euro(p.savedMio)}" +
+                (if (p.co2Tons >= 1) " und das CO₂ um ${tons(p.co2Tons)}" else "") + " im Monat.$wait Hier tippen (Kosten › Sparen).", savings = true)
+        }
         val sorted = out.sortedBy { it.kind.ordinal }
-        // Der Hinweis auf Flaschenhälse bleibt auch dann sichtbar, wenn Reparaturen die ersten Plätze füllen.
-        return sorted.take(max) + sorted.drop(max).filter { it.bottlenecks }
+        // Hinweise auf Flaschenhälse und Sparplan bleiben auch dann sichtbar, wenn Reparaturen die ersten Plätze füllen.
+        return sorted.take(max) + sorted.drop(max).filter { it.bottlenecks || it.savings }
     }
 }

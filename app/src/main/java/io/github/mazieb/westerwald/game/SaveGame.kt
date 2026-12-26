@@ -23,9 +23,24 @@ data class SaveGame(
     }
 }
 
-/** Ein Spielstand als JSON-Datei im privaten Speicher der App. */
+/** Kurzfassung eines Speicherplatzes für die Auswahl. */
+data class SlotInfo(val month: Int, val round: Int, val budgetMio: Double, val trust: Double, val savedAt: Long)
+
+/** Spielstände als JSON-Dateien im privaten Speicher der App: der laufende in [file], von Hand gespeicherte daneben. */
 @OptIn(ExperimentalSerializationApi::class)
 class SaveStore(private val file: File) {
+    private fun slotStore(slot: Int) = SaveStore(File(file.path.removeSuffix(".json") + "-$slot.json"))
+
+    fun saveSlot(slot: Int, game: SaveGame): Boolean = slotStore(slot).save(game)
+
+    fun loadSlot(slot: Int, levelName: String): SaveGame? = slotStore(slot).load(levelName)
+
+    fun slotInfo(slot: Int, levelName: String): SlotInfo? {
+        val store = slotStore(slot)
+        val s = store.load(levelName)?.state ?: return null
+        return SlotInfo(s.month, s.round, s.budgetMio, s.mayorTrust, store.file.lastModified())
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true

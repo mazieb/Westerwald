@@ -17,6 +17,7 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.SaveGame
 import io.github.mazieb.westerwald.game.SaveStore
 import io.github.mazieb.westerwald.game.Scenario
+import io.github.mazieb.westerwald.game.SlotInfo
 import io.github.mazieb.westerwald.game.Society
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.PlantRule
@@ -48,6 +49,32 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
     /** Speichert den Spielstand. Wird aufgerufen, sobald die App in den Hintergrund geht. */
     fun save() {
         if (!showIntro) store?.save(SaveGame(state, report, history.toList()))
+    }
+
+    /** Belegung der Speicherplätze. Wird erst gelesen, wenn das Spielmenü aufgeht. */
+    var slots by mutableStateOf<List<SlotInfo?>>(List(SLOTS) { null })
+        private set
+
+    fun readSlots() {
+        slots = List(SLOTS) { store?.slotInfo(it + 1, level.name) }
+    }
+
+    fun saveTo(slot: Int): Boolean {
+        val ok = store?.saveSlot(slot + 1, SaveGame(state, report, history.toList())) ?: false
+        readSlots()
+        return ok
+    }
+
+    fun loadFrom(slot: Int): Boolean {
+        val game = store?.loadSlot(slot + 1, level.name) ?: return false
+        state = game.state
+        report = game.report
+        history.clear()
+        history += game.history
+        selection = null
+        showIntro = false
+        save()
+        return true
     }
 
     fun dismissIntro() {
@@ -121,8 +148,8 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
         selection = null
     }
 
-    fun restart() {
-        state = GameEngine.start(level)
+    fun restart(scenario: Scenario = Scenario.STEADY) {
+        state = GameEngine.start(level, scenario)
         report = null
         selection = null
         history.clear()
@@ -130,6 +157,8 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
     }
 
     companion object {
+        const val SLOTS = 3
+
         fun factory(store: SaveStore, loadLevel: () -> LevelConfig): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T =
