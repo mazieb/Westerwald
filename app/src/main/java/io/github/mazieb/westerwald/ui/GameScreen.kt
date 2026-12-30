@@ -6,6 +6,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
@@ -226,7 +227,8 @@ fun GameScreen(
             StatusBar(state) { gameMenu = true }
             MenuBar(menu) { if (it != menu) sub = 0; menu = it }
             Box(modifier = Modifier.weight(1f)) {
-                Column(Modifier.fillMaxSize()) {
+                // Hinter einem offenen Menü ist die Karte verdeckt: Bildschirmleser sollen sie dann auch nicht vorlesen.
+                Column(Modifier.fillMaxSize().then(if (menu != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                     Box(modifier = Modifier.weight(1f)) {
                         MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null, layer = layerGrid, landscape = world)
                         Column(
