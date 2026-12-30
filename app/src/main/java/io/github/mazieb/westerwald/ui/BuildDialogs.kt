@@ -100,9 +100,10 @@ fun BuildPlantDialog(
                     type = option
                     kw = Ground.range(state, option, station.id)!!.min.toFloat()
                 })
+                PicIcon(Pic.of(option), plantColor(option), Modifier.padding(end = 10.dp), size = 24.dp)
                 Column {
                     Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                    Text("${Texts.hint(option)}. Platz für ${Texts.power(Ground.freeKw(state, option, station.id))}", style = MaterialTheme.typography.bodySmall)
+                    Why("${Texts.hint(option)}. Platz für ${Texts.power(Ground.freeKw(state, option, station.id))}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -129,26 +130,27 @@ private fun FinancingPicker(state: GameState, type: PlantType, fullCost: Double,
     }
     Text(
         when (fin) {
-            Financing.CASH -> "Alles sofort bezahlen. Kredit gibt es ab ${GameEngine.LOAN_MIN_COST_MIO.toInt()} Mio. €, Bürgerbeteiligung nur für grüne Technik ab ${GameEngine.CITIZENS_MIN_COST_MIO.toInt()} Mio. €."
+            Financing.CASH -> "Alles sofort"
             Financing.LOAN -> {
                 val n = GameEngine.LOAN_MONTHS
                 val rate = GameEngine.annuity(fullCost * 0.8, Economy.loanRate(state, false), n)
-                "Kredit: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (${Texts.rate(Economy.loanRate(state, false))} Zinsen)."
+                "Sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} im Monat, ${n / 12} Jahre (${Texts.rate(Economy.loanRate(state, false))})"
             }
             Financing.CITIZENS -> {
                 val n = GameEngine.CITIZENS_MONTHS
                 val rate = GameEngine.annuity(fullCost * 0.4, Economy.loanRate(state, true), n)
-                "Bürger zahlen 40 %: sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} pro Monat für ${n / 12} Jahre (${Texts.rate(Economy.loanRate(state, true))} Zinsen). Das bringt Rückhalt und weniger Ärger beim Bauen."
+                "Sofort ${Texts.mio(upfront)}, dann ${Texts.mio(rate)} im Monat, ${n / 12} Jahre (${Texts.rate(Economy.loanRate(state, true))}). Weniger Ärger beim Bauen."
             }
         },
         style = MaterialTheme.typography.bodySmall,
     )
+    Why("Kredit gibt es ab ${GameEngine.LOAN_MIN_COST_MIO.toInt()} Mio. €, Bürgerbeteiligung nur für grüne Technik ab ${GameEngine.CITIZENS_MIN_COST_MIO.toInt()} Mio. €. Beides zahlst du mit Zinsen zurück.")
 }
 
 /** Kostenposten: Anlage, Grundstück, Rückbau. */
 @Composable
 private fun CostParts(c: PlantCost, far: Boolean = false) {
-    Text(
+    Why(
         "Anlage ${Texts.mio(c.buildMio)} · ${if (far) "Standort und Anschluss" else "Grundstück"} ${Texts.mio(c.landMio)}" + if (c.demolitionMio > 0) " · Abriss alt ${Texts.mio(c.demolitionMio)}" else "",
         style = MaterialTheme.typography.bodySmall, color = Bp.TextDim, modifier = Modifier.padding(top = 6.dp),
     )
@@ -190,7 +192,7 @@ fun RebuildDialog(
         onDismiss = onDismiss,
         onConfirm = { onConfirm(order) },
     ) {
-        Text("Heute: ${plant.type.label}, ${Texts.power(plant.capacityKw)}. Was soll dort neu entstehen?", style = MaterialTheme.typography.bodySmall)
+        PlantName(plant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { t ->
                 FilterChip(
@@ -199,17 +201,17 @@ fun RebuildDialog(
                         type = t
                         rangeOf(t)?.let { r -> kw = kw.roundToInt().coerceIn(r.min, r.max).toFloat() }
                     },
-                    label = { Text(t.label, maxLines = 1) },
+                    label = { Text(t.label, maxLines = 1) }, leadingIcon = { PicIcon(Pic.of(t), plantColor(t), size = 18.dp) },
                 )
             }
         }
-        Text(Texts.hint(type), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        Why(Texts.hint(type), style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
         KwSlider("Leistung", range, kw) { kw = it }
         PlantCostInfo(state, type, kw.roundToInt(), fullCost, station.id, plant)
         FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
         GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw))?.let { green ->
-            Text(
+            Why(
                 "Zum Vergleich auf der grünen Wiese: ${Texts.mio(green)} (mit Grundstück und neuem Netzanschluss, ohne Abriss).",
                 style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
             )
@@ -285,7 +287,7 @@ fun UpgradeTransformerDialog(
         onDismiss = onDismiss,
         onConfirm = { onConfirm(order) },
     ) {
-        Text(
+        Why(
             "Heute ${Texts.power(station.transformerKw)}. Ein größerer Trafo beseitigt Engpässe zwischen den Spannungsebenen.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -311,16 +313,23 @@ private fun BuildDialog(
     val affordable = valid && (upfrontMio ?: cost) <= state.budgetMio
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                HelpToggle()
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 content()
-                Text(
-                    text = if (valid) "Kosten: ${Texts.mio(cost)} · Bauzeit: $months Monate" else "Kein gültiges Ziel.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (affordable || valid && !needsMoney) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                val color = if (affordable || valid && !needsMoney) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                if (!valid) Text("Kein gültiges Ziel.", color = color, modifier = Modifier.padding(top = 8.dp))
+                else Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PicIcon(Pic.COIN, color, size = 22.dp, label = "Kosten")
+                    Text(Texts.mio(cost), style = MaterialTheme.typography.bodyLarge, color = color, modifier = Modifier.padding(end = 10.dp))
+                    PicIcon(Pic.CLOCK, Bp.TextDim, size = 22.dp, label = "Bauzeit")
+                    Text("$months Mon.", style = MaterialTheme.typography.bodyLarge)
+                }
                 if (valid && needsMoney && !affordable) Text("Dafür fehlt das Geld.", color = MaterialTheme.colorScheme.error)
             }
         },

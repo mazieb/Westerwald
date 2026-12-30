@@ -1,5 +1,8 @@
 package io.github.mazieb.westerwald.ui
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -41,17 +44,19 @@ import kotlin.random.Random
 
 /** Eine Meldung mit Symbol, Überschrift und Text. */
 @Composable
-fun NewsRow(n: NewsItem, modifier: Modifier = Modifier, showDate: Boolean = true, maxLines: Int = Int.MAX_VALUE) {
+fun NewsRow(n: NewsItem, modifier: Modifier = Modifier, showDate: Boolean = true, onOpen: () -> Unit = {}) {
+    var open by remember(n) { mutableStateOf(false) }
+    val full = open || LocalExplain.current.on
     val color = Pop.of(n.tone)
     Row(
-        modifier.fillMaxWidth().height(IntrinsicSize.Min).background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(8.dp),
+        modifier.fillMaxWidth().clickable(enabled = !open) { open = true; onOpen() }.height(IntrinsicSize.Min).background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(color, RoundedCornerShape(2.dp)))
         GlyphIcon(n.icon, color, size = 24.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(n.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = color)
-            Text(n.text, style = MaterialTheme.typography.labelSmall, color = Bp.Text, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (full) Text(n.text, style = MaterialTheme.typography.bodySmall, color = Bp.Text)
             if (showDate) Text(Texts.date(n.month), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         }
     }
@@ -64,9 +69,9 @@ private fun toneRank(t: NewsTone) = when (t) {
     NewsTone.INFO -> 3
 }
 
-/** Die wichtigsten Meldungen des Monats als schwebende Karten über der Karte. Antippen schließt sie. */
+/** Die wichtigsten Meldungen des Monats als schwebende Karten über der Karte. Antippen klappt den Text auf, noch einmal antippen schließt alle. */
 @Composable
-fun NewsToasts(items: List<NewsItem>, month: Int, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun NewsToasts(items: List<NewsItem>, month: Int, onDismiss: () -> Unit, onHold: () -> Unit = {}, modifier: Modifier = Modifier) {
     val top = items.sortedBy { toneRank(it.tone) }.take(3)
     if (top.isEmpty()) return
     val visible = remember(month) { MutableTransitionState(false).apply { targetState = true } }
@@ -79,10 +84,10 @@ fun NewsToasts(items: List<NewsItem>, month: Int, onDismiss: () -> Unit, modifie
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).clickable(onClick = onDismiss),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            top.forEach { NewsRow(it, Modifier.background(Bp.Background.copy(alpha = 0.92f), RoundedCornerShape(8.dp)), showDate = false, maxLines = 3) }
+            top.forEach { NewsRow(it, Modifier.background(Bp.Background.copy(alpha = 0.92f), RoundedCornerShape(8.dp)), showDate = false, onOpen = onHold) }
             if (items.size > top.size) {
                 Text(
-                    "+ ${items.size - top.size} weitere Meldungen im Menü Politik",
+                    "+ ${items.size - top.size}",
                     style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )

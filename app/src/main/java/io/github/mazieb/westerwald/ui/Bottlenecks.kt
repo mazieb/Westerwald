@@ -91,6 +91,9 @@ fun FixButton(state: GameState, fix: Fix, onPlace: (BuildOrder) -> RejectReason?
     }
 }
 
+@Composable
+private fun ShowOnMap(onClick: () -> Unit) = TextButton(onClick = onClick) { PicIcon(Pic.PIN, Bp.Accent, Modifier.padding(end = 6.dp), size = 18.dp); Text("Karte") }
+
 /** Einfacher Knopf zum Verstärken einer Leitung statt Stationen und Regler. */
 @Composable
 fun LineUpgradeButtons(state: GameState, line: Line, onPlace: (BuildOrder) -> RejectReason?) {
@@ -193,11 +196,11 @@ private fun StartedProjects(state: GameState, items: List<Triple<BuildOrder, Dou
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items.forEach { (order, cost, months) ->
                 Column {
-                    Text(Texts.projectName(order, state), style = MaterialTheme.typography.bodySmall, color = Bp.Text)
-                    Text("${Texts.mio(cost)} · fertig in $months Monaten", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                    ProjectName(state, order)
+                    Text("${Texts.mio(cost)} · $months Mon.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                 }
             }
-            Text("Zusammen ${Texts.mio(items.sumOf { it.second })}. Den Fortschritt siehst du unter Bauen › In Bau.", style = MaterialTheme.typography.bodySmall, color = Bp.Text)
+            Text("Zusammen ${Texts.mio(items.sumOf { it.second })}", style = MaterialTheme.typography.bodySmall, color = Bp.Text)
         }
     },
     confirmButton = { TextButton(onClick = onClose) { Text("Alles klar") } },
@@ -210,9 +213,12 @@ private fun OutageCard(state: GameState, o: Outage, onPlace: (BuildOrder) -> Rej
         Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("Stromausfall im letzten Monat: ${Texts.power(o.missingKw)} fehlten", style = MaterialTheme.typography.titleSmall, color = Bp.Bad)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PicIcon(Pic.WARN, Bp.Bad, size = 22.dp)
+            Text("Stromausfall: ${Texts.power(o.missingKw)} fehlten", style = MaterialTheme.typography.titleSmall, color = Bp.Bad)
+        }
         Text(o.reason, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-        Text(o.advice, style = MaterialTheme.typography.bodySmall)
+        Why(o.advice, style = MaterialTheme.typography.bodySmall)
         val names = o.stationIds.mapNotNull { state.station(it)?.name }
         Text(
             if (names.isEmpty()) "Betroffen: das Umland am Umspannwerk."
@@ -221,7 +227,7 @@ private fun OutageCard(state: GameState, o: Outage, onPlace: (BuildOrder) -> Rej
         )
         o.fixes.forEach { FixButton(state, it, onPlace) }
         val target = o.lineId?.let { Selection.OfLine(it) } ?: (o.causeStationId ?: o.stationIds.firstOrNull())?.let { Selection.OfStation(it) }
-        if (target != null) TextButton(onClick = { onShow(target) }) { Text("Auf der Karte zeigen") }
+        if (target != null) ShowOnMap { onShow(target) }
     }
 }
 
@@ -238,7 +244,7 @@ fun BottleneckMenu(
     if (started.isNotEmpty()) StartedProjects(state, started) { started = emptyList() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         outages.forEach { OutageCard(state, it, onPlace, onShow) }
-        Text(
+        Why(
             "Der Schaltplan zeigt das ganze Netz. Rot ist voll, gelb knapp, grün frei, ein roter Ring heißt Stromausfall. Dicke Linien sind starke Leitungen. Tippe auf eine Station, um sie auf der Karte zu sehen.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
@@ -253,7 +259,7 @@ fun BottleneckMenu(
                 },
                 enabled = total <= state.budgetMio,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (total <= state.budgetMio) "Alle kritischen Engpässe ausbauen (${picks.size}, ${Texts.mio(total)})" else "Alle kritischen Engpässe ausbauen: Geld fehlt (${picks.size}, ${Texts.mio(total)})", maxLines = 2) }
+            ) { Text(if (total <= state.budgetMio) "Alle ${picks.size} ausbauen · ${Texts.mio(total)}" else "Alle ${picks.size} ausbauen: Geld fehlt (${Texts.mio(total)})", maxLines = 2) }
         }
         GridSchematic(state, report, onSelectStation = { onShow(Selection.OfStation(it)) })
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -266,9 +272,9 @@ fun BottleneckMenu(
         }
         TimePanel(state, defaultScope = list.firstOrNull { it.kind == BottleneckKind.TRAFO && state.station(it.stationId ?: "")?.kind == SK.SECONDARY }?.stationId)
         Text(
-            if (list.isEmpty() && outages.isNotEmpty()) "Leitungen und Trafos haben genug Platz. Die Ursache des Stromausfalls steht oben."
-            else if (list.isEmpty()) "Keine Flaschenhälse. Plane trotzdem voraus: der Bedarf wächst."
-            else "${list.size} Flaschenhälse, der schlimmste zuerst:",
+            if (list.isEmpty() && outages.isNotEmpty()) "Leitungen und Trafos haben Platz."
+            else if (list.isEmpty()) "Keine Flaschenhälse."
+            else "${list.size} Flaschenhälse",
             style = MaterialTheme.typography.titleSmall,
             color = if (list.isEmpty() && outages.isEmpty()) Bp.Ok else Bp.Warn,
         )
@@ -279,6 +285,7 @@ fun BottleneckMenu(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    PicIcon(if (b.broken) Pic.WRENCH else if (b.kind == BottleneckKind.LINE) Pic.GRID else Pic.SCHEMATIC, color, Modifier.padding(end = 8.dp), size = 20.dp)
                     Text(b.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(
                         when {
@@ -301,19 +308,13 @@ fun BottleneckMenu(
                     b.forecastMonth != null && (b.util ?: 0.0) < 0.999 -> "Wird ab ${Texts.date(b.forecastMonth)} zu klein. Trafo, Batterie oder Dach-PV helfen."
                     else -> "Der Trafo ist an der Grenze. Größerer Trafo, Batterie (kappt Spitzen) oder Dach-PV (liefert vor Ort) entlasten ihn."
                 }
-                Text(hint, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                Why(hint, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                 if (b.criticalMonths.isNotEmpty()) {
                     val h = b.criticalHour
-                    Text(
-                        "Wann es eng wird: ${Profiles.monthsText(b.criticalMonths, Texts.monthNames)}" +
-                            (if (h != null) ", am schlimmsten gegen $h Uhr" else "") + ".",
-                        style = MaterialTheme.typography.labelSmall, color = Bp.Warn,
-                    )
+                    Fact(Pic.CLOCK, Profiles.monthsText(b.criticalMonths, Texts.monthNames) + (if (h != null) ", $h Uhr" else ""), "Wann es eng wird", color = Bp.Warn, tint = Bp.Warn)
                 }
                 b.fixes.forEach { FixButton(state, it, onPlace) }
-                TextButton(onClick = {
-                    onShow(b.lineId?.let { Selection.OfLine(it) } ?: Selection.OfStation(b.stationId!!))
-                }) { Text("Auf der Karte zeigen") }
+                ShowOnMap { onShow(b.lineId?.let { Selection.OfLine(it) } ?: Selection.OfStation(b.stationId!!)) }
             }
         }
     }
@@ -374,7 +375,7 @@ internal fun ScopeChips(state: GameState, scope: String?, onPick: (String?) -> U
             FilterChip(selected = scope == st.id, onClick = { onPick(st.id) }, label = { Text(st.id.removePrefix("ons")) })
         }
     }
-    if (!measured) Text(
+    if (!measured) Why(
         "Einzelne Zonen siehst du, sobald „${Tech.SMART_METER.label}“ erforscht ist (Menü Technik).",
         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
     )
@@ -389,12 +390,12 @@ fun TimePanel(state: GameState, defaultScope: String?) {
         Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(8.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("Zeitverlauf: wann wird es eng?", style = MaterialTheme.typography.titleSmall)
+        Text("Wann wird es eng?", style = MaterialTheme.typography.titleSmall)
         ScopeChips(state, scope) { scope = it; time = time.copy(at = null) }
         TimeChips(time) { time = it }
         val s = remember(state, scope, time.year, time.moy) { if (time.year) Generation.year(state, scope) else Generation.day(state, scope, time.moy) }
         val at = (time.at ?: s.peakHour).coerceIn(s.load.indices)
-        Text(
+        Why(
             (scope?.let { state.station(it)?.name } ?: "Gesamtnetz am Umspannwerk") +
                 if (time.year) " · Durchschnitt je Monat, Trafo mit der Spitze" else " · typischer Tag im ${time.season}",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
@@ -409,21 +410,21 @@ fun TimePanel(state: GameState, defaultScope: String?) {
         val peak = s.trafo[s.peakHour]
         val util = if (s.capacityKw <= 0) 0.0 else peak / s.capacityKw
         Text(
-            if (peak <= 0) "Der Trafo wird nicht gebraucht, die eigene Erzeugung reicht."
-            else "Höchste Last am Trafo: ${time.label(s.peakHour)}, ${Texts.power(peak.roundToInt())} = ${(util * 100).roundToInt()}\u00A0%.",
+            if (peak <= 0) "Die eigene Erzeugung reicht."
+            else "Spitze ${time.label(s.peakHour)}: ${Texts.power(peak.roundToInt())} = ${(util * 100).roundToInt()}\u00A0%",
             style = MaterialTheme.typography.bodySmall,
             color = if (util > 1.0) Bp.Bad else if (util > 0.85) Bp.Warn else Bp.Ok,
         )
         if (time.year) {
             val y = remember(state, scope) { Profiles.season(state, scope) }
             if (y.overloadMonths.isNotEmpty()) Text("Zu klein im: ${Profiles.monthsText(y.overloadMonths, Texts.monthNames)}.", style = MaterialTheme.typography.bodySmall, color = Bp.Bad)
-            if (y.backflowMonths.isNotEmpty()) Text("Rückspeisung im: ${Profiles.monthsText(y.backflowMonths, Texts.monthNames)} (viel Wind und Sonne, wenig Verbrauch).", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
+            if (y.backflowMonths.isNotEmpty()) Text("Rückspeisung im: ${Profiles.monthsText(y.backflowMonths, Texts.monthNames)}.", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
         } else {
             val back = -s.trafo.min()
             if (back > 0.1 * s.capacityKw) Text("Zeitweise fließen ${Texts.power(back.roundToInt())} zurück ins Netz.", style = MaterialTheme.typography.bodySmall, color = Pop.Sun)
-            Text(dayAdvice(util, s.peakHour, back > 0.1 * s.capacityKw), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+            Why(dayAdvice(util, s.peakHour, back > 0.1 * s.capacityKw), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
         }
-        Text(
+        Why(
             "Gerechnet mit der Spitzenlast des Spiels und durchschnittlichem Wind. Bei Dunkelflaute oder Störungen kommt weniger an.",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )

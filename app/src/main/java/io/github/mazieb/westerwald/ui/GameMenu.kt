@@ -59,11 +59,14 @@ fun GameMenu(actions: GameMenuActions, current: Scenario, onNew: (Scenario) -> U
 
     Surface(Modifier.fillMaxSize(), color = Bp.Background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Spielmenü", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Weiterspielen") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Spielmenü", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                HelpToggle()
+            }
+            Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { PicIcon(Pic.PLAY, Bp.Background, Modifier.padding(end = 8.dp), size = 16.dp); Text("Weiterspielen") }
 
             SectionTitle("Speichern und laden")
-            Text("Dein laufendes Spiel sichert die App von selbst. Auf diese Plätze legst du Zwischenstände.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+            Why("Dein laufendes Spiel sichert die App von selbst. Auf diese Plätze legst du Zwischenstände.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
             note?.let { (text, ok) -> Text(text, style = MaterialTheme.typography.bodySmall, color = if (ok) Bp.Ok else Bp.Bad) }
             actions.slots.forEachIndexed { i, info ->
                 Card {
@@ -73,7 +76,7 @@ fun GameMenu(actions: GameMenuActions, current: Scenario, onNew: (Scenario) -> U
                             (if (info.round > 1) "Runde ${info.round} · " else "") + "${Texts.date(info.month)} · ${Texts.mio(info.budgetMio)} · Vertrauen ${info.trust.roundToInt()}",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Text("gespeichert am ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY).format(Date(info.savedAt))}", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                        Why("gespeichert am ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY).format(Date(info.savedAt))}", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -82,7 +85,7 @@ fun GameMenu(actions: GameMenuActions, current: Scenario, onNew: (Scenario) -> U
                                 else question = Question("Platz ${i + 1} überschreiben?", "Der Stand vom ${Texts.date(info.month)} geht dabei verloren.", "Überschreiben") { save(i) }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Speichern", maxLines = 1) }
+                        ) { PicIcon(Pic.SAVE, Bp.Accent, Modifier.padding(end = 6.dp), size = 18.dp); Text("Speichern", maxLines = 1) }
                         Button(
                             onClick = {
                                 question = Question("Platz ${i + 1} laden?", "Dein laufendes Spiel wird ersetzt. Speichere es vorher, wenn du es behalten willst.", "Laden") {
@@ -90,14 +93,14 @@ fun GameMenu(actions: GameMenuActions, current: Scenario, onNew: (Scenario) -> U
                                 }
                             },
                             enabled = info != null, modifier = Modifier.weight(1f),
-                        ) { Text("Laden", maxLines = 1) }
+                        ) { PicIcon(Pic.LOAD, if (info != null) Bp.Background else Bp.TextDim, Modifier.padding(end = 6.dp), size = 18.dp); Text("Laden", maxLines = 1) }
                     }
                 }
             }
 
             SectionTitle("Neues Spiel")
             Card {
-                Text("Wähle ein Szenario: Es bestimmt, wie sich Preise, Zinsen und Krisen entwickeln.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+                Why("Wähle ein Szenario: Es bestimmt, wie sich Preise, Zinsen und Krisen entwickeln.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
                 Scenario.entries.forEach { s ->
                     Row(
                         Modifier.fillMaxWidth().clickable { scenario = s }.background(if (s == scenario) Bp.Surface else Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(vertical = 4.dp),
@@ -106,7 +109,7 @@ fun GameMenu(actions: GameMenuActions, current: Scenario, onNew: (Scenario) -> U
                         RadioButton(selected = s == scenario, onClick = { scenario = s })
                         Column(Modifier.weight(1f)) {
                             Text(s.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(s.text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                            if (s == scenario || LocalExplain.current.on) Text(s.text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
                         }
                     }
                 }

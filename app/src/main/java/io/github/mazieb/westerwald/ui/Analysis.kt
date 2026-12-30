@@ -1,5 +1,6 @@
 package io.github.mazieb.westerwald.ui
 
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -109,9 +110,9 @@ private data class Share(val label: String, val color: Color, val value: Double)
 private fun AdequacyPanel(state: GameState) = Panel {
     val rows = remember(state) { AdequacyCheck.all(state) }
     Text("Passt alles zusammen?", style = MaterialTheme.typography.titleSmall)
-    Text("Der volle Balken ist dein Bedarf. Die Farben zeigen, womit du ihn im Winter decken kannst.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    Why("Der volle Balken ist dein Bedarf. Die Farben zeigen, womit du ihn im Winter decken kannst.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
     rows.forEach { AdequacyRow(state, it) }
-    Text("Gesamtnetz mit intakten Anlagen und Beispielwetter.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    Why("Gesamtnetz mit intakten Anlagen und Beispielwetter.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -131,7 +132,10 @@ private fun AdequacyRow(state: GameState, a: Adequacy) = Column(verticalArrangem
         },
         style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp),
     )
-    Text("Bedarf ${amount(a.need)}: $verdict", style = MaterialTheme.typography.bodySmall, color = color)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        PicIcon(if (color == Bp.Ok) Pic.CHECK else if (color == Bp.Warn) Pic.GRID else Pic.WARN, color, size = 16.dp)
+        Text("${amount(a.need)}: $verdict", style = MaterialTheme.typography.bodySmall, color = color)
+    }
     val shares = listOf(
         Share("Kraftwerke", sourceColor(Source.FOSSIL), a.plants), Share("Wind und Sonne", sourceColor(Source.WIND), a.renewable),
         Share("Speicher", sourceColor(Source.STORAGE), a.storage), Share("Überlandnetz", sourceColor(Source.GRID), a.grid), Share("fehlt", Bp.Disabled, a.gap),
@@ -142,7 +146,7 @@ private fun AdequacyRow(state: GameState, a: Adequacy) = Column(verticalArrangem
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         shares.forEach { LegendDot(it.color, "${it.label} ${amount(it.value)}") }
     }
-    adequacyAdvice(state, a).forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = Bp.Text) }
+    adequacyAdvice(state, a).forEach { Why(it, style = MaterialTheme.typography.labelSmall, color = Bp.Text) }
 }
 
 private fun adequacyAdvice(state: GameState, a: Adequacy): List<String> = buildList {
@@ -193,7 +197,7 @@ internal fun TimeChips(time: TimePick, onTime: (TimePick) -> Unit) = FlowRow(hor
 private fun LoadPanel(state: GameState, scope: String?, time: TimePick, onTime: (TimePick) -> Unit) = Panel {
     val yearMode = time.year
     val moy = time.moy
-    Text("Lastgang: wer verbraucht wann?", style = MaterialTheme.typography.titleSmall)
+    Text("Wer verbraucht wann?", style = MaterialTheme.typography.titleSmall)
     val layers = remember(state, scope, yearMode, moy) {
         val d = if (yearMode) null else Profiles.day(state, scope, moy)
         // Im Jahr zählt je Monat die Stunde mit der höchsten Last.
@@ -219,7 +223,7 @@ private fun LoadPanel(state: GameState, scope: String?, time: TimePick, onTime: 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         layers.forEach { LegendDot(it.color, "${it.label} ${Texts.power(it.values[at].roundToInt())}") }
     }
-    Text("Tippe in das Diagramm, um andere Zeiten abzulesen.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    Why("Tippe in das Diagramm, um andere Zeiten abzulesen.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
 }
 
 /** Gestapelte Stromquellen mit Verbrauchslinie, Werten zur gewählten Zeit und Aufteilung nach Anlagen. */
@@ -256,7 +260,7 @@ internal fun SupplyChart(
 /** Gestapelter Lastgang nach Stromquellen. Die Linie zeigt den Verbrauch. */
 @Composable
 private fun SupplyPanel(state: GameState, scope: String?, time: TimePick, onTime: (TimePick) -> Unit) = Panel {
-    Text("Lastgang: wer liefert wann?", style = MaterialTheme.typography.titleSmall)
+    Text("Wer liefert wann?", style = MaterialTheme.typography.titleSmall)
     val s = remember(state, scope, time.year, time.moy) { if (time.year) Generation.year(state, scope) else Generation.day(state, scope, time.moy) }
     val at = (time.at ?: s.load.indices.maxBy { s.load[it] }).coerceIn(s.load.indices)
     Text(
@@ -267,13 +271,13 @@ private fun SupplyPanel(state: GameState, scope: String?, time: TimePick, onTime
     val gap = s.gap[at].roundToInt()
     val charging = s.charging[at].roundToInt()
     val surplus = s.surplus[at].roundToInt()
-    if (gap > 0) Text("Es fehlen ${Texts.power(gap)}: Hier droht ein Stromausfall.", style = MaterialTheme.typography.bodySmall, color = Bp.Bad)
+    if (gap > 0) Text("${Texts.power(gap)} fehlen!", style = MaterialTheme.typography.bodySmall, color = Bp.Bad)
     if (charging > 0) Text("${Texts.power(charging)} laden Speicher.", style = MaterialTheme.typography.bodySmall, color = Bp.Ok)
     if (surplus > 0) Text(
-        "${Texts.power(surplus)} sind übrig" + if (scope == null) ". Speicher könnten sie nutzen." else " und fließen ins Netz.",
+        "${Texts.power(surplus)} übrig",
         style = MaterialTheme.typography.bodySmall, color = Bp.Warn,
     )
-    Text(
+    Why(
         "Flächen über der Linie laden Speicher oder sind Überschuss. Wind und Sonne liefern zuerst, danach die jeweils günstigste Quelle. Beispielwetter zur Veranschaulichung.",
         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
     )
@@ -338,7 +342,7 @@ private fun StackChart(layers: List<Layer>, totals: List<Double>, at: Int, xLabe
 @Composable
 private fun ShiftPanel(state: GameState, scope: String?) = Panel {
     var horizon by remember { mutableStateOf(Horizon.SHORT) }
-    Text("Lastverschiebung: wie weit kommst du?", style = MaterialTheme.typography.titleSmall)
+    Text("Was lässt sich verschieben?", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Horizon.entries.forEach { h -> FilterChip(selected = horizon == h, onClick = { horizon = h }, label = { Text(h.label) }) }
     }
@@ -368,8 +372,8 @@ private fun ShiftPanel(state: GameState, scope: String?) = Panel {
     c.parts.forEach { p ->
         Text("${p.label}: ${Texts.energy(p.movedKwh)}, bis ${Texts.power(p.powerKw.roundToInt())}", style = MaterialTheme.typography.labelSmall, color = Bp.Text)
     }
-    Text(shiftAdvice(scope, c), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-    Text("Restbedarf ist der Verbrauch minus Wind und Sonne. Unter null gibt es Überschuss. Beispielwetter zur Veranschaulichung.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    Why(shiftAdvice(scope, c), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    Why("Restbedarf ist der Verbrauch minus Wind und Sonne. Unter null gibt es Überschuss. Beispielwetter zur Veranschaulichung.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
 }
 
 private fun shiftAdvice(scope: String?, c: ShiftCurve): String = when {

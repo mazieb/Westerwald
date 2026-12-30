@@ -12,6 +12,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
@@ -216,10 +218,10 @@ class GameScreenScreenshotTest {
     fun legendOpensAndCloses() {
         show(GameEngine.start(level), null, null)
         composeRule.onAllNodesWithText("Wohnen").assertCountEquals(0)
-        composeRule.onNodeWithText("Legende").performClick()
+        composeRule.onNodeWithContentDescription("Legende").performClick()
         composeRule.onNodeWithText("Wohnen").assertIsDisplayed()
         capture("legend_open")
-        composeRule.onNodeWithText("Legende schließen", substring = true).performClick()
+        composeRule.onNodeWithContentDescription("Legende schließen", useUnmergedTree = true).performClick()
         composeRule.onAllNodesWithText("Wohnen").assertCountEquals(0)
     }
 
@@ -257,7 +259,7 @@ class GameScreenScreenshotTest {
         repeat(3) { vm.endMonth() }
         composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
         composeRule.onNodeWithText("Kosten").performClick()
-        composeRule.onNodeWithText("Preise und Verträge ändern").performClick()
+        composeRule.onNodeWithText("Preise ändern").performClick()
         composeRule.onNodeWithText("Privathaushalte").assertIsDisplayed()
         composeRule.onNodeWithText("Alle auf den fairen Preis").performClick()
         assertTrue(kotlin.math.abs(vm.state.feePerMwh - vm.state.fairFee) <= 3)
@@ -277,14 +279,14 @@ class GameScreenScreenshotTest {
         }
         show(state, report, null, menu = Menu.BUILD, history = history)
         composeRule.onNodeWithText("Platz in der Region").performScrollTo().performClick()
-        composeRule.onNodeWithText("Freie Flächen teilen sich", substring = true).performScrollTo()
+        composeRule.onAllNodesWithText("Freie Flächen teilen sich", substring = true).assertCountEquals(0)
         capture("menu_ground")
-        composeRule.onNodeWithText("Kein Platz mehr für: Wasserkraft", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Kein Platz mehr für: Wasserkraft", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Fernkraftwerke").performScrollTo().performClick()
         composeRule.onNodeWithText("Offshore-Windpark").performScrollTo()
         capture("menu_far")
         composeRule.onNodeWithText("Offshore-Windpark").performClick()
-        composeRule.onAllNodesWithText("Kosten: rund", substring = true)[0].performScrollTo()
+        composeRule.onAllNodesWithContentDescription("Kosten rund", useUnmergedTree = true)[0].performScrollTo()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_offshore.png")
     }
 
@@ -292,10 +294,10 @@ class GameScreenScreenshotTest {
     fun menuSavings() {
         val (state, report, history) = playedWithHistory(9) { it.copy(budgetMio = 30.0, plants = it.plants + mix()) }
         show(state, report, null, menu = Menu.COSTS, sub = 3, history = history)
-        composeRule.onNodeWithText("Sparplan des Beraters", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Nilays Sparplan", ignoreCase = true).assertIsDisplayed()
         capture("menu_savings")
         composeRule.onAllNodesWithText("Bau planen …")[0].performScrollTo().performClick()
-        composeRule.onAllNodesWithText("Kosten: rund", substring = true)[0].performScrollTo()
+        composeRule.onAllNodesWithContentDescription("Kosten rund", useUnmergedTree = true)[0].performScrollTo()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_costs.png")
     }
 
@@ -304,17 +306,17 @@ class GameScreenScreenshotTest {
     fun advisorOpensSavings() {
         val (state, report, _) = playedWithHistory(3) { it.copy(budgetMio = 30.0) }
         show(state, report, null)
-        composeRule.onNodeWithText("Sparplan:", substring = true).performScrollTo()
+        composeRule.onNodeWithContentDescription("Nilay, Forscherin").performClick()
         capture("advisor_savings")
-        composeRule.onNodeWithText("Sparplan:", substring = true).performClick()
-        composeRule.onNodeWithText("Sparplan des Beraters", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("im Monat sparen", substring = true).performClick()
+        composeRule.onNodeWithText("Nilays Sparplan", ignoreCase = true).assertIsDisplayed()
     }
 
     @Test
     fun plantUsageInNetworkMenu() {
         val (state, report, _) = playedWithHistory(9) { it.copy(plants = it.plants + mix()) }
         show(state, report, null, menu = Menu.NETWORK, sub = 2)
-        composeRule.onNodeWithText("Kräftig: geliefert", substring = true).performScrollTo()
+        composeRule.onAllNodesWithText("Windpark 3,0 MW")[0].performScrollTo()
         capture("plant_usage")
     }
 
@@ -329,19 +331,19 @@ class GameScreenScreenshotTest {
         vm.dismissIntro()
         vm.endMonth()
         composeRule.setContent { WesterwaldTheme { GameRoute(vm) } }
-        composeRule.onNodeWithText("☰ Menü").performClick()
+        composeRule.onNodeWithContentDescription("Spielmenü").performClick()
         composeRule.onAllNodesWithText("Speichern")[0].performClick()
         composeRule.onNodeWithText("Auf Platz 1 gespeichert.").assertIsDisplayed()
         capture("game_menu")
         composeRule.onNodeWithText("Weiterspielen").performClick()
         composeRule.onNodeWithText("Nächster Tag").performClick()
         assertEquals(1, vm.state.ops.day)
-        composeRule.onNodeWithText("☰ Menü").performClick()
+        composeRule.onNodeWithContentDescription("Spielmenü").performClick()
         composeRule.onAllNodesWithText("Laden")[0].performClick()
         composeRule.onAllNodesWithText("Laden").onLast().performClick()
         assertEquals(0, vm.state.ops.day)
         composeRule.onNodeWithText("Feb · Jahr 1", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("☰ Menü").performClick()
+        composeRule.onNodeWithContentDescription("Spielmenü").performClick()
         composeRule.onNodeWithText("Krisenjahre").performScrollTo().performClick()
         composeRule.onNodeWithText("Neu beginnen …").performScrollTo()
         capture("game_menu_new")
@@ -420,10 +422,10 @@ class GameScreenScreenshotTest {
     fun allUpgradesListTheNewProjects() {
         val (s, report, _) = playedWithHistory(30)
         show(s.copy(budgetMio = 500.0, news = emptyList()), report, null)
-        composeRule.onNodeWithText("Hier tippen zum Ausbauen", substring = true).assertExists()
+        composeRule.onNodeWithContentDescription("Greta, Netzmeisterin").performClick()
         capture("advisor_bottlenecks")
-        composeRule.onNodeWithText("Hier tippen zum Ausbauen", substring = true).performScrollTo().performClick()
-        composeRule.onNodeWithText("Alle kritischen Engpässe ausbauen", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("! Zuerst: ", substring = true).performClick()
+        composeRule.onNodeWithText(" ausbauen · ", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("neue Bauvorhaben", substring = true).assertExists()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/new_projects.png")
     }
@@ -489,7 +491,7 @@ class GameScreenScreenshotTest {
         capture("layer_energy")
         composeRule.onNodeWithText("Energiedichte: ", substring = true).performClick()
         composeRule.onNodeWithText("Keine Ebene").performClick()
-        composeRule.onNodeWithText("Ebenen").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Ebenen").assertIsDisplayed()
     }
 
     @Test
@@ -505,7 +507,7 @@ class GameScreenScreenshotTest {
         capture("analysis_check")
         composeRule.onNodeWithText("Monate: das Winterhalbjahr").performScrollTo()
         capture("analysis_check_long")
-        composeRule.onNodeWithText("Lastgang: wer verbraucht wann?").performScrollTo()
+        composeRule.onNodeWithText("Wer verbraucht wann?").performScrollTo()
         capture("analysis_load")
         composeRule.onNodeWithText("Verbrauch (Linie)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("MW geliefert, ", substring = true).assertExists()
@@ -548,6 +550,8 @@ class GameScreenScreenshotTest {
     @Test
     fun zonesNeedSmartMeters() {
         show(GameEngine.start(level), null, null, menu = Menu.NETWORK, sub = 1)
+        composeRule.onAllNodesWithText("Einzelne Zonen siehst du", substring = true).assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("Erklärungen einblenden").performClick()
         composeRule.onNodeWithText("Einzelne Zonen siehst du", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText(secondary.first().id.removePrefix("ons")).assertCountEquals(0)
         capture("analysis_locked")
@@ -599,9 +603,9 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Politik").performClick()
         composeRule.onNodeWithText("Photovoltaik auf Dächern").assertIsDisplayed()
         composeRule.onNodeWithText("Kosten").performClick()
-        composeRule.onAllNodesWithText("Kontostand", substring = true)[0].assertIsDisplayed()
+        composeRule.onNodeWithText("Preise ändern").assertIsDisplayed()
         composeRule.onNodeWithText("Netz").performClick()
-        composeRule.onNodeWithText("Schaltplan", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Greta").assertIsDisplayed()
         composeRule.onNodeWithText("Zustand").performClick()
         composeRule.onNodeWithText("Zustand des Netzes").assertIsDisplayed()
         composeRule.onNodeWithText("Politik").performClick()
@@ -651,15 +655,37 @@ class GameScreenScreenshotTest {
         val line = vm.state.lines.first { it.voltage == io.github.mazieb.westerwald.game.Voltage.MV }.id
         vm.decide { s -> s.copy(lines = s.lines.map { if (it.id == line) it.copy(outageMonthsLeft = 6) else it }) }
         composeRule.onNodeWithText("Personal").performClick()
-        composeRule.onNodeWithText("Reparatur beauftragen (", substring = true).performScrollTo().performClick()
+        composeRule.onNodeWithText("Reparieren (", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("hinschicken", substring = true).performScrollTo().performClick()
         assertTrue(vm.state.ops.teams.any { it.projectId != null })
         capture("day_staff")
         composeRule.onNodeWithText("Einsatzplan", ignoreCase = true).performScrollTo()
         composeRule.onNodeWithText("Trupp Buche").performScrollTo()
         capture("day_staff_2")
-        composeRule.onNodeWithText("Vorspulen").performClick()
+        composeRule.onNodeWithContentDescription("Vorspulen").performClick()
         assertTrue(vm.state.ops.day > 1 || vm.state.month > 0)
+    }
+
+    /** Das Team: Jede Person spricht auf Antippen, Erklärungen kommen erst mit dem Fragezeichen. */
+    @Test
+    fun advisorsSpeakAndExplainOnRequest() {
+        val (played, report) = played(4)
+        val state = played.copy(stations = played.stations.map { if (it.id == secondary.first().id) it.copy(outageMonthsLeft = 6) else it })
+        show(state, report, null)
+        composeRule.onNodeWithText("Trafo kaputt: ", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Reparieren!", substring = true).assertCountEquals(0)
+        capture("advisors")
+        composeRule.onNodeWithContentDescription("Klara, Kämmerin").performClick()
+        composeRule.onNodeWithText("Klara").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Otto, Bürgermeister").performClick()
+        composeRule.onNodeWithText("Otto").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Bruno, Bauleiter").performClick()
+        composeRule.onNodeWithContentDescription("Erklärungen einblenden").performClick()
+        composeRule.onNodeWithText("Reparieren!", substring = true).assertIsDisplayed()
+        capture("advisors_explain")
+        composeRule.onNodeWithText("Politik").performClick()
+        capture("menu_politics_explain")
+        composeRule.onNodeWithContentDescription("Erklärungen ausblenden").assertIsDisplayed()
     }
 
     /** Landschaftskarte: dieselbe Gegend mit verschiedenen Entscheidungen. */
@@ -692,8 +718,8 @@ class GameScreenScreenshotTest {
     fun landscapeStartAndSwitch() {
         showWorld(GameEngine.start(level), null)
         capture("landscape_start")
-        composeRule.onNodeWithText("Zum Schaltplan").performClick()
-        composeRule.onNodeWithText("Zur Landschaft").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Zum Schaltplan").performClick()
+        composeRule.onNodeWithContentDescription("Zur Landschaft").assertIsDisplayed()
         capture("landscape_off")
     }
 

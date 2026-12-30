@@ -40,13 +40,16 @@ private fun euros(v: Double) = if (v < 100) String.format(Locale.GERMANY, "%.2f 
 internal fun ContractsPanel(state: GameState, report: MonthReport?, actions: ContractActions) {
     val bills = Contracts.bills(state)
     Card {
-        Text("Im Schnitt ${state.feePerMwh} € pro MWh", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Fact(Pic.CONTRACT, "Schnitt ${state.feePerMwh} €/MWh", "Strompreis")
+            Fact(Pic.PEOPLE, "fair bis ${state.fairFee} €", "Fairer Preis", color = if (state.feePerMwh > state.fairFee) Bp.Warn else Bp.Ok)
+        }
         Slider(
             value = state.feePerMwh.toFloat(),
             onValueChange = { actions.onFee((it / 5).roundToInt() * 5) },
             valueRange = Rules.MIN_FEE.toFloat()..Rules.MAX_FEE.toFloat(),
         )
-        Text(
+        Why(
             "Der Regler ändert alle Verträge zusammen. Fair finden die Kunden im Schnitt bis ${state.fairFee} €. Die Grenze folgt langsam den Löhnen und Strompreisen. Alle Preise ohne Steuern und Abgaben.",
             style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
         )
@@ -60,24 +63,28 @@ internal fun ContractsPanel(state: GameState, report: MonthReport?, actions: Con
 private fun ContractCard(state: GameState, report: MonthReport?, b: GroupBill, actions: ContractActions) = Card {
     val g = b.group
     val c = b.contract
-    Text(g.label, style = MaterialTheme.typography.titleSmall)
-    Text(
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PicIcon(Pic.of(g), Bp.Accent, size = 24.dp)
+        Text(g.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        report?.sales?.get(g)?.let { Text("+${Texts.money(it)}", style = MaterialTheme.typography.bodySmall, color = Bp.Ok) }
+    }
+    Why(
         "${b.customers.roundToInt()} ${g.who} · Last ${Texts.power(b.loadKw)}" + (report?.sales?.get(g)?.let { " · brachten ${Texts.money(it)}" } ?: ""),
         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
     )
     val top = Contracts.maxBaseEur(g)
     val step = when (g) { CustomerGroup.PRIVATE -> 0.5; CustomerGroup.COMMERCE -> 5.0; CustomerGroup.INDUSTRY -> 50.0 }
-    PriceSlider("Grundgebühr im Monat", euros(c.baseEur), c.baseEur, top) { actions.onContract(g, c.copy(baseEur = Math.rint(it / step) * step)) }
-    PriceSlider("Strompreis je kWh", ct(c.energyCt), c.energyCt, 25.0) { actions.onContract(g, c.copy(energyCt = Math.rint(it * 5) / 5)) }
+    PriceSlider("Grundgebühr", euros(c.baseEur), c.baseEur, top) { actions.onContract(g, c.copy(baseEur = Math.rint(it / step) * step)) }
+    PriceSlider("Strompreis", ct(c.energyCt), c.energyCt, 25.0) { actions.onContract(g, c.copy(energyCt = Math.rint(it * 5) / 5)) }
     if (c.kind == ContractKind.DYNAMIC) Text("Diesen Monat gilt ${ct(b.energyCt)}, weil der Marktpreis schwankt.", style = MaterialTheme.typography.labelSmall, color = Bp.Accent)
     val excess = Contracts.excess(b)
-    Text("Übliche Rechnung: ${euros(b.billEur)} im Monat für ${Texts.energy(b.usageKwh)}", style = MaterialTheme.typography.bodySmall)
+    Why("Übliche Rechnung: ${euros(b.billEur)} im Monat für ${Texts.energy(b.usageKwh)}", style = MaterialTheme.typography.bodySmall)
     Text(
-        "Zusammen ${b.eurPerMwh.roundToInt()} € je MWh, fair bis ${b.fairEur.roundToInt()} €" + when {
+        "${b.eurPerMwh.roundToInt()} €/MWh, fair bis ${b.fairEur.roundToInt()} €" + when {
             excess <= 0.0 -> ""
-            b.eurPerMwh <= b.fairEur -> ". Die Grundgebühr ist ein zu großer Teil der Rechnung"
-            else -> ". Das ärgert die Kunden"
-        } + ".",
+            b.eurPerMwh <= b.fairEur -> ". Grundgebühr zu hoch"
+            else -> ". Zu teuer"
+        },
         style = MaterialTheme.typography.bodySmall, color = if (excess > 0.0) Bp.Warn else Bp.Ok,
     )
     val kinds = ContractKind.entries.filter { it.fits(g) }
@@ -86,9 +93,9 @@ private fun ContractCard(state: GameState, report: MonthReport?, b: GroupBill, a
             FilterChip(selected = c.kind == k, onClick = { actions.onContract(g, c.copy(kind = k)) }, enabled = Contracts.unlocked(state, k), label = { Text(k.label, maxLines = 1) })
         }
     }
-    Text(c.kind.text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+    Why(c.kind.text, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
     val locked = kinds.filter { !Contracts.unlocked(state, it) }
-    if (locked.isNotEmpty()) Text(
+    if (locked.isNotEmpty()) Why(
         "Noch gesperrt: " + locked.joinToString(", ") { "${it.label} (Technik „${it.unlockedBy?.label}“)" },
         style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
     )

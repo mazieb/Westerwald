@@ -2,6 +2,18 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
+## v0.10.0
+
+**Neu**
+- Fünf Berater mit Gesicht: Greta (Netz), Bruno (Bauen und Reparaturen), Klara (Geld), Nilay (Technik und Sparen) und Bürgermeister Otto. Der farbige Ring zeigt, wer etwas Dringendes hat. Antippen lässt die Person sprechen, ein Tipp auf die Sprechblase führt zur Lösung.
+- In jedem Menü sagt die zuständige Person in einem Satz, wie es steht.
+- Das Fragezeichen blendet überall die ausführlichen Erklärungen ein und wieder aus.
+
+**Geändert**
+- Viel weniger Text: Symbole für Menüs, Kraftwerke, Kosten, Bauzeit, Wetter und Trupps. Auf der Karte stehen Symbole statt Buchstaben.
+- Meldungen und Erklärkarten zeigen nur die Überschrift, Antippen klappt den Text auf.
+- Kurze Begrüßung, bei der sich das Team vorstellt.
+
 ## v0.9.0
 
 **Neu**

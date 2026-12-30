@@ -428,7 +428,7 @@ fun MapView(
                 }
                 continue
             }
-            val r = 8 * dp
+            val r = 11 * dp
             val down = p.outageMonthsLeft > 0
             val col = if (down) Bp.Disabled else plantColor(p.type)
             drawLine(Bp.TextDim.copy(alpha = 0.5f), c, stationsById[p.stationId]?.let { Offset(t.screenX(it.x), t.screenY(it.x, it.y)) } ?: c, 1f * dp)
@@ -437,8 +437,7 @@ fun MapView(
             if (!down && p.type.isVariable) {
                 drawGlyph(if (p.type.isWind) NewsIcon.WIND else NewsIcon.SUN, c, r * 1.5f, col, phase)
             } else {
-                val letter = textMeasurer.measure(p.type.letter, TextStyle(fontSize = 10.sp, color = col, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
-                drawText(letter, topLeft = Offset(c.x - letter.size.width / 2f, c.y - letter.size.height / 2f))
+                Pic.of(p.type).draw(this, c, r * 1.35f, col)
             }
             if (down) {
                 drawLine(Bp.Bad, Offset(c.x - r, c.y - r), Offset(c.x + r, c.y + r), 1.5f * dp)

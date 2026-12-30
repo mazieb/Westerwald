@@ -48,6 +48,14 @@ private val colW = 164.dp
 private val laneH = 70.dp
 private val headH = 26.dp
 
+private fun branchPic(b: TechBranch) = when (b) {
+    TechBranch.GRID -> Pic.GRID
+    TechBranch.DIGITAL -> Pic.CONTROL
+    TechBranch.STORAGE -> Pic.BATTERY
+    TechBranch.POWER -> Pic.BOLT
+    TechBranch.HEAT -> Pic.FLAME
+}
+
 private fun stageColor(s: TechStage) = when (s) {
     TechStage.IN_USE -> Pop.Green
     TechStage.ROLLOUT -> Pop.Sun
@@ -114,12 +122,13 @@ fun TechTree(state: GameState, onResearch: (Tech) -> RejectReason?) {
         val blocker = techBlocker(state, t)
         AlertDialog(
             onDismissRequest = { open = null },
+            icon = { PicIcon(branchPic(t.branch), stageColor(t.stage), size = 32.dp) },
             title = { Text(t.label) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Stand heute: ${t.stage.label}", style = MaterialTheme.typography.labelMedium, color = stageColor(t.stage))
                     Text(t.effect, style = MaterialTheme.typography.bodyMedium)
-                    Text(t.today, style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+                    Why(t.today, style = MaterialTheme.typography.bodySmall)
                     if (!state.has(t)) {
                         Text("${Texts.mio(t.costMio)}, ${t.months} Monate" + if (t.stage == TechStage.RESEARCH) ". Rückschläge sind möglich." else "",
                             style = MaterialTheme.typography.bodyMedium)
@@ -156,7 +165,7 @@ private fun TechNode(state: GameState, t: Tech, modifier: Modifier, onClick: () 
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(8.dp).background(stageColor(t.stage), CircleShape))
+        PicIcon(branchPic(t.branch), stageColor(t.stage), size = 20.dp)
         Column(Modifier.alpha(if (reachable) 1f else 0.6f)) {
             Text(t.label, style = MaterialTheme.typography.labelSmall, color = Bp.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(

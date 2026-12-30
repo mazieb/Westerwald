@@ -1,5 +1,13 @@
 package io.github.mazieb.westerwald.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import io.github.mazieb.westerwald.game.Tech
@@ -139,6 +147,7 @@ fun GameScreen(
     initialMenu: Menu? = null,
     initialSub: Int = 0,
     initialLayer: MapLayer? = null,
+    initialExplain: Boolean = false,
 ) {
     var landscape by rememberSaveable { mutableStateOf(true) }
     val world = landscape && map.terrain != null
@@ -148,6 +157,7 @@ fun GameScreen(
     var layer by remember { mutableStateOf(initialLayer) }
     val layerGrid = remember(state, map, layer) { layer?.let { MapLayers.grid(state, map, it) } }
     var gameMenu by remember { mutableStateOf(false) }
+    var explain by rememberSaveable { mutableStateOf(initialExplain) }
     // Der Sparplan rechnet das Netz viele Male durch, deshalb im Hintergrund und nur, wenn sich etwas Wichtiges ändert.
     val dispatcher = LocalPaintDispatcher.current
     val plan by produceState<SavingsPlan?>(null, state.month, state.plants, state.projects, state.budgetMio.toInt(), state.stations) {
@@ -158,7 +168,10 @@ fun GameScreen(
     val selectedStation = (selection as? Selection.OfStation)?.let { state.station(it.id) }
     var dismissedToast by remember { mutableIntStateOf(-1) }
     val toastMonth = report?.month ?: -1
-    LaunchedEffect(toastMonth) {
+    // Wer eine Meldung aufklappt, will sie in Ruhe lesen.
+    var heldToast by remember { mutableIntStateOf(-2) }
+    LaunchedEffect(toastMonth, heldToast) {
+        if (heldToast == toastMonth) return@LaunchedEffect
         delay(9000)
         dismissedToast = toastMonth
     }
@@ -183,6 +196,30 @@ fun GameScreen(
         if (gameMenu) gameMenu = false else if (menu != null) menu = null else onSelect(null)
     }
 
+    fun visit(who: Person) {
+        sub = 0
+        menu = when (who) {
+            Person.GRETA -> Menu.NETWORK
+            Person.BRUNO -> Menu.BUILD
+            Person.KLARA -> Menu.COSTS
+            Person.NILAY -> Menu.TECH
+            Person.OTTO -> Menu.POLITICS
+        }
+    }
+
+    /** Führt dorthin, wo sich der Hinweis lösen lässt. */
+    fun follow(a: Advice) {
+        val target = a.stationId?.let { Selection.OfStation(it) } ?: a.lineId?.let { Selection.OfLine(it) }
+        when {
+            a.bottlenecks -> visit(Person.GRETA)
+            a.savings -> { sub = 3; menu = Menu.COSTS }
+            a.kind == AdviceKind.FEE || a.kind == AdviceKind.MONEY -> { sub = 1; menu = Menu.COSTS }
+            a.kind == AdviceKind.AGING || target == null -> visit(speaker(a.kind))
+            else -> showOnMap(target)
+        }
+    }
+
+    CompositionLocalProvider(LocalExplain provides Explain(explain) { explain = !explain }) {
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // Ab Android 15 zeichnet die App unter Statusleiste und Navigationsleiste: Rand freihalten.
         Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -194,19 +231,14 @@ fun GameScreen(
                         MapView(state, map, report, selection, onSelect, focus = focus, jumpTo = jump, animate = menu == null, layer = layerGrid, landscape = world)
                         Column(
                             Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 30.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (map.terrain != null) Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = RoundedCornerShape(6.dp)) {
-                                Text(
-                                    if (world) "Zum Schaltplan" else "Zur Landschaft", style = MaterialTheme.typography.labelSmall, color = Bp.Accent,
-                                    modifier = Modifier.clickable { landscape = !landscape }.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
+                            if (map.terrain != null) MapButton(if (world) Pic.SCHEMATIC else Pic.HILLS, if (world) "Zum Schaltplan" else "Zur Landschaft") { landscape = !landscape }
                             LayerPicker(layerGrid) { layer = it }
                             MapLegend(state)
                         }
                         if (menu == null && report != null && dismissedToast != report.month) {
-                            NewsToasts(report.news, report.month, onDismiss = { dismissedToast = report.month }, modifier = Modifier.align(Alignment.TopCenter))
+                            NewsToasts(report.news, report.month, onDismiss = { dismissedToast = report.month }, onHold = { heldToast = report.month }, modifier = Modifier.align(Alignment.TopCenter))
                         }
                         Confetti(confettiKey)
                     }
@@ -218,18 +250,19 @@ fun GameScreen(
                         onBuildLine = { selectedStation?.let { request = BuildRequest(DialogKind.LINE, it.id) } },
                         onUpgrade = { selectedStation?.let { request = BuildRequest(DialogKind.UPGRADE, it.id) } },
                         onPlace = onPlace,
-                        onSelect = ::showOnMap,
-                        onBottlenecks = { sub = 0; menu = Menu.NETWORK },
                         plan = plan,
-                        onSavings = { sub = 3; menu = Menu.COSTS },
+                        onAdvice = ::follow,
+                        onVisit = ::visit,
                     )
                 }
                 if (menu != null) {
                     Surface(Modifier.fillMaxSize(), color = Bp.Background) {
-                        when (menu) {
+                        Column(Modifier.fillMaxSize()) {
+                        menu?.let { PageGuide(it, sub, state, report) }
+                        Box(Modifier.weight(1f)) { when (menu) {
                             Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace, onRule = onRule)
                             Menu.NETWORK -> Column(Modifier.fillMaxSize()) {
-                                SubTabs(listOf("Engpässe", "Analyse", "Zustand"), sub) { sub = it }
+                                SubTabs(listOf("Engpässe", "Analyse", "Zustand"), sub, { sub = it }, listOf(Pic.WARN, Pic.CHART, Pic.CHECK))
                                 Box(Modifier.weight(1f)) {
                                     if (sub == 0) BottleneckMenu(state, report, onPlace, onShow = ::showOnMap)
                                     else if (sub == 1) AnalysisMenu(state)
@@ -245,12 +278,13 @@ fun GameScreen(
                             Menu.TECH -> TechMenu(state, onResearch, onAutomation)
                             Menu.OPS -> OpsMenu(state, sub, { sub = it }, decide, onPlace)
                             null -> Unit
+                        } }
                         }
                     }
                 }
             }
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
-DayBar(
+                DayBar(
                     state, menu == Menu.OPS,
                     onOpen = { tab -> if (tab < 0 && menu == Menu.OPS) menu = null else { sub = max(0, tab); menu = Menu.OPS } },
                     onNextDay = onNextDay, onSkip = onSkip,
@@ -284,15 +318,13 @@ DayBar(
     if (showIntro && state.outcome == Outcome.RUNNING) {
         AlertDialog(
             onDismissRequest = onDismissIntro,
-            title = { Text(Texts.INTRO_TITLE) },
-            text = {
-                Text(
-                    Texts.intro(state.termMonths, Rules.REELECTION_TRUST.roundToInt()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Bp.Text,
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                )
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(Texts.INTRO_TITLE, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    HelpToggle()
+                }
             },
+            text = { Welcome(state) },
             confirmButton = { TextButton(onClick = onDismissIntro) { Text("Los geht's") } },
         )
     }
@@ -300,6 +332,7 @@ DayBar(
     if (state.outcome != Outcome.RUNNING && !gameMenu) {
         AlertDialog(
             onDismissRequest = {},
+            icon = { Face(Person.OTTO, if (state.outcome == Outcome.REELECTED) Mood.HAPPY else Mood.ALARMED, size = 96.dp) },
             title = { Text(Texts.outcomeTitle(state.outcome)) },
             text = { Text(Texts.outcomeText(state.outcome)) },
             confirmButton = {
@@ -309,34 +342,92 @@ DayBar(
             dismissButton = { TextButton(onClick = { gameMenu = true }) { Text("Spielmenü") } },
         )
     }
+    }
+}
+
+/** Quadratischer Knopf auf der Karte. */
+@Composable
+private fun MapButton(pic: Pic, label: String, tint: Color = Bp.TextDim, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Bp.Surface.copy(alpha = 0.88f)).clickable(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { PicIcon(pic, tint, size = 22.dp) }
+}
+
+/** Begrüßung: Das Team stellt sich vor. Die ganze Anleitung steht hinter dem Fragezeichen. */
+@Composable
+private fun Welcome(state: GameState) {
+    val goal = Rules.REELECTION_TRUST.roundToInt()
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Face(Person.OTTO, Mood.HAPPY, size = 72.dp)
+            Bubble(Person.OTTO, Say("Halte ${state.termMonths} Monate den Strom am Laufen! Mit $goal Punkten Vertrauen werden wir wiedergewählt."), Modifier.weight(1f))
+        }
+        (Person.entries - Person.OTTO).forEach { p ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Face(p, Mood.HAPPY, size = 48.dp)
+                Column {
+                    Text(p.first, style = MaterialTheme.typography.titleSmall, color = Bp.Text)
+                    Text(p.job, style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { PicIcon(Pic.HELP, Bp.Accent, size = 24.dp) }
+            Text("zeigt überall Erklärungen", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
+        }
+        Why(Texts.intro(state.termMonths, goal), style = MaterialTheme.typography.bodySmall, color = Bp.Text)
+    }
 }
 
 @Composable
 private fun StatusBar(state: GameState, onMenu: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val color = if (state.budgetMio < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                PicIcon(Pic.COIN, if (state.budgetMio < 0) color else Pop.Sun, size = 24.dp, label = "Kontostand")
                 Text(
-                    "Kontostand: ${Texts.mio(state.budgetMio)}",
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (state.budgetMio < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
+                    Texts.mio(state.budgetMio), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
-                Text(
-                    "☰ Menü", style = MaterialTheme.typography.labelMedium, color = Bp.Accent,
-                    modifier = Modifier.clickable(onClick = onMenu).background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                val left = (state.termMonths - state.month).coerceAtLeast(0)
+                PicIcon(Pic.HOURGLASS, Bp.TextDim, size = 18.dp, label = "Monate bis zur Wahl")
+                Text("$left", style = MaterialTheme.typography.bodyMedium, color = Bp.TextDim, modifier = Modifier.padding(start = 4.dp))
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onMenu).semantics { contentDescription = "Spielmenü" }, contentAlignment = Alignment.Center) {
+                    PicIcon(Pic.MENU, Bp.Accent, size = 24.dp)
+                }
             }
-            val left = (state.termMonths - state.month).coerceAtLeast(0)
-            Text(
-                (if (state.round > 1) "Runde ${state.round} · " else "") + "${Texts.date(state.month)} · ${Workdays.label(state.ops.day)} · noch $left Monate",
-                style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
-            )
-            Spacer(Modifier.padding(top = 2.dp))
-            Meter("Vertrauen", state.mayorTrust, trustColor(state.mayorTrust), "/${Rules.REELECTION_TRUST.roundToInt()}")
+            Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Face(Person.OTTO, mayorMood(state), size = 40.dp, ring = trustColor(state.mayorTrust))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        (if (state.round > 1) "Runde ${state.round} · " else "") + "${Texts.date(state.month)} · ${Workdays.label(state.ops.day)}",
+                        style = MaterialTheme.typography.bodySmall, color = Bp.TextDim, maxLines = 1,
+                    )
+                    TrustBar(state)
+                }
+            }
             KpiChips(state)
         }
+    }
+}
+
+/** Vertrauen des Bürgermeisters mit einer Marke bei der Wiederwahl. */
+@Composable
+private fun TrustBar(state: GameState) {
+    val goal = (Rules.REELECTION_TRUST / 100).toFloat()
+    val color = trustColor(state.mayorTrust)
+    Row(Modifier.fillMaxWidth().semantics { contentDescription = "Vertrauen" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.weight(1f).height(12.dp)) {
+            val h = 6.dp.toPx()
+            val y = (size.height - h) / 2
+            val r = CornerRadius(h / 2)
+            drawRoundRect(Bp.Background, Offset(0f, y), Size(size.width, h), r)
+            drawRoundRect(color, Offset(0f, y), Size(size.width * (state.mayorTrust / 100).toFloat().coerceIn(0.02f, 1f), h), r)
+            drawLine(Bp.Text, Offset(size.width * goal, 0f), Offset(size.width * goal, size.height), 2.dp.toPx())
+        }
+        Text("${state.mayorTrust.roundToInt()}", style = MaterialTheme.typography.bodyMedium, color = color, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -345,19 +436,19 @@ private fun KpiChips(state: GameState) {
     val m = state.metrics
     val co2 = m.co2ReductionPct.roundToInt()
     val angry = Society.angryTotal(state)
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Kpi(NewsIcon.LEAF, if (co2 >= 0) Pop.Green else Bp.Bad, (if (co2 > 0) "−" else if (co2 < 0) "+" else "") + "${kotlin.math.abs(co2)}% CO₂")
-        Kpi(NewsIcon.BOLT, Pop.Sun, "${(m.autarky * 100).roundToInt()}% eigen")
-        Kpi(NewsIcon.FACTORY, Pop.Industry, "${m.jobs} Jobs")
-        Kpi(NewsIcon.ANGRY, if (angry == 0) Bp.TextDim else if (angry <= 4) Bp.Warn else Pop.Angry, "$angry")
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Kpi(NewsIcon.LEAF, if (co2 >= 0) Pop.Green else Bp.Bad, (if (co2 > 0) "−" else if (co2 < 0) "+" else "") + "${kotlin.math.abs(co2)} %", "CO₂ gegenüber Spielbeginn")
+        Kpi(NewsIcon.BOLT, Pop.Sun, "${(m.autarky * 100).roundToInt()} %", "Eigenversorgung")
+        Kpi(NewsIcon.FACTORY, Pop.Industry, "${m.jobs}", "Arbeitsplätze")
+        Kpi(NewsIcon.ANGRY, if (angry == 0) Bp.TextDim else if (angry <= 4) Bp.Warn else Pop.Angry, "$angry", "Wutbürger")
     }
 }
 
 @Composable
-private fun Kpi(icon: NewsIcon, tint: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        GlyphIcon(icon, tint, size = 14.dp)
-        Text(text, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+private fun Kpi(icon: NewsIcon, tint: Color, text: String, label: String) {
+    Row(Modifier.semantics(mergeDescendants = true) { contentDescription = label }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        GlyphIcon(icon, tint, size = 17.dp)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
     }
 }
 
@@ -365,19 +456,6 @@ private fun trustColor(trust: Double): Color = when {
     trust >= Rules.REELECTION_TRUST -> Bp.Ok
     trust >= Rules.REELECTION_TRUST - 15 -> Bp.Warn
     else -> Bp.Bad
-}
-
-@Composable
-private fun Meter(label: String, value: Double, color: Color, suffix: String = "") {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(end = 0.dp).heightIn(min = 20.dp))
-        LinearProgressIndicator(
-            progress = { (value / 100.0).toFloat().coerceIn(0f, 1f) },
-            color = color,
-            modifier = Modifier.weight(1f),
-        )
-        Text("${value.roundToInt()}$suffix", style = MaterialTheme.typography.bodySmall)
-    }
 }
 
 @Composable
@@ -389,12 +467,11 @@ private fun InfoPanel(
     onBuildLine: () -> Unit,
     onUpgrade: () -> Unit,
     onPlace: (BuildOrder) -> RejectReason?,
-    onSelect: (Selection) -> Unit,
-    onBottlenecks: () -> Unit,
     plan: SavingsPlan?,
-    onSavings: () -> Unit,
+    onAdvice: (Advice) -> Unit,
+    onVisit: (Person) -> Unit,
 ) {
-    val advice = remember(state, report, plan) { Advisor.advise(state, report, max = 2, plan = plan) }
+    val advice = remember(state, report, plan) { Advisor.advise(state, report, max = 99, plan = plan) }
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
         Column(
             modifier = Modifier
@@ -404,7 +481,7 @@ private fun InfoPanel(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            AdviceList(advice, onSelect, onBottlenecks, onSavings)
+            AdvisorTeam(state, report, advice, onAdvice, onVisit)
             SelectionInfo(state, report, selection, onBuildPlant, onBuildLine, onUpgrade, onPlace)
             if (report != null) MonthSummary(state, report)
         }
@@ -415,6 +492,7 @@ private fun InfoPanel(
 @Composable
 private fun LayerPicker(grid: LayerGrid?, onPick: (MapLayer?) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    if (grid == null && !open) return MapButton(Pic.LAYERS, "Ebenen") { open = true }
     Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = RoundedCornerShape(6.dp)) {
         if (open) Column(Modifier.padding(vertical = 4.dp)) {
             // Zwei Spalten, damit die Auswahl auch auf eine niedrige Karte passt.
@@ -431,8 +509,7 @@ private fun LayerPicker(grid: LayerGrid?, onPick: (MapLayer?) -> Unit) {
                 }
             }
         } else Column(Modifier.clickable { open = true }.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (grid == null) Text("Ebenen", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-            else {
+            if (grid != null) {
                 val l = grid.layer
                 val total = if (l == MapLayer.ENERGY) Texts.energy(grid.total * 1000) + " im Jahr" else Texts.power(grid.total.roundToInt())
                 Text("${l.label}: $total", style = MaterialTheme.typography.labelSmall, color = Bp.Text)
@@ -458,15 +535,14 @@ private fun LayerPicker(grid: LayerGrid?, onPick: (MapLayer?) -> Unit) {
 private fun MapLegend(state: GameState, modifier: Modifier = Modifier) {
     // Eingeklappt nur ein kleiner Knopf, damit die Karte frei bleibt.
     var open by remember { mutableStateOf(false) }
+    if (!open) return MapButton(Pic.LEGEND, "Legende") { open = true }
     Surface(
-        modifier = modifier.clickable { open = !open },
+        modifier = modifier.clickable { open = false },
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         shape = RoundedCornerShape(6.dp),
     ) {
-        if (!open) {
-            Text("Legende", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-        } else Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("Legende schließen ✕", style = MaterialTheme.typography.labelSmall, color = Bp.Accent, modifier = Modifier.padding(vertical = 4.dp))
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            PicIcon(Pic.CROSS, Bp.Accent, Modifier.padding(vertical = 4.dp), size = 16.dp, label = "Legende schließen")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Bp.Hv, Voltage.HV.label, line = true)
                 LegendItem(Bp.Mv, Voltage.MV.label, line = true)
@@ -478,7 +554,12 @@ private fun MapLegend(state: GameState, modifier: Modifier = Modifier) {
                 LegendItem(utilizationColor(1.0), "voll", line = true)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                PlantType.entries.filter { GameEngine.unlocked(state, it) }.forEach { LegendItem(plantColor(it), "${it.letter} ${shortName(it)}") }
+                PlantType.entries.filter { GameEngine.unlocked(state, it) }.forEach { t ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PicIcon(Pic.of(t), plantColor(t), size = 14.dp)
+                        Text(shortName(t), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+                    }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LegendItem(Pop.Housing, "Wohnen")
@@ -520,6 +601,7 @@ private fun LegendItem(color: Color, label: String, line: Boolean = false) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SelectionInfo(
     state: GameState,
@@ -540,27 +622,22 @@ private fun SelectionInfo(
                 StationKind.SUBSTATION -> "${Voltage.HV.label} / ${Voltage.MV.label}"
                 StationKind.SECONDARY -> "${Voltage.MV.label} / ${Voltage.LV.label}"
             }
-            Text(st.name, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${st.kind.label} $voltages · Trafo ${Texts.power(st.transformerKw)}" +
-                    (trafoUtil?.let { " (${Texts.percent(it)} ausgelastet)" } ?: "") +
-                    if (st.outageMonthsLeft > 0) " · defekt" else "",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (st.kind == StationKind.SECONDARY) {
-                val residents = (state.residents[st.id] ?: 0.0).roundToInt()
-                Text(
-                    "ca. $residents Einwohner · Stimmung ${(state.mood[st.id] ?: 0.0).roundToInt()}" +
-                        (sr?.let { " · Bedarf ${Texts.power(it.demandKw)}, geliefert ${Texts.power(it.servedKw)}" } ?: ""),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PicIcon(if (st.kind == StationKind.INFEED) Pic.GRID else Pic.SCHEMATIC, if (st.outageMonthsLeft > 0) Bp.Bad else Bp.Accent, size = 20.dp)
+                Text(st.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (trafoUtil != null) Text(Texts.percent(trafoUtil), style = MaterialTheme.typography.titleSmall, color = healthOf(trafoUtil, st.outageMonthsLeft > 0).color)
             }
-            if (st.kind == StationKind.SECONDARY) {
-                fun kw(t: Trend) = Texts.power((state.trendKw[t]?.get(st.id) ?: 0.0).roundToInt())
-                Text(
-                    "Dach-PV ${kw(Trend.PV)} · Wärmepumpen ${kw(Trend.HEAT_PUMP)} · E-Autos ${kw(Trend.WALLBOX)} · Speicher ${kw(Trend.HOME_STORAGE)}",
-                    style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
-                )
+            Why("${st.kind.label} $voltages")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Fact(Pic.SCHEMATIC, Texts.power(st.transformerKw), "Trafo")
+                if (st.kind == StationKind.SECONDARY) {
+                    fun kw(t: Trend) = Texts.power((state.trendKw[t]?.get(st.id) ?: 0.0).roundToInt())
+                    val mood = (state.mood[st.id] ?: 0.0).roundToInt()
+                    Fact(Pic.PEOPLE, "${(state.residents[st.id] ?: 0.0).roundToInt()}", "Einwohner")
+                    Fact(Pic.MEGAPHONE, "$mood", "Stimmung", color = if (mood >= 60) Bp.Ok else if (mood >= 40) Bp.Warn else Bp.Bad)
+                    if (sr != null) Fact(Pic.BOLT, "${Texts.power(sr.servedKw)} / ${Texts.power(sr.demandKw)}", "Geliefert und gebraucht", color = if (sr.servedKw < sr.demandKw) Bp.Bad else Bp.Text)
+                    listOf(Trend.PV, Trend.HEAT_PUMP, Trend.WALLBOX, Trend.HOME_STORAGE).forEach { Fact(Pic.of(it), kw(it), it.label) }
+                }
             }
             if (st.estimated) Text("Lage und Daten geschätzt", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             if (st.outageMonthsLeft > 0) {
@@ -572,17 +649,17 @@ private fun SelectionInfo(
             val plants = state.plants.filter { it.stationId == st.id }
             if (plants.isNotEmpty()) {
                 plants.forEach { p ->
-                    Text("${p.type.label} ${Texts.power(p.capacityKw)}" + if (st.kind == StationKind.INFEED) " ${Texts.at(state, st.id, p.type)}" else "", style = MaterialTheme.typography.bodySmall)
+                    PlantName(p, if (st.kind == StationKind.INFEED) " ${Texts.at(state, st.id, p.type)}" else "")
                     PlantUsage(state, report, p)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val canPlant = PlantType.entries.any { Placement.plantRange(it, st.kind) != null }
                 if (canPlant) OutlinedButton(onClick = onBuildPlant, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(if (st.kind == StationKind.INFEED) "Fernkraftwerk" else "Kraftwerk", maxLines = 1, softWrap = false)
+                    PicIcon(Pic.PLANT, Bp.Accent, Modifier.padding(end = 6.dp), size = 18.dp); Text(if (st.kind == StationKind.INFEED) "Fern" else "Werk", maxLines = 1, softWrap = false)
                 }
-                if (st.kind != StationKind.INFEED) OutlinedButton(onClick = onBuildLine, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Leitung", maxLines = 1, softWrap = false) }
-                OutlinedButton(onClick = onUpgrade, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Trafo", maxLines = 1, softWrap = false) }
+                if (st.kind != StationKind.INFEED) OutlinedButton(onClick = onBuildLine, contentPadding = PaddingValues(horizontal = 12.dp)) { PicIcon(Pic.GRID, Bp.Accent, Modifier.padding(end = 6.dp), size = 18.dp); Text("Leitung", maxLines = 1, softWrap = false) }
+                OutlinedButton(onClick = onUpgrade, contentPadding = PaddingValues(horizontal = 12.dp)) { PicIcon(Pic.SCHEMATIC, Bp.Accent, Modifier.padding(end = 6.dp), size = 18.dp); Text("Trafo", maxLines = 1, softWrap = false) }
             }
         }
         is Selection.OfSettlement -> {
@@ -591,13 +668,13 @@ private fun SelectionInfo(
                 GlyphIcon(Pop.glyph(se.kind), Pop.of(se.kind), size = 22.dp)
                 Text(se.name, style = MaterialTheme.typography.titleMedium)
             }
-            Text(
-                "${se.kind.label} seit ${Texts.date(se.monthBuilt)} · Last ${Texts.power(se.loadKw.roundToInt())}" +
-                    (if (se.jobs > 0) " · ${se.jobs} Arbeitsplätze" else "") +
-                    (if (se.residents > 0) " · ${se.residents} Einwohner" else ""),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
+            Why("${se.kind.label} seit ${Texts.date(se.monthBuilt)}")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Fact(Pic.BOLT, Texts.power(se.loadKw.roundToInt()), "Last")
+                if (se.jobs > 0) Fact(Pic.PLANT, "${se.jobs}", "Arbeitsplätze")
+                if (se.residents > 0) Fact(Pic.PEOPLE, "${se.residents}", "Einwohner")
+            }
+            Why(
                 "Angeschlossen an ${state.station(se.stationId)?.name ?: se.stationId}. Angesiedelt, ${se.reason}.",
                 style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
             )
@@ -608,16 +685,16 @@ private fun SelectionInfo(
             val to = state.station(line.to)?.name ?: line.to
             val util = report?.lineUtilization?.get(line.id)
             Text("Leitung $from – $to", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${line.voltage.label} · ${Texts.power(line.capacityKw)} · ${Texts.distance(line.lengthM)}" +
-                    (util?.let { " · Auslastung ${Texts.percent(it)}" } ?: "") +
-                    (if (line.outageMonthsLeft > 0) " · defekt" else ""),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Fact(Pic.GRID, line.voltage.label, "Spannung")
+                Fact(Pic.BOLT, Texts.power(line.capacityKw), "Leistung")
+                Fact(Pic.PIN, Texts.distance(line.lengthM), "Länge")
+                if (util != null) Fact(Pic.CHART, Texts.percent(util), "Auslastung", color = healthOf(util, line.outageMonthsLeft > 0).color)
+            }
             if (line.outageMonthsLeft > 0) RepairButton(state, BuildOrder.RepairLine(line.id), "Leitung reparieren", onPlace)
             else LineUpgradeButtons(state, line, onPlace)
         }
-        null -> Text(
+        null -> Why(
             "Tippe auf eine Station, Leitung oder Ansiedlung. Zoome mit zwei Fingern: weit weg siehst du das 110-kV-Netz, nah dran Straßen und Häuser.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -635,6 +712,7 @@ private fun RepairButton(state: GameState, order: BuildOrder, label: String, onP
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = Bp.Warn, contentColor = Color(0xFF1A1200)),
     ) {
+        PicIcon(Pic.WRENCH, Color(0xFF1A1200), Modifier.padding(end = 8.dp), size = 18.dp)
         Text(
             when {
                 running -> "$label: wird repariert …"
@@ -647,50 +725,27 @@ private fun RepairButton(state: GameState, order: BuildOrder, label: String, onP
 }
 
 @Composable
-private fun AdviceList(advice: List<Advice>, onSelect: (Selection) -> Unit, onBottlenecks: () -> Unit, onSavings: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("BERATER", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-        advice.forEach { a ->
-            val color = when (a.kind) {
-                AdviceKind.REPAIR, AdviceKind.BLACKOUT -> Bp.Bad
-                AdviceKind.OVERLOAD, AdviceKind.AGING, AdviceKind.FEE, AdviceKind.MONEY, AdviceKind.ANGER -> Bp.Warn
-                AdviceKind.OK, AdviceKind.SAVING -> Bp.Ok
-            }
-            val target = a.stationId?.let { Selection.OfStation(it) } ?: a.lineId?.let { Selection.OfLine(it) }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Bp.SurfaceHigh, RoundedCornerShape(6.dp))
-                    .let { if (a.bottlenecks) it.clickable(onClick = onBottlenecks) else if (a.savings) it.clickable(onClick = onSavings) else if (target != null) it.clickable { onSelect(target) } else it }
-                    .padding(6.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.padding(top = 4.dp).size(8.dp).background(color, RoundedCornerShape(4.dp)))
-                Text(a.text, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
-@Composable
 private fun MonthSummary(state: GameState, report: MonthReport) {
     val net = report.netMio
-    Text(
-        "Letzter Monat: ${Texts.mio(net)} · geliefert ${Texts.power(report.servedKw)} von ${Texts.power(report.demandKw)}",
-        style = MaterialTheme.typography.bodySmall,
-        color = if (net < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-    )
-    Text(
-        "davon Zukauf Überlandnetz ${Texts.power(report.importKw)}, eigene Kraftwerke ${Texts.power(report.localKw)}",
-        style = MaterialTheme.typography.bodySmall,
-        color = Bp.TextDim,
-    )
-    val events = report.events.sortedBy { priority(it) }
-    events.take(3).forEach {
-        Text("• " + Texts.describe(it, state), style = MaterialTheme.typography.bodySmall)
+    Why("Letzter Monat")
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Fact(Pic.COIN, (if (net > 0) "+" else "") + Texts.money(net), "Ergebnis im letzten Monat", color = if (net < 0) Bp.Bad else Bp.Ok)
+        Fact(Pic.BOLT, "${Texts.power(report.servedKw)} / ${Texts.power(report.demandKw)}", "Geliefert und gebraucht", color = if (report.servedKw < report.demandKw) Bp.Bad else Bp.Text)
+        Fact(Pic.GRID, Texts.power(report.importKw), "Zukauf aus dem Überlandnetz")
     }
-    if (events.size > 3) Text("… und ${events.size - 3} weitere", style = MaterialTheme.typography.bodySmall)
+    // Ausfälle und Engpässe melden schon die Berater.
+    val events = report.events.filter { it is GameEvent.ProjectFinished || it is GameEvent.FeeProtest || it is GameEvent.PollutionProtest || it is GameEvent.MayorWarning }.sortedBy { priority(it) }
+    events.take(2).forEach {
+        val (pic, tint) = when (it) {
+            is GameEvent.ProjectFinished -> Pic.CHECK to Bp.Ok
+            else -> Pic.MEGAPHONE to Bp.Warn
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PicIcon(pic, tint, size = 15.dp)
+            Text(Texts.describe(it, state), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (events.size > 2) Why("… und ${events.size - 2} weitere")
 }
 
 private fun priority(e: GameEvent): Int = when (e) {

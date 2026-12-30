@@ -1,5 +1,14 @@
 package io.github.mazieb.westerwald.ui
 
+import io.github.mazieb.westerwald.game.Ground
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,7 +63,7 @@ private fun matters(p: DayPlan) = abs(p.gapKw) > 0.03 * p.loadKw
 
 private fun gapText(p: DayPlan) = when {
     !matters(p) -> "Strom reicht"
-    p.gapKw > 0 -> "${Texts.power(p.gapKw)} fehlen noch"
+    p.gapKw > 0 -> "${Texts.power(p.gapKw)} fehlen"
     else -> "${Texts.power(-p.gapKw)} zu viel"
 }
 
@@ -66,19 +75,25 @@ internal fun DayBar(state: GameState, open: Boolean, onOpen: (Int) -> Unit, onNe
     val top = notes.firstOrNull { it.warn } ?: notes.firstOrNull()
     val tight = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            "${Workdays.label(state.ops.day)}: ${gapText(plan)} · Börse ${plan.priceEur} €",
-            style = MaterialTheme.typography.labelMedium, color = if (matters(plan)) Bp.Warn else Bp.Ok, maxLines = 1,
-            modifier = Modifier.fillMaxWidth().clickable { onOpen(0) },
-        )
+        val c = if (matters(plan)) Bp.Warn else Bp.Ok
+        Row(Modifier.fillMaxWidth().clickable { onOpen(0) }.padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Fact(if (matters(plan)) Pic.WARN else Pic.CHECK, gapText(plan), "Plan für ${Workdays.label(state.ops.day)}", color = c, tint = c)
+            Fact(Pic.COIN, "${plan.priceEur} €/MWh", "Börsenpreis", color = Bp.TextDim)
+        }
         if (top != null) Text(
             top.text, style = MaterialTheme.typography.labelSmall, color = if (top.warn) Bp.Warn else Bp.TextDim, maxLines = 2,
             modifier = Modifier.fillMaxWidth().clickable { onOpen(if ("Trupp" in top.text) 3 else 0) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton({ onOpen(-1) }, Modifier.weight(1f), contentPadding = tight) { Text(if (open) "Schließen" else "Betrieb", maxLines = 1, softWrap = false) }
-            Button(onNextDay, Modifier.weight(1.35f), contentPadding = tight) { Text("Nächster Tag", maxLines = 1, softWrap = false) }
-            OutlinedButton(onSkip, Modifier.weight(1.05f), contentPadding = tight) { Text("Vorspulen", maxLines = 1, softWrap = false) }
+            OutlinedButton({ onOpen(-1) }, Modifier.weight(1.1f), contentPadding = tight) {
+                PicIcon(if (open) Pic.CROSS else Pic.CONTROL, Bp.Accent, Modifier.padding(end = 6.dp), size = 20.dp)
+                Text(if (open) "Zu" else "Betrieb", maxLines = 1, softWrap = false)
+            }
+            Button(onNextDay, Modifier.weight(1.5f), contentPadding = tight) {
+                PicIcon(Pic.PLAY, Bp.Background, Modifier.padding(end = 6.dp), size = 16.dp)
+                Text("Nächster Tag", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(onSkip, Modifier.weight(0.6f).semantics { contentDescription = "Vorspulen" }, contentPadding = tight) { PicIcon(Pic.FAST, Bp.Accent, size = 22.dp) }
         }
     }
 }
@@ -86,7 +101,7 @@ internal fun DayBar(state: GameState, open: Boolean, onOpen: (Int) -> Unit, onNe
 /** Tagesgeschäft: Handel, Kraftwerke, Speicher und Personal. */
 @Composable
 internal fun OpsMenu(state: GameState, sub: Int, onSub: (Int) -> Unit, decide: Decide, onPlace: (BuildOrder) -> RejectReason?) = Column(Modifier.fillMaxSize()) {
-    SubTabs(listOf("Handel", "Werke", "Speicher", "Personal"), sub, onSub)
+    SubTabs(listOf("Handel", "Werke", "Speicher", "Personal"), sub, onSub, listOf(Pic.TRADE, Pic.PLANT, Pic.BATTERY, Pic.HELMET))
     val plan = remember(state) { Workdays.plan(state) }
     Box(Modifier.weight(1f)) {
         key(sub) {
@@ -103,27 +118,30 @@ internal fun OpsMenu(state: GameState, sub: Int, onSub: (Int) -> Unit, decide: D
 }
 
 @Composable
-private fun Line(label: String, value: String, color: Color = Bp.Text, bold: Boolean = false) = Row(Modifier.fillMaxWidth()) {
+private fun Line(label: String, value: String, color: Color = Bp.Text, bold: Boolean = false, pic: Pic? = null) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (pic != null) PicIcon(pic, Bp.TextDim, Modifier.padding(end = 8.dp), size = 17.dp)
     val w = if (bold) FontWeight.Bold else FontWeight.Normal
     Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = w, modifier = Modifier.weight(1f))
     Text(value, style = MaterialTheme.typography.bodySmall, color = color, fontWeight = w)
 }
 
+/** Erklärungen stehen hinter dem Fragezeichen, Warnungen (mit Farbe) sind immer zu sehen. */
 @Composable
-private fun Hint(text: String, color: Color = Bp.TextDim) = Text(text, style = MaterialTheme.typography.labelSmall, color = color)
+private fun Hint(text: String, color: Color? = null) =
+    if (color == null) Why(text) else Text(text, style = MaterialTheme.typography.labelSmall, color = color)
 
 private fun power(kw: Double) = (if (kw < -0.5) "−" else "") + Texts.power(abs(kw))
 
 @Composable
 private fun BalanceCard(state: GameState, p: DayPlan) = Card {
     Text("Plan für ${Workdays.label(state.ops.day)}", style = MaterialTheme.typography.titleSmall)
-    Line("Verbrauch", power(p.loadKw))
-    Line("Wind, Sonne und Wasser", power(p.renewKw))
-    if (state.plants.any { Workdays.controllable(it.type) }) Line("Kraftwerke nach Fahrplan", power(p.plantKw))
-    if (state.plants.any { it.type.isStorage }) Line(if (p.storageKw < 0) "Speicher laden" else "Speicher", power(p.storageKw))
-    if (p.blockKw != 0.0) Line("Wochenblock", power(p.blockKw))
-    if (p.dayAheadKw != 0.0) Line(if (p.dayAheadKw > 0) "Für den Tag gekauft" else "Für den Tag verkauft", power(p.dayAheadKw))
-    Line(if (p.gapKw >= 0 || !matters(p)) "Fehlt noch" else "Zu viel", if (matters(p)) power(abs(p.gapKw)) else "nichts", if (matters(p)) Bp.Warn else Bp.Ok, bold = true)
+    Line("Verbrauch", power(p.loadKw), pic = Pic.HOUSE)
+    Line("Wind und Sonne", power(p.renewKw), pic = Pic.WIND)
+    if (state.plants.any { Workdays.controllable(it.type) }) Line("Kraftwerke", power(p.plantKw), pic = Pic.PLANT)
+    if (state.plants.any { it.type.isStorage }) Line(if (p.storageKw < 0) "Speicher laden" else "Speicher", power(p.storageKw), pic = Pic.BATTERY)
+    if (p.blockKw != 0.0) Line("Wochenblock", power(p.blockKw), pic = Pic.CONTRACT)
+    if (p.dayAheadKw != 0.0) Line(if (p.dayAheadKw > 0) "Gekauft" else "Verkauft", power(p.dayAheadKw), pic = Pic.TRADE)
+    Line(if (p.gapKw >= 0 || !matters(p)) "Fehlt noch" else "Zu viel", if (matters(p)) power(abs(p.gapKw)) else "nichts", if (matters(p)) Bp.Warn else Bp.Ok, bold = true, pic = if (matters(p)) Pic.WARN else Pic.CHECK)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -132,7 +150,7 @@ private fun TradePanel(state: GameState, p: DayPlan, decide: Decide) {
     BalanceCard(state, p)
     val price = p.priceEur
     Card {
-        Text("Tageshandel: $price €/MWh", style = MaterialTheme.typography.titleSmall)
+        Text("Morgen: $price €/MWh", style = MaterialTheme.typography.titleSmall)
         Hint("Was am Ende fehlt, kostet ${(price * Workdays.SHORT_FACTOR).roundToInt()} €. Was übrig bleibt, bringt nur ${(price * Workdays.LONG_FACTOR).roundToInt()} €. Vorab verkaufter Strom bringt ${(price * Workdays.SELL_FACTOR).roundToInt()} €.")
         if (p.importRoomKw < 1) Hint("Das Überlandnetz ist gestört, es gibt keinen Handel.", Bp.Warn)
         else {
@@ -151,7 +169,7 @@ private fun TradePanel(state: GameState, p: DayPlan, decide: Decide) {
     val gap = remember(state) { Workdays.nextWeekGapKw(state) }
     val block = remember(state) { Workdays.blockPrice(state) }
     Card {
-        Text("Block für nächste Woche: $block €/MWh", style = MaterialTheme.typography.titleSmall)
+        Text("Nächste Woche: $block €/MWh", style = MaterialTheme.typography.titleSmall)
         Hint("Gleich viel Strom für alle fünf Tage, zum heute festen Preis. Er schützt vor teuren Tagen. Voraussichtlich fehlen nächste Woche im Schnitt noch ${Texts.power(max(0.0, gap))}.")
         val bought = state.ops.blocks.filter { it.week == Workdays.nextWeek(state) }
         if (bought.isNotEmpty()) Line("Schon gekauft", "${Texts.power(bought.sumOf { it.kw })}, im Schnitt ${(bought.sumOf { it.kw * it.eur } / bought.sumOf { it.kw }).roundToInt()} €")
@@ -168,8 +186,8 @@ private fun TradePanel(state: GameState, p: DayPlan, decide: Decide) {
         days.forEach { d ->
             Row(Modifier.fillMaxWidth()) {
                 Text(Workdays.WEEKDAYS[d.day % Workdays.WEEK], style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(0.5f))
-                Text("Wind ${strength(d.weather.wind)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1.7f), maxLines = 1)
-                Text("Sonne ${strength(d.weather.sun)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1.8f), maxLines = 1)
+                Fact(Pic.WIND, strength(d.weather.wind), "Wind", modifier = Modifier.weight(1f))
+                Fact(Pic.SUN, strength(d.weather.sun), "Sonne", modifier = Modifier.weight(1f))
                 Text("${d.priceEur} €", style = MaterialTheme.typography.bodySmall, color = if (d.priceEur >= 1.2 * usual) Bp.Warn else if (d.priceEur <= 0.85 * usual) Bp.Ok else Bp.Text)
             }
         }
@@ -178,12 +196,12 @@ private fun TradePanel(state: GameState, p: DayPlan, decide: Decide) {
     state.ops.last?.let { r ->
         SectionTitle("Letzter Tag (${Workdays.label(r.day)})")
         Card {
-            Line("Handel", Texts.money(-r.tradeMio))
-            if (r.fuelMio > 0) Line("Brennstoff, CO₂ und Anfahren", Texts.money(-r.fuelMio))
-            if (abs(r.storageMio) > 0.00005) Line("Speicher", Texts.money(r.storageMio))
-            Line("Löhne", Texts.money(-r.staffMio))
-            Line("Ungeplant ${if (r.imbalanceKw >= 0) "nachgekauft" else "abgegeben"}: ${Texts.power(abs(r.imbalanceKw))}", "Aufpreis ${Texts.money(r.balancingMio)}")
-            Line("Vorteil deiner Planung", Texts.money(r.advantageMio), if (r.advantageMio >= 0) Bp.Ok else Bp.Warn, bold = true)
+            Line("Handel", Texts.money(-r.tradeMio), pic = Pic.TRADE)
+            if (r.fuelMio > 0) Line("Brennstoff und CO₂", Texts.money(-r.fuelMio), pic = Pic.FLAME)
+            if (abs(r.storageMio) > 0.00005) Line("Speicher", Texts.money(r.storageMio), pic = Pic.BATTERY)
+            Line("Löhne", Texts.money(-r.staffMio), pic = Pic.HELMET)
+            Line("Ungeplant ${Texts.power(abs(r.imbalanceKw))}", Texts.money(-r.balancingMio), pic = Pic.WARN)
+            Line("Vorteil deiner Planung", Texts.money(r.advantageMio), if (r.advantageMio >= 0) Bp.Ok else Bp.Warn, bold = true, pic = Pic.CHART)
             Hint("Verglichen mit einem Betrieb, der nichts vorab kauft und Kraftwerke nur nach dem Tagespreis laufen lässt. Im laufenden Monat zusammen: ${Texts.money(state.ops.advantageMio)}. Das Geld aus den Verträgen kommt am Monatsende.")
             r.notes.forEach { Text("• ${it.text}", style = MaterialTheme.typography.bodySmall, color = if (it.warn) Bp.Warn else Bp.Text) }
         }
@@ -193,9 +211,15 @@ private fun TradePanel(state: GameState, p: DayPlan, decide: Decide) {
 
 private fun strength(f: Double) = "${(f * 20).roundToInt() * 5} %"
 
+private fun modePic(m: StorageMode) = when (m) {
+    StorageMode.CYCLE -> Pic.TRADE
+    StorageMode.CHARGE -> Pic.SAVING
+    StorageMode.HOLD -> Pic.PAUSE
+    StorageMode.DISCHARGE -> Pic.UP
+}
+
 @Composable
-private fun PlantTitle(state: GameState, p: Plant) =
-    Text("${p.type.label} ${Texts.power(p.capacityKw)} ${Texts.at(state, p.stationId, p.type)}", style = MaterialTheme.typography.titleSmall)
+private fun PlantTitle(state: GameState, p: Plant) = PlantName(p, if (Ground.isFar(state, p.stationId)) " ${Texts.at(state, p.stationId, p.type)}" else "")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -203,7 +227,7 @@ private fun SchedulePanel(state: GameState, p: DayPlan, decide: Decide) {
     BalanceCard(state, p)
     val (own, weather) = state.plants.filter { !it.type.isStorage }.partition { Workdays.controllable(it.type) }
     SectionTitle("Fahrplan")
-    if (own.isEmpty()) Card { Hint("Du hast keine Kraftwerke, die sich hoch- und herunterfahren lassen. Kohle, Gas, Biogas und Geothermie baust du im Menü Bauen.") }
+    if (own.isEmpty()) Card { Hint("Du hast keine Kraftwerke zum Hoch- und Herunterfahren.", Bp.TextDim) }
     own.forEach { x ->
         Card {
             PlantTitle(state, x)
@@ -215,8 +239,8 @@ private fun SchedulePanel(state: GameState, p: DayPlan, decide: Decide) {
                     FilterChip(level == l, { decide { Workdays.setLevel(it, x.id, l) } }, label = { Text(name, maxLines = 1) })
                 }
             }
-            Line("Läuft mit", Texts.power(Workdays.possibleKw(state, x, p.weather) * level))
-            Line("Kosten je MWh", "$cost € (Börse ${p.priceEur} €)", if (cost <= p.priceEur) Bp.Ok else Bp.Warn)
+            Line("Leistung", Texts.power(Workdays.possibleKw(state, x, p.weather) * level), pic = Pic.BOLT)
+            Line("Kosten je MWh", "$cost €, Börse ${p.priceEur} €", if (cost <= p.priceEur) Bp.Ok else Bp.Warn, pic = Pic.COIN)
             if (x.id !in state.ops.running) Hint("Anfahren kostet ${Texts.money(Workdays.startEur(x) / 1e6)}. Ständiges An und Aus wird teuer.")
         }
     }
@@ -231,9 +255,9 @@ private fun SchedulePanel(state: GameState, p: DayPlan, decide: Decide) {
 @Composable
 private fun StoragePanel(state: GameState, p: DayPlan, decide: Decide) {
     BalanceCard(state, p)
-    Card { Line("Börse heute", "${p.priceEur} €/MWh"); Line("Üblich", "${Economy.importPrice(state)} €/MWh") }
+    Card { Line("Börse", "${p.priceEur} €/MWh, üblich ${Economy.importPrice(state)} €", if (p.priceEur > Economy.importPrice(state)) Bp.Warn else Bp.Ok, pic = Pic.COIN) }
     val list = state.plants.filter { it.type.isStorage }
-    if (list.isEmpty()) Card { Hint("Du hast noch keinen Speicher. Batterien und Pumpspeicher baust du im Menü Bauen. Private Heimspeicher steuern sich selbst.") }
+    if (list.isEmpty()) Card { Hint("Du hast noch keinen Speicher.", Bp.TextDim); Hint("Batterien und Pumpspeicher baust du im Menü Bauen. Private Heimspeicher steuern sich selbst.") }
     list.forEach { x ->
         val full = Workdays.capacityMwh(x)
         val now = Workdays.storedMwh(state, x)
@@ -244,7 +268,7 @@ private fun StoragePanel(state: GameState, p: DayPlan, decide: Decide) {
             Line("Füllstand", "${Texts.energy(now * 1000)} von ${Texts.energy(full * 1000)}")
             LinearProgressIndicator({ if (full <= 0) 0f else (now / full).toFloat() }, Modifier.fillMaxWidth().height(6.dp), color = Bp.Accent, trackColor = Bp.Background)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StorageMode.entries.forEach { m -> FilterChip(mode == m, { decide { Workdays.setMode(it, x.id, m) } }, label = { Text(m.label, maxLines = 1) }) }
+                StorageMode.entries.forEach { m -> FilterChip(mode == m, { decide { Workdays.setMode(it, x.id, m) } }, label = { Text(m.label, maxLines = 1) }, leadingIcon = { PicIcon(modePic(m), if (mode == m) Bp.Accent else Bp.TextDim, size = 18.dp) }) }
             }
             Hint(mode.text)
             val kw = Workdays.storageKw(state, x)
@@ -262,7 +286,7 @@ private fun StoragePanel(state: GameState, p: DayPlan, decide: Decide) {
 @Composable
 private fun WearLine(label: String, wear: Double) {
     val c = if (wear > 75) Bp.Bad else if (wear > 55) Bp.Warn else Bp.Ok
-    Line(label, "${wear.roundToInt()} % · Ausfallrisiko × ${String.format(java.util.Locale.GERMANY, "%.1f", Workdays.wearFactor(wear))}", c)
+    Line(label, "${wear.roundToInt()} % · Risiko × ${String.format(java.util.Locale.GERMANY, "%.1f", Workdays.wearFactor(wear))}", c)
     LinearProgressIndicator({ (wear / 100).toFloat() }, Modifier.fillMaxWidth().height(5.dp), color = c, trackColor = Bp.Background)
 }
 
@@ -270,11 +294,11 @@ private fun WearLine(label: String, wear: Double) {
 private fun StaffPanel(state: GameState, decide: Decide, onPlace: (BuildOrder) -> RejectReason?) {
     val teams = state.ops.teams
     Card {
-        Text("${teams.size} Trupps mit je ${Workdays.teamSize(state)} Leuten", style = MaterialTheme.typography.titleSmall)
-        Line("Lohn je Trupp im Monat", Texts.money(Workdays.teamPayMio(state)))
+        Text("${teams.size} von ${Workdays.teamsNeeded(state)} nötigen Trupps", style = MaterialTheme.typography.titleSmall)
+        Line("Lohn je Trupp im Monat", Texts.money(Workdays.teamPayMio(state)), pic = Pic.COIN)
         WearLine("Verschleiß Netz", state.ops.gridWear)
         WearLine("Verschleiß Kraftwerke", state.ops.plantWear)
-        Hint("Dein Netz braucht ungefähr ${Workdays.teamsNeeded(state)} Trupps. Ohne Wartung steigt der Verschleiß jeden Tag.")
+        Hint("Ein Trupp hat ${Workdays.teamSize(state)} Leute. Ohne Wartung steigt der Verschleiß jeden Tag.")
         val room = teams.size < Workdays.maxTeams(state)
         OutlinedButton({ decide(Workdays::hire) }, Modifier.fillMaxWidth(), enabled = room && state.budgetMio >= Workdays.HIRE_MIO) {
             Text(if (room) "Trupp einstellen (${Texts.money(Workdays.HIRE_MIO)})" else "Mehr Trupps gibt es gerade nicht", maxLines = 1)
@@ -290,11 +314,11 @@ private fun StaffPanel(state: GameState, decide: Decide, onPlace: (BuildOrder) -
             val project = state.projects.firstOrNull { it.order == o }
             if (project == null) {
                 val cost = GameEngine.orderCost(state, o) ?: 0.0
-                Button({ onPlace(o) }, Modifier.fillMaxWidth(), enabled = GameEngine.canPayRepair(state, cost)) { Text("Reparatur beauftragen (${Texts.money(cost)})", maxLines = 1) }
+                Button({ onPlace(o) }, Modifier.fillMaxWidth(), enabled = GameEngine.canPayRepair(state, cost)) { PicIcon(Pic.WRENCH, Bp.Background, Modifier.padding(end = 8.dp), size = 18.dp); Text("Reparieren (${Texts.money(cost)})", maxLines = 1) }
             } else {
                 val busy = teams.filter { it.task == TeamTask.PROJECT && it.projectId == project.id }
                 if (busy.isEmpty()) {
-                    Hint("Material ist da, aber kein Trupp arbeitet daran. So dauert es bis zum Monatsende.", Bp.Warn)
+                    Hint("Kein Trupp da: dauert bis Monatsende.", Bp.Warn)
                     val free = teams.filter { it.sickDays == 0 && it.task != TeamTask.PROJECT }.minByOrNull { it.fatigue }
                     if (free != null) Button({ decide { Workdays.assign(it, free.id, TeamTask.PROJECT, project.id) } }, Modifier.fillMaxWidth()) { Text("${free.name} hinschicken", maxLines = 1) }
                 } else Hint("${busy.joinToString(" und ") { it.name }} arbeitet daran: ${((state.ops.work[project.id] ?: 0.0) / Workdays.REPAIR_WORK * 100).roundToInt()} % geschafft.", Bp.Accent)
@@ -306,35 +330,39 @@ private fun StaffPanel(state: GameState, decide: Decide, onPlace: (BuildOrder) -
     Hint("Aufgaben gelten, bis du sie änderst. Am Wochenende erholen sich alle etwas.")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TeamCard(state: GameState, t: Team, decide: Decide) = Card {
     var pick by remember { mutableStateOf(false) }
     var sure by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth()) {
         Text(t.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Text("Können ${(t.skill * 100).roundToInt()} %", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        Fact(Pic.STUDY, "${(t.skill * 100).roundToInt()} %", "Können")
     }
     val c = if (t.fatigue > Workdays.TIRED) Bp.Bad else if (t.fatigue > 50) Bp.Warn else Bp.Ok
     if (t.sickDays > 0) Hint("Krank, noch ${t.sickDays} ${if (t.sickDays == 1) "Tag" else "Tage"}.", Bp.Warn)
-    Line("Erschöpfung", "${t.fatigue.roundToInt()} %" + if (t.fatigue > Workdays.TIRED) ", schafft nur die Hälfte" else "", c)
+    Line("Erschöpfung", "${t.fatigue.roundToInt()} %" + if (t.fatigue > Workdays.TIRED) ", halbe Kraft" else "", c)
     LinearProgressIndicator({ (t.fatigue / 100).toFloat() }, Modifier.fillMaxWidth().height(5.dp), color = c, trackColor = Bp.Background)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TeamTask.entries.forEach { task ->
-            FilterChip(
-                t.task == task, { if (task == TeamTask.PROJECT) pick = !pick else { pick = false; decide { Workdays.assign(it, t.id, task) } } },
-                enabled = task != TeamTask.PROJECT || state.projects.isNotEmpty(), label = { Text(task.label, maxLines = 1) },
-            )
+            val on = t.task == task
+            val possible = task != TeamTask.PROJECT || state.projects.isNotEmpty()
+            Box(
+                Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) Bp.Accent else Bp.Surface)
+                    .selectable(on, enabled = possible, role = Role.RadioButton) { if (task == TeamTask.PROJECT) pick = !pick else { pick = false; decide { Workdays.assign(it, t.id, task) } } }
+                    .semantics { contentDescription = task.label },
+                contentAlignment = Alignment.Center,
+            ) { PicIcon(Pic.of(task), if (on) Bp.Background else if (possible) Bp.Text else Bp.Disabled, size = 22.dp) }
         }
     }
     if (pick) {
-        Hint("Auf welche Baustelle?")
+        Hint("Auf welche Baustelle?", Bp.Accent)
         state.projects.forEach { p ->
             FilterChip(t.task == TeamTask.PROJECT && t.projectId == p.id, { pick = false; decide { Workdays.assign(it, t.id, TeamTask.PROJECT, p.id) } }, label = { Text(Texts.projectName(p.order, state), maxLines = 1) })
         }
     }
     val site = state.projects.firstOrNull { it.id == t.projectId }?.takeIf { t.task == TeamTask.PROJECT }
-    Hint(if (site != null) "Arbeitet an: ${Texts.projectName(site.order, state)}" else t.task.text)
+    Text(if (site != null) Texts.projectName(site.order, state) else t.task.label, style = MaterialTheme.typography.bodySmall, color = Bp.Accent)
+    Hint(t.task.text)
     if (state.ops.teams.size > 1) {
         TextButton({ if (sure) decide { Workdays.dismiss(it, t.id) } else sure = true }) {
             Text(if (sure) "Wirklich entlassen? Abfindung ${Texts.money(Workdays.teamPayMio(state))}" else "Entlassen", maxLines = 1, color = if (sure) Bp.Bad else Bp.TextDim)
