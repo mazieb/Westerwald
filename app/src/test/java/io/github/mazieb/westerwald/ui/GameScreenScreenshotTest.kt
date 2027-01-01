@@ -312,6 +312,7 @@ class GameScreenScreenshotTest {
         capture("region_alps")
         composeRule.onNodeWithText("Heißes Wasser im Kalkstein", substring = true).performClick()
         composeRule.onNodeWithText("Verbund").performScrollTo().performClick()
+        composeRule.onNodeWithText("12 % billiger", substring = true).assertIsDisplayed()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_region_shared.png")
         composeRule.onNodeWithText("Anbieter").performClick()
         composeRule.onNodeWithContentDescription("Fester Preis", useUnmergedTree = true).performScrollTo().assertIsDisplayed()

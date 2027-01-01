@@ -172,7 +172,7 @@ private fun Country(state: GameState, filter: PlantType?, picked: Region?, onPic
             val color = if (!active) Bp.Disabled else if (fit != null) gradeColor(fit.grade) else plantColor(main)
             val n = mine[r]?.size ?: 0
             Box(
-                Modifier.offset(MAP_W * fx(r.lon) - MARK / 2, MAP_H * fy(r.lat) - MARK / 2).size(MARK).clip(CircleShape).clickable { onPick(r) }
+                Modifier.offset(MAP_W * fx(r.lon) - MARK / 2, MAP_H * fy(r.lat) - MARK / 2).size(MARK).clip(RoundedCornerShape(10.dp)).clickable { onPick(r) }
                     .semantics { contentDescription = "Region ${r.label}" + if (filter != null) ", ${if (active && fit != null) fit.grade.label else "geht hier nicht"}" else "" },
                 contentAlignment = Alignment.Center,
             ) {
