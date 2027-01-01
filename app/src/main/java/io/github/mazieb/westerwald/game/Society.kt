@@ -544,7 +544,7 @@ object Society {
                     val res = (houses * 2.6).roundToInt()
                     settlement = Settlement(id, kind, "Neubaugebiet ${site.street}", site.stationId, site.x, site.y,
                         houses * 2.5, 0, res, s.month, site.id, reason)
-                    headline = "Neues Wohngebiet an der ${site.street}"
+                    headline = "Neues Wohngebiet ${Places.at(site.street)}"
                     body = "$houses neue Häuser mit etwa $res Einwohnern entstehen, $reason. " +
                         "Rund ${(res * 0.45).roundToInt()} Berufstätige suchen Arbeit – gut für Gewerbe und Industrie."
                 }
@@ -553,7 +553,7 @@ object Society {
                     val kw = (tpl.kw * jitter).roundToInt()
                     val jobs = (tpl.jobs * jitter).roundToInt()
                     settlement = Settlement(id, kind, tpl.name, site.stationId, site.x, site.y, kw.toDouble(), jobs, 0, s.month, site.id, reason)
-                    headline = "${tpl.name} eröffnet an der ${site.street}"
+                    headline = "${tpl.name} eröffnet ${Places.at(site.street)}"
                     body = "${tpl.name} (${tpl.blurb}) siedelt sich an, $reason. $jobs neue Arbeitsplätze."
                 }
                 SettlementKind.INDUSTRY -> {
@@ -616,8 +616,25 @@ object Society {
         return got to news
     }
 
+    private fun regionNews(month: Int, o: BuildOrder.BuildPlant, region: Region): NewsItem {
+        val icon = when {
+            o.type.isWind -> NewsIcon.WIND
+            o.type == PlantType.SOLAR -> NewsIcon.SUN
+            o.type == PlantType.GAS || o.type == PlantType.COAL || o.type == PlantType.GEOTHERMAL -> NewsIcon.FLAME
+            o.type.isStorage -> NewsIcon.BOLT
+            else -> NewsIcon.LEAF
+        }
+        val who = when (o.deal) {
+            Deal.OWN -> "Die Anlage gehört dir."
+            Deal.SHARED -> "Dein Anteil am Kraftwerk der Stadtwerke."
+            Deal.SUPPLIER -> "Der Anbieter liefert ${Deals.CONTRACT_MONTHS / 12} Jahre lang für ${o.priceEur} € je MWh."
+        }
+        return NewsItem(month, icon, if (o.type == PlantType.COAL) NewsTone.WARN else NewsTone.GOOD, "Strom aus der Ferne: ${region.label}",
+            "${o.type.label} ${region.place}, ${o.capacityKw / 1000.0} MW. $who Der Strom kommt über das Überlandnetz zu dir.", big = true)
+    }
+
     fun projectNews(month: Int, order: BuildOrder): NewsItem? = when (order) {
-        is BuildOrder.BuildPlant -> when (order.type) {
+        is BuildOrder.BuildPlant -> if (order.region != null) regionNews(month, order, order.region) else when (order.type) {
             PlantType.SOLAR -> NewsItem(month, NewsIcon.SUN, NewsTone.GOOD, "Solaranlage ans Netz",
                 "${order.capacityKw} kW Solarstrom, ohne CO₂. Sie hilft im Sommer, im Winter kaum.")
             PlantType.WIND -> NewsItem(month, NewsIcon.WIND, NewsTone.GOOD, "Windrad dreht sich",
@@ -804,7 +821,7 @@ object Sites {
                     }
                 }
                 if (green) continue
-                out += Site(nextId++, x, y, st.id, bestName ?: "Ortsrand", prefers)
+                out += Site(nextId++, x, y, st.id, bestName ?: Places.EDGE, prefers)
                 got++
             }
         }

@@ -44,6 +44,7 @@ import io.github.mazieb.westerwald.game.MeritStep
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.Region
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.SavingStep
 import io.github.mazieb.westerwald.game.SavingsPlan
@@ -111,9 +112,9 @@ internal fun FleetUsage(state: GameState, report: MonthReport?) {
 
 /** Kosten je Megawattstunde einer Anlage, die gebaut werden soll. */
 @Composable
-internal fun PlantCostInfo(state: GameState, type: PlantType, kw: Int, buildMio: Double, stationId: String, replacing: Plant? = null) {
+internal fun PlantCostInfo(state: GameState, type: PlantType, kw: Int, buildMio: Double, stationId: String, replacing: Plant? = null, region: Region? = replacing?.region) {
     val c = Economy.marginalParts(state, type)
-    val site = Ground.newYield(state, type, stationId, kw, replacing)
+    val site = Ground.newYield(state, type, stationId, kw, replacing, region)
     val full = FullCost.perMwh(state, type, kw, buildMio, site)
     val energy = mwh(kw * FullCost.yearlyYield(state, type, site))
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -321,7 +322,7 @@ internal fun SavingsPanel(state: GameState, plan: SavingsPlan?, onRequest: (Buil
 private fun SavingCard(state: GameState, nr: Int, s: SavingStep, onRequest: (BuildRequest) -> Unit, onPlace: (BuildOrder) -> RejectReason?) = Card {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PicIcon(Pic.of(s.type), if (s.plantId == null) plantColor(s.type) else Bp.Disabled, size = 26.dp)
-        Text("$nr. ${s.type.label} ${Texts.power(s.capacityKw)}" + if (s.plantId == null && Ground.isFar(state, s.stationId)) " ${Texts.at(state, s.stationId, s.type)}" else "", style = MaterialTheme.typography.titleSmall)
+        Text("$nr. ${s.type.label} ${Texts.power(s.capacityKw)}" + if (s.plantId == null && Ground.isFar(state, s.stationId)) " ${s.region?.place ?: Texts.at(state, s.stationId, s.type)}" else "", style = MaterialTheme.typography.titleSmall)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Fact(Pic.COIN, "+${Advisor.euro(s.savedMio)}/Mon.", "Ersparnis", color = Bp.Ok)
@@ -331,7 +332,7 @@ private fun SavingCard(state: GameState, nr: Int, s: SavingStep, onRequest: (Bui
     if (s.plantId != null) Why("Mit CO₂-Preis und Unterhalt ist sie teurer als der Strom, der sie ersetzt. Als Reserve bei einer Störung im Überlandnetz fehlt sie dann.", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
     val id = s.plantId
     Button(
-        onClick = { if (id == null) onRequest(BuildRequest(DialogKind.PLANT, s.stationId, s.type, s.capacityKw)) else onPlace(BuildOrder.Decommission(id)) },
+        onClick = { if (id == null) onRequest(BuildRequest(DialogKind.PLANT, s.stationId, s.type, s.capacityKw, s.region)) else onPlace(BuildOrder.Decommission(id)) },
         enabled = id == null || s.buildMio <= state.budgetMio,
         modifier = Modifier.fillMaxWidth(),
     ) { Text(if (id == null) "Bau planen …" else "Abschalten (${Texts.mio(s.buildMio)})", maxLines = 1) }

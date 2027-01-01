@@ -219,20 +219,20 @@ private fun modePic(m: StorageMode) = when (m) {
 }
 
 @Composable
-private fun PlantTitle(state: GameState, p: Plant) = PlantName(p, if (Ground.isFar(state, p.stationId)) " ${Texts.at(state, p.stationId, p.type)}" else "")
+private fun PlantTitle(state: GameState, p: Plant) = PlantName(p, if (Ground.isFar(state, p.stationId)) " ${Texts.at(state, p)}" else "")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SchedulePanel(state: GameState, p: DayPlan, decide: Decide) {
     BalanceCard(state, p)
-    val (own, weather) = state.plants.filter { !it.type.isStorage }.partition { Workdays.controllable(it.type) }
+    val (own, weather) = state.plants.filter { !it.type.isStorage }.partition { Workdays.steerable(it) }
     SectionTitle("Fahrplan")
     if (own.isEmpty()) Card { Hint("Du hast keine Kraftwerke zum Hoch- und Herunterfahren.", Bp.TextDim) }
     own.forEach { x ->
         Card {
             PlantTitle(state, x)
             if (x.outageMonthsLeft > 0) { Hint("Defekt. Reparatur unter Personal.", Bp.Warn); return@Card }
-            val cost = Economy.marginalCost(state, x.type)
+            val cost = Economy.marginalCost(state, x)
             val level = Workdays.level(state, x)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0.0 to "Aus", 0.5 to "Halbe Last", 1.0 to "Volllast").forEach { (l, name) ->
@@ -246,8 +246,8 @@ private fun SchedulePanel(state: GameState, p: DayPlan, decide: Decide) {
     }
     if (own.isNotEmpty()) Hint("Der Fahrplan gilt, bis du ihn änderst.")
     if (weather.isNotEmpty()) {
-        SectionTitle("Wetterabhängig")
-        weather.forEach { x -> Card { PlantTitle(state, x); Line("Vorhersage", if (x.outageMonthsLeft > 0) "defekt" else Texts.power(Workdays.possibleKw(state, x, p.weather))) } }
+        SectionTitle("Läuft von selbst")
+        weather.forEach { x -> Card { PlantTitle(state, x); Line("Vorhersage", if (x.outageMonthsLeft > 0) "defekt" else Texts.power(Workdays.possibleKw(state, x, p.weather) * if (Workdays.controllable(x.type)) Workdays.level(state, x) else 1.0)) } }
     }
 }
 
@@ -306,7 +306,7 @@ private fun StaffPanel(state: GameState, decide: Decide, onPlace: (BuildOrder) -
     }
     val faults = state.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }.map { BuildOrder.RepairStation(it.id) } +
         state.lines.filter { it.outageMonthsLeft > 0 }.map { BuildOrder.RepairLine(it.id) } +
-        state.plants.filter { it.outageMonthsLeft > 0 }.map { BuildOrder.RepairPlant(it.id) }
+        state.plants.filter { it.needsRepair }.map { BuildOrder.RepairPlant(it.id) }
     if (faults.isNotEmpty()) SectionTitle("Defekt")
     faults.forEach { o ->
         Card {

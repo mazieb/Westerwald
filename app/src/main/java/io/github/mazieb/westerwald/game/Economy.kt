@@ -117,6 +117,11 @@ object Economy {
     /** Grenzkosten: was eine zusätzliche MWh kostet. Brennstoff, CO₂ und Verschleiß. */
     fun marginalCost(state: GameState, type: PlantType): Int = marginalParts(state, type).eur
 
+    /** Wie oben für eine bestimmte Anlage: Ein Anbieter bekommt seinen festen Preis. */
+    fun marginalParts(state: GameState, p: Plant): CostParts = p.priceEur?.let { CostParts(other = it.toDouble()) } ?: marginalParts(state, p.type)
+
+    fun marginalCost(state: GameState, p: Plant): Int = marginalParts(state, p).eur
+
     fun marginalParts(state: GameState, type: PlantType): CostParts {
         val m = state.market
         val ccs = if (state.has(Tech.CARBON_CAPTURE)) 0.4 else 1.0
@@ -202,7 +207,7 @@ object Economy {
         max(importKw, state.importPeaks.maxOrNull() ?: 0) * gridFeeEur(state) / 12 / 1e6
 
     fun feedInFeeMio(state: GameState): Double =
-        if (state.market.reformed) state.plants.sumOf { it.capacityKw } / 1000.0 * FEED_IN_FEE_MIO_PER_MW_MONTH else 0.0
+        if (state.market.reformed) state.plants.filter { it.deal != Deal.SUPPLIER }.sumOf { it.capacityKw } / 1000.0 * FEED_IN_FEE_MIO_PER_MW_MONTH else 0.0
 
     /** So viel darf auf dem Konto liegen, bevor die Behörde Überschüsse einzieht. */
     fun allowedReserveMio(yearRevenue: Double) = max(15.0, 0.6 * yearRevenue)

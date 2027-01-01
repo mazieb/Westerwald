@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -28,6 +29,8 @@ import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.PlaceResult
 import io.github.mazieb.westerwald.game.Plant
 import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.Region
+import io.github.mazieb.westerwald.game.Deal
 import io.github.mazieb.westerwald.game.StationKind
 import io.github.mazieb.westerwald.game.Trend
 import io.github.mazieb.westerwald.game.TestLevels
@@ -54,7 +57,7 @@ class GameScreenScreenshotTest {
     private val uw = level.stations.first { it.kind == StationKind.SUBSTATION }
     private val secondary = level.stations.filter { it.kind == StationKind.SECONDARY }
 
-    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, sub: Int = 0, history: List<MonthReport> = emptyList(), layer: io.github.mazieb.westerwald.game.MapLayer? = null) {
+    private fun show(state: GameState, report: MonthReport?, selection: Selection?, focus: MapFocus? = null, intro: Boolean = false, menu: Menu? = null, sub: Int = 0, history: List<MonthReport> = emptyList(), layer: io.github.mazieb.westerwald.game.MapLayer? = null, onPlace: (BuildOrder) -> io.github.mazieb.westerwald.game.RejectReason? = { null }) {
         composeRule.setContent {
             // Der Sparplan rechnet sonst im Hintergrund und wäre auf dem Bild mal da, mal nicht.
             androidx.compose.runtime.CompositionLocalProvider(LocalPaintDispatcher provides kotlinx.coroutines.Dispatchers.Unconfined) { WesterwaldTheme {
@@ -64,7 +67,7 @@ class GameScreenScreenshotTest {
                     report = report,
                     selection = selection,
                     onSelect = {},
-                    onPlace = { null },
+                    onPlace = onPlace,
                     onRestart = {},
                     focus = focus,
                     showIntro = intro,
@@ -282,12 +285,40 @@ class GameScreenScreenshotTest {
         composeRule.onAllNodesWithText("Freie Flächen teilen sich", substring = true).assertCountEquals(0)
         capture("menu_ground")
         composeRule.onNodeWithContentDescription("Kein Platz mehr für: Wasserkraft", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Fernkraftwerke").performScrollTo().performClick()
-        composeRule.onNodeWithText("Offshore-Windpark").performScrollTo()
-        capture("menu_far")
-        composeRule.onNodeWithText("Offshore-Windpark").performClick()
-        composeRule.onAllNodesWithContentDescription("Kosten rund", useUnmergedTree = true)[0].performScrollTo()
-        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_offshore.png")
+        capture("menu_build_grades")
+    }
+
+    /** Deutschlandkarte: Technik wählen, Region antippen, als Anbieter-Vertrag bestellen. */
+    @Test
+    fun regionsAndDeals() {
+        val infeed = GameEngine.start(level).stations.first { it.kind == io.github.mazieb.westerwald.game.StationKind.INFEED }
+        val (state, report, history) = playedWithHistory(9) {
+            it.copy(budgetMio = 60.0, plants = it.plants +
+                Plant(9700, PlantType.OFFSHORE, infeed.id, 4000, infeed.x + 60, infeed.y, paidMio = 12.4, region = Region.NORTH_SEA) +
+                Plant(9701, PlantType.WIND, infeed.id, 6000, infeed.x + 60, infeed.y, paidMio = 0.0, region = Region.COAST, deal = Deal.SUPPLIER, priceEur = 62, contractMonths = 60, ageMonths = 40))
+        }
+        var order: BuildOrder? = null
+        show(state, report, null, menu = Menu.BUILD, history = history, onPlace = { order = it; null })
+        composeRule.onNodeWithText("Auslaufen").performScrollTo().assertIsDisplayed()
+        capture("menu_supplier")
+        composeRule.onNodeWithText("Deutschland").performClick()
+        capture("regions")
+        composeRule.onNodeWithContentDescription("Nur Geothermie").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Region Alpenvorland, passt gut").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Region Nordsee, geht hier nicht").assertExists()
+        capture("regions_geothermal")
+        composeRule.onNodeWithContentDescription("Region Alpenvorland, passt gut").performClick()
+        composeRule.onNodeWithText("Heißes Wasser im Kalkstein", substring = true).performScrollTo()
+        capture("region_alps")
+        composeRule.onNodeWithText("Heißes Wasser im Kalkstein", substring = true).performClick()
+        composeRule.onNodeWithText("Verbund").performScrollTo().performClick()
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_region_shared.png")
+        composeRule.onNodeWithText("Anbieter").performClick()
+        composeRule.onNodeWithContentDescription("Fester Preis", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/build_region_supplier.png")
+        composeRule.onNodeWithText("Unterschreiben").performClick()
+        val o = order as BuildOrder.BuildPlant
+        assertEquals(listOf(PlantType.GEOTHERMAL, Region.ALPS, Deal.SUPPLIER), listOf(o.type, o.region, o.deal))
     }
 
     @Test
@@ -581,9 +612,10 @@ class GameScreenScreenshotTest {
     fun techDetailDialog() {
         val (state, report, _) = playedWithHistory(3) { it }
         show(state, report, null, menu = Menu.TECH)
-        composeRule.onNodeWithText("Leitungs-Sensoren").performClick()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Leitungs-Sensoren")).onFirst().performClick()
         composeRule.onNodeWithText("Erforschen").assertIsDisplayed()
         composeRule.onNodeWithText("Stand heute: im Einsatz").assertIsDisplayed()
+        composeRule.onNodeWithText("Hilft dir jetzt").assertIsDisplayed()
         composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("build/outputs/roborazzi/tech_detail.png")
     }
 
@@ -675,7 +707,7 @@ class GameScreenScreenshotTest {
         composeRule.onNodeWithText("Trafo kaputt: ", substring = true).assertIsDisplayed()
         composeRule.onAllNodesWithText("Reparieren!", substring = true).assertCountEquals(0)
         capture("advisors")
-        composeRule.onNodeWithContentDescription("Klara, Kämmerin").performClick()
+        composeRule.onNodeWithContentDescription("Klara, Finanzchefin").performClick()
         composeRule.onNodeWithText("Klara").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Otto, Bürgermeister").performClick()
         composeRule.onNodeWithText("Otto").assertIsDisplayed()

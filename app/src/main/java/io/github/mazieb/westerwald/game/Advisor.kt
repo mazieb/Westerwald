@@ -33,9 +33,9 @@ object Advisor {
             if (GameEngine.isBeingRepaired(state, o)) continue
             out += Advice(AdviceKind.REPAIR, "Trafo defekt: ${name(st.id)}. Reparieren!", stationId = st.id, short = "Trafo kaputt: ${name(st.id)}!")
         }
-        for (p in state.plants.filter { it.outageMonthsLeft > 0 }) {
+        for (p in state.plants.filter { it.needsRepair }) {
             if (GameEngine.isBeingRepaired(state, BuildOrder.RepairPlant(p.id))) continue
-            out += Advice(AdviceKind.REPAIR, "${p.type.label} (${kw(p.capacityKw)}) defekt${if (Ground.isFar(state, p.stationId)) " (Fernkraftwerk)" else " bei ${name(p.stationId)}"}. Reparieren!", stationId = p.stationId, short = "${p.type.label} kaputt!")
+            out += Advice(AdviceKind.REPAIR, "${p.type.label} (${kw(p.capacityKw)}) defekt${if (Ground.isFar(state, p.stationId)) " ${p.region?.place ?: "in der Ferne"}" else " bei ${name(p.stationId)}"}. Reparieren!", stationId = p.stationId, short = "${p.type.label} kaputt!")
         }
         for (l in state.lines.filter { it.outageMonthsLeft > 0 }) {
             if (GameEngine.isBeingRepaired(state, BuildOrder.RepairLine(l.id))) continue

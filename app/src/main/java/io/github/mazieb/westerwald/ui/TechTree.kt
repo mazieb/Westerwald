@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -39,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Tech
+import io.github.mazieb.westerwald.game.TechFit
+import io.github.mazieb.westerwald.game.TechMatch
+import io.github.mazieb.westerwald.game.Match
 import io.github.mazieb.westerwald.game.TechBranch
 import io.github.mazieb.westerwald.game.TechStage
 
@@ -60,6 +65,18 @@ private fun stageColor(s: TechStage) = when (s) {
     TechStage.IN_USE -> Pop.Green
     TechStage.ROLLOUT -> Pop.Sun
     TechStage.RESEARCH -> Pop.Pink
+}
+
+private fun matchPic(m: Match) = when (m) {
+    Match.NOW -> Pic.CHECK
+    Match.LATER -> Pic.CLOCK
+    Match.LOW -> Pic.CROSS
+}
+
+private fun matchColor(m: Match) = when (m) {
+    Match.NOW -> Bp.Ok
+    Match.LATER -> Bp.TextDim
+    Match.LOW -> Pop.Pink
 }
 
 private fun nodeX(t: Tech) = colW * t.tier
@@ -118,16 +135,28 @@ fun TechTree(state: GameState, onResearch: (Tech) -> RejectReason?) {
         }
     }
 
-    open?.let { t ->
+    open?.let { t -> TechDialog(state, t, onResearch) { open = null } }
+}
+
+@Composable
+private fun TechDialog(state: GameState, t: Tech, onResearch: (Tech) -> RejectReason?, onClose: () -> Unit) {
         val blocker = techBlocker(state, t)
+        val match = TechFit.of(state, t)
         AlertDialog(
-            onDismissRequest = { open = null },
+            onDismissRequest = onClose,
             icon = { PicIcon(branchPic(t.branch), stageColor(t.stage), size = 32.dp) },
             title = { Text(t.label) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Stand heute: ${t.stage.label}", style = MaterialTheme.typography.labelMedium, color = stageColor(t.stage))
                     Text(t.effect, style = MaterialTheme.typography.bodyMedium)
+                    if (!state.has(t)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PicIcon(matchPic(match.match), matchColor(match.match), size = 20.dp)
+                        Column {
+                            Text(match.match.label, style = MaterialTheme.typography.labelMedium, color = matchColor(match.match))
+                            Text(match.why, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Why(t.today, style = MaterialTheme.typography.bodySmall)
                     if (!state.has(t)) {
                         Text("${Texts.mio(t.costMio)}, ${t.months} Monate" + if (t.stage == TechStage.RESEARCH) ". Rückschläge sind möglich." else "",
@@ -138,18 +167,37 @@ fun TechTree(state: GameState, onResearch: (Tech) -> RejectReason?) {
             },
             confirmButton = {
                 if (!state.has(t) && t !in state.research) {
-                    TextButton(onClick = { onResearch(t); open = null }, enabled = blocker == null) { Text("Erforschen") }
+                    TextButton(onClick = { onResearch(t); onClose() }, enabled = blocker == null) { Text("Erforschen") }
                 }
             },
-            dismissButton = { TextButton(onClick = { open = null }) { Text("Schließen") } },
+            dismissButton = { TextButton(onClick = onClose) { Text("Schließen") } },
         )
+}
+
+/** Empfohlene Technik: Name, der Grund aus deinem Netz und der Preis. */
+@Composable
+internal fun TechTip(state: GameState, t: Tech, m: TechMatch, onResearch: (Tech) -> RejectReason?) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = true }.background(Bp.SurfaceHigh).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PicIcon(branchPic(t.branch), Bp.Ok, size = 26.dp)
+        Column(Modifier.weight(1f)) {
+            Text(t.label, style = MaterialTheme.typography.bodyMedium)
+            Text(m.why, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        }
+        Fact(Pic.COIN, Texts.mio(t.costMio), "Kosten")
     }
+    if (open) TechDialog(state, t, onResearch) { open = false }
 }
 
 @Composable
 private fun TechNode(state: GameState, t: Tech, modifier: Modifier, onClick: () -> Unit) {
     val done = state.has(t)
     val left = state.research[t]
+    val match = remember(state, t) { TechFit.of(state, t).match }
+    val tip = remember(state, t) { TechFit.best(state).any { it.first == t } }
     val reachable = done || left != null || (t.requires.all { state.has(it) } && state.month >= t.fromMonth)
     val border: Color = when {
         done -> Bp.Ok
@@ -166,7 +214,7 @@ private fun TechNode(state: GameState, t: Tech, modifier: Modifier, onClick: () 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         PicIcon(branchPic(t.branch), stageColor(t.stage), size = 20.dp)
-        Column(Modifier.alpha(if (reachable) 1f else 0.6f)) {
+        Column(Modifier.weight(1f).alpha(if (reachable) 1f else 0.6f)) {
             Text(t.label, style = MaterialTheme.typography.labelSmall, color = Bp.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 when {
@@ -178,5 +226,7 @@ private fun TechNode(state: GameState, t: Tech, modifier: Modifier, onClick: () 
                 style = MaterialTheme.typography.labelSmall, color = Bp.TextDim, maxLines = 1,
             )
         }
+        // Haken: Nilays Empfehlung. Kreuz: passt nicht zu deiner Lage.
+        if (!done && left == null && (tip || match == Match.LOW)) PicIcon(matchPic(match), matchColor(match), size = 14.dp, label = match.label)
     }
 }

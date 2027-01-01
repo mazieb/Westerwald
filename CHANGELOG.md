@@ -5,6 +5,22 @@ Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://git
 ## v0.10.0
 
 **Neu**
+- Bauen › Deutschland: eine Karte mit elf Regionen von der Nordsee bis zum Alpenvorland. Jede hat eigene Bedingungen für Ertrag, Preis und Platz. Tippe auf eine Technik, und die Karte zeigt, wo sie passt.
+- Dort baust du allein, im Verbund mit anderen Stadtwerken (billiger und in kleinen Anteilen, dauert aber länger) oder über einen Anbieter, der für fünf Jahre Strom zum festen Preis liefert.
+- Jede Technik zeigt, wie gut sie zu deinem Standort passt und warum. Was hier schlecht passt, steht getrennt.
+- Nilay empfiehlt Forschung, die deinem Netz gerade hilft, mit dem Grund dafür.
+
+**Geändert**
+- Neben den Namen der Berater steht ihre Funktion.
+- Kleine modulare Reaktoren, Fusion und Offshore-Wind gibt es nur noch in passenden Regionen, nicht mehr im Westerwald.
+- Anlagen in der Ferne gehören jetzt zu einer Region.
+
+**Behoben**
+- Straßennamen in Meldungen haben den richtigen Artikel, zum Beispiel „am Bodener Weg“ statt „in der Bodener Weg“.
+
+## v0.9.1
+
+**Neu**
 - Fünf Berater mit Gesicht: Greta (Netz), Bruno (Bauen und Reparaturen), Klara (Geld), Nilay (Technik und Sparen) und Bürgermeister Otto. Der farbige Ring zeigt, wer etwas Dringendes hat. Antippen lässt die Person sprechen, ein Tipp auf die Sprechblase führt zur Lösung.
 - In jedem Menü sagt die zuständige Person in einem Satz, wie es steht.
 - Das Fragezeichen blendet überall die ausführlichen Erklärungen ein und wieder aus.

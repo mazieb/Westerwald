@@ -123,6 +123,15 @@ internal fun mayorMood(state: GameState): Mood = when {
     else -> Mood.ALARMED
 }
 
+/** Name und daneben die Funktion, zum Beispiel „Greta · Netzmeisterin“. */
+@Composable
+internal fun NameAndRole(who: Person, color: Color, style: TextStyle = MaterialTheme.typography.labelSmall) {
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(who.first, Modifier.alignByBaseline(), style = style, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(who.role, Modifier.alignByBaseline(), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim, maxLines = 1)
+    }
+}
+
 /** Die Person sagt einen kurzen Satz. Mit eingeschalteten Erklärungen steht der ganze Hinweis darunter. */
 @Composable
 internal fun Bubble(who: Person, l: Say, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
@@ -132,7 +141,7 @@ internal fun Bubble(who: Person, l: Say, modifier: Modifier = Modifier, onClick:
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(who.first, style = MaterialTheme.typography.labelSmall, color = l.color ?: Bp.TextDim, fontWeight = FontWeight.Bold)
+            NameAndRole(who, l.color ?: Bp.TextDim)
             Text(l.short, style = MaterialTheme.typography.bodySmall, color = Bp.Text)
             if (l.long.isNotEmpty() && l.long != l.short) Why(l.long)
         }
@@ -189,9 +198,9 @@ internal fun guide(menu: Menu, sub: Int): Person = when (menu) {
 private fun count(n: Int, one: String, many: String) = if (n == 1) "Ein $one" else "$n $many"
 
 private fun guideLine(menu: Menu, sub: Int, state: GameState, report: MonthReport?): Say {
-    val broken = state.stations.count { it.outageMonthsLeft > 0 } + state.lines.count { it.outageMonthsLeft > 0 } + state.plants.count { it.outageMonthsLeft > 0 }
+    val broken = state.stations.count { it.outageMonthsLeft > 0 } + state.lines.count { it.outageMonthsLeft > 0 } + state.plants.count { it.needsRepair }
     return when (menu) {
-        Menu.BUILD -> if (broken > 0) Say("${count(broken, "Teil ist", "Teile sind")} kaputt!", mood = Mood.ALARMED) else smallTalk(Person.BRUNO, state, report)
+        Menu.BUILD -> if (sub == 1) Say("Wo passt es am besten? Tippe auf die Karte.") else if (broken > 0) Say("${count(broken, "Teil ist", "Teile sind")} kaputt!", mood = Mood.ALARMED) else smallTalk(Person.BRUNO, state, report)
         Menu.NETWORK -> when (sub) {
             0 -> {
                 val full = report?.let { r -> (r.transformerUtilization.values + r.lineUtilization.values).count { it >= 0.999 } } ?: 0

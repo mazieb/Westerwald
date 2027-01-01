@@ -2,3 +2,4 @@ pyarrow
 shapely
 numpy
 pillow
+pyshp

@@ -120,11 +120,21 @@ Das Verhalten der Speicher auf die Lastspitze im Netz rechnet weiter das Monatsm
 
 Solange nichts geändert wurde, gelten übliche Verträge zur bisherigen Durchschnittsgebühr. So laufen alte Spielstände unverändert weiter.
 
-## Flächen und Fernkraftwerke
+## Flächen, Regionen und Verträge
 
 `Ground` begrenzt, was vor Ort gebaut werden kann: Hektar für Solar, Kohle, Gas und Speicher, MW für Wind, Wasser, Biomasse, Erdwärme und Pumpspeicher. Jede Erweiterung der Zone bringt Platz dazu. Mit jedem Windpark sinkt der Ertrag des nächsten, weil die windigsten Kuppen vergeben sind.
 
-Fernkraftwerke hängen am Überlandnetz. Sie teilen sich den Anschluss mit dem Zukauf, zählen beim Netzentgelt mit und liefern bei Störungen dort nichts. Sie erhöhen die Autarkie nicht und stören niemanden vor Ort. Offshore-Wind gibt es nur so.
+Fernkraftwerke hängen am Überlandnetz. Sie teilen sich den Anschluss mit dem Zukauf, zählen beim Netzentgelt mit und liefern bei Störungen dort nichts. Sie erhöhen die Autarkie nicht und stören niemanden vor Ort. Offshore-Wind, kleine modulare Reaktoren und Fusion gibt es nur so.
+
+`Regions.kt` beschreibt elf Regionen und den Westerwald selbst (`Home`). Für jede Technik stehen dort Ertrag, Kostenfaktor, Platz, Begründung und die Note „passt gut“, „passt“ oder „passt schlecht“. Gebaut wird auf drei Arten:
+
+| Art | Kosten | Besonderheit |
+|---|---|---|
+| Allein | voller Preis | du steuerst die Anlage |
+| Verbund | 12 % weniger Baukosten, 15 % mehr Wartung, 6 Monate länger | Anteile ab 1 MW, läuft nach Marktpreis |
+| Anbieter | nichts vorab | 60 Monate fester Preis je MWh, danach auslaufen lassen oder um 36 Monate verlängern |
+
+`TechFit` bewertet jede Technik an Auslastung, Anlagen und Last im Spielstand. Daraus entstehen Nilays Empfehlungen.
 
 Die Mengen sind Spielwerte, keine Potenzialstudie für den Westerwald.
 

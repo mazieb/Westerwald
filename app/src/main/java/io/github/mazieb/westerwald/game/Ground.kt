@@ -81,7 +81,7 @@ object Ground {
     fun use(state: GameState): List<ResourceUse> = Resource.entries.map { ResourceUse(it, used(state, it), total(state, it)) }
 
     /** So viel lässt sich über das Überlandnetz höchstens anbinden, in kW. 0 heißt: wird dort nicht angeboten. */
-    private fun farLimitKw(type: PlantType): Int = when (type) {
+    private fun farLimitKw(state: GameState, type: PlantType, region: Region?): Int = if (region != null) region.limitKw(state, type) else when (type) {
         PlantType.OFFSHORE -> 150_000
         PlantType.WIND -> 60_000
         PlantType.SOLAR -> 100_000
@@ -96,16 +96,16 @@ object Ground {
     }
 
     /** So viel kW dieses Typs passen noch an die Station. [replacing] räumt dabei seinen Platz. */
-    fun freeKw(state: GameState, type: PlantType, stationId: String, replacing: Plant? = null): Int {
+    fun freeKw(state: GameState, type: PlantType, stationId: String, replacing: Plant? = null, region: Region? = replacing?.region): Int {
         val kind = state.station(stationId)?.kind ?: return 0
         val free = when (kind) {
             StationKind.SECONDARY -> 0
             StationKind.INFEED -> {
-                val taken = state.plants.filter { it.type == type && it.id != replacing?.id && isFar(state, it.stationId) }.sumOf { it.capacityKw } +
-                    state.projects.sumOf { p -> (p.order as? BuildOrder.BuildPlant)?.takeIf { it.type == type && isFar(state, it.stationId) }?.capacityKw ?: 0 }
-                farLimitKw(type) - taken
+                val taken = state.plants.filter { it.type == type && it.region == region && it.id != replacing?.id && isFar(state, it.stationId) }.sumOf { it.capacityKw } +
+                    state.projects.sumOf { p -> (p.order as? BuildOrder.BuildPlant)?.takeIf { it.type == type && it.region == region && isFar(state, it.stationId) }?.capacityKw ?: 0 }
+                farLimitKw(state, type, region) - taken
             }
-            StationKind.SUBSTATION -> {
+            StationKind.SUBSTATION -> if (!Home.allows(type)) 0 else {
                 val r = resourceOf(type)
                 ((total(state, r) - used(state, r, replacing?.id)) / needPerMw(state, type) * 1000 + 1e-6).toInt()
             }
@@ -115,10 +115,11 @@ object Ground {
     }
 
     /** Erlaubte Größen mit dem Platz, der noch da ist, oder null, wenn nichts mehr passt. */
-    fun range(state: GameState, type: PlantType, stationId: String, replacing: Plant? = null): KwRange? {
+    fun range(state: GameState, type: PlantType, stationId: String, replacing: Plant? = null, region: Region? = replacing?.region, deal: Deal = replacing?.deal ?: Deal.OWN): KwRange? {
+        if (!Deals.offers(deal, type)) return null
         val kind = state.station(stationId)?.kind ?: return null
-        val r = Placement.plantRange(type, kind) ?: return null
-        val top = min(r.max, freeKw(state, type, stationId, replacing) / r.step * r.step)
+        val r = Deals.range(Placement.plantRange(type, kind) ?: return null, deal)
+        val top = min(r.max, freeKw(state, type, stationId, replacing, region) / r.step * r.step)
         val same = replacing?.takeIf { it.type == type }?.capacityKw ?: 0
         // Krumme Größen alter Anlagen bleiben erlaubt.
         val max = max(top, min(same, r.max))
@@ -128,7 +129,7 @@ object Ground {
     /** Anlagen am Umspannwerk oder in der Ferne, die gerade gebaut werden könnten, unabhängig vom Platz. */
     fun offered(state: GameState, stationId: String): List<PlantType> {
         val kind = state.station(stationId)?.kind ?: return emptyList()
-        return PlantType.entries.filter { Placement.plantRange(it, kind) != null && GameEngine.unlocked(state, it) }
+        return PlantType.entries.filter { Placement.plantRange(it, kind) != null && (kind != StationKind.SUBSTATION || Home.allows(it)) && GameEngine.unlocked(state, it) }
     }
 
     // ---- Ertrag am Standort ------------------------------------------------------------------
@@ -155,8 +156,17 @@ object Ground {
         else -> 1.0
     }
 
+    fun siteYield(state: GameState, p: Plant): Double = p.region?.fits?.get(p.type)?.yield ?: siteYield(state, p.type, p.stationId)
+
+    /** Eignung des Standorts. Sind die guten Windlagen weg, sinkt sie. */
+    fun grade(state: GameState, type: PlantType, stationId: String, region: Region? = null): Grade {
+        val g = (if (region != null) region.fits[type] else Home.fits[type])?.grade ?: Grade.FAIR
+        return if (region == null && type == PlantType.WIND && newYield(state, type, stationId, 1500) < 0.8) g.worse else g
+    }
+
     /** Ertrag für [kw] zusätzliche Leistung: Beim Wind sind dann nur noch die nächstbesten Flächen frei. */
-    fun newYield(state: GameState, type: PlantType, stationId: String, kw: Int, replacing: Plant? = null): Double {
+    fun newYield(state: GameState, type: PlantType, stationId: String, kw: Int, replacing: Plant? = null, region: Region? = replacing?.region): Double {
+        region?.fits?.get(type)?.let { return it.yield }
         if (type != PlantType.WIND || isFar(state, stationId)) return siteYield(state, type, stationId)
         val building = state.projects.sumOf { p -> (p.order as? BuildOrder.BuildPlant)?.takeIf { it.type == type && !isFar(state, it.stationId) }?.capacityKw ?: 0 }
         val old = localWindKw(state) + building - (replacing?.takeIf { it.type == type }?.capacityKw ?: 0)

@@ -28,9 +28,12 @@ class TechTreeTest {
 
     @Test fun reactorsNeedResearch() {
         val s = GameEngine.start(level).copy(budgetMio = 1000.0)
-        val o = BuildOrder.BuildPlant(PlantType.SMR, "uw", 10_000)
+        val infeed = s.stations.first { it.kind == StationKind.INFEED }
+        val o = BuildOrder.BuildPlant(PlantType.SMR, infeed.id, 10_000, region = Region.LUSATIA)
         assertTrue(GameEngine.place(s, o) is PlaceResult.Rejected)
         assertTrue(GameEngine.place(s.copy(techs = setOf(Tech.SMR)), o) is PlaceResult.Placed)
+        // Vor Ort fehlt ein Fluss zum Kühlen.
+        assertTrue(GameEngine.place(s.copy(techs = setOf(Tech.SMR)), BuildOrder.BuildPlant(PlantType.SMR, "uw", 10_000)) is PlaceResult.Rejected)
     }
 }
 

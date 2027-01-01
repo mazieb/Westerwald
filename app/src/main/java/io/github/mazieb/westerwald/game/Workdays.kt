@@ -210,8 +210,11 @@ object Workdays {
         else -> false
     }
 
+    /** Nur eigene Kraftwerke fährst du selbst. Der Verbund richtet sich nach dem Preis, Anbieter liefern durch. */
+    fun steerable(p: Plant) = controllable(p.type) && p.deal == Deal.OWN
+
     /** Anfahren kostet Brennstoff und Material, Euro je MW. */
-    fun startEur(p: Plant): Double = p.capacityKw / 1000.0 * when (p.type) {
+    fun startEur(p: Plant): Double = if (p.deal == Deal.SUPPLIER) 0.0 else p.capacityKw / 1000.0 * when (p.type) {
         PlantType.COAL -> 90.0
         PlantType.SMR, PlantType.FUSION -> 250.0
         PlantType.GAS -> 30.0
@@ -220,7 +223,12 @@ object Workdays {
 
     /** Ohne Fahrplan läuft eine Anlage, wenn ihr Strom billiger ist als der durchschnittliche Zukauf. */
     fun level(state: GameState, p: Plant): Double =
-        state.ops.levels[p.id] ?: if (Economy.marginalCost(state, p.type) <= Economy.importPrice(state)) 1.0 else 0.0
+        when {
+            // Der Anbieter liefert immer, bezahlt wird jede gelieferte MWh.
+            p.deal == Deal.SUPPLIER -> 1.0
+            steerable(p) && p.id in state.ops.levels -> state.ops.levels.getValue(p.id)
+            else -> if (Economy.marginalCost(state, p) <= Economy.importPrice(state)) 1.0 else 0.0
+        }
 
     /** Mögliche Leistung einer Anlage bei diesem Wetter. */
     fun possibleKw(state: GameState, p: Plant, w: Weather): Double {
@@ -261,7 +269,7 @@ object Workdays {
         return max(0.0, energy * (price * (evening - 0.75 / p.type.storageEfficiency) - wearEur(state, p)))
     }
 
-    private fun wearEur(state: GameState, p: Plant) = 0.25 * Economy.marginalCost(state, p.type)
+    private fun wearEur(state: GameState, p: Plant) = 0.25 * Economy.marginalCost(state, p)
 
     // ---- Plan ------------------------------------------------------------------------------
 
@@ -401,7 +409,7 @@ object Workdays {
         val offEur = dayMwh(imbalance) * price * if (imbalance > 0) SHORT_FACTOR else LONG_FACTOR
         val tradeEur = blocksEur + dayEur + offEur + serviceEur * dayMwh(1.0)
         val on = thermal.filter { plantKw.getValue(it.id) > 0 }
-        val fuelEur = s.plants.filter { !it.type.isStorage }.sumOf { dayMwh(plantKw.getValue(it.id)) * Economy.marginalCost(s, it.type) } +
+        val fuelEur = s.plants.filter { !it.type.isStorage }.sumOf { dayMwh(plantKw.getValue(it.id)) * Economy.marginalCost(s, it) } +
             on.filter { it.id !in o.running }.sumOf { startEur(it) }
         val storageEur = storages.sumOf { cycleEur(s, it, p.priceEur, w) - max(0.0, dayMwh(storageKw(s, it))) * wearEur(s, it) }
         val stored = o.storedMwh + storages.associate { x ->
@@ -411,11 +419,11 @@ object Workdays {
         val staff = teamPayMio(s) * o.teams.size / DAYS
 
         // Vergleich: Kraftwerke laufen, wenn sie billiger sind als die Börse, der Rest kommt ungeplant aus dem Netz.
-        val cheap = thermal.filter { Economy.marginalCost(s, it.type) < price }
+        val cheap = thermal.filter { Economy.marginalCost(s, it) < price }
         val plainKw = (load - renew - cheap.sumOf { possibleKw(s, it, w) }).coerceIn(-p.exportRoomKw, p.importRoomKw)
         val plainEur = dayMwh(plainKw) * price * (if (plainKw > 0) SHORT_FACTOR else LONG_FACTOR) +
-            cheap.sumOf { dayMwh(possibleKw(s, it, w)) * Economy.marginalCost(s, it.type) } +
-            s.plants.filter { !it.type.isStorage && !controllable(it.type) }.sumOf { dayMwh(plantKw.getValue(it.id)) * Economy.marginalCost(s, it.type) }
+            cheap.sumOf { dayMwh(possibleKw(s, it, w)) * Economy.marginalCost(s, it) } +
+            s.plants.filter { !it.type.isStorage && !controllable(it.type) }.sumOf { dayMwh(plantKw.getValue(it.id)) * Economy.marginalCost(s, it) }
         val fuel = (fuelEur - storageEur) / 1e6
         val trade = tradeEur / 1e6
         val advantage = plainEur / 1e6 - fuel - trade

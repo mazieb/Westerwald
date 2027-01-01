@@ -72,7 +72,7 @@ object Generation {
             val far = Ground.isFar(state, p.stationId)
             if (!controllable || far && state.station(p.stationId)?.outageMonthsLeft != 0) continue
             val charge = if (p.type == PlantType.SEASONAL) GameEngine.seasonalCharge(state) else 1.0
-            units += PowerUnit(sourceOf(p.type), p.type.label, p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type) * charge, GameEngine.marginalCost(state, p.type), far)
+            units += PowerUnit(sourceOf(p.type), p.type.label, p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type) * charge, Economy.marginalCost(state, p), far)
         }
         val gridKw = if (scope != null) d.capacityKw
         else state.stations.filter { it.kind == StationKind.INFEED && it.outageMonthsLeft == 0 }.sumOf { it.transformerKw }.toDouble()

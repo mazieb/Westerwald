@@ -56,7 +56,7 @@ enum class Person(
         ),
     ),
     KLARA(
-        "Klara", "Kämmerin", "Geld, Verträge, Stromhandel", 0xFF2B2B33,
+        "Klara", "Finanzchefin", "Geld, Verträge, Stromhandel", 0xFF2B2B33,
         listOf(
             Shape(0xFF4A3A66, "M0 0h48v48H0z"), Shape(0xFFB9BEC8, "M24 1.500a4.800 4.800 0 1 0 0 9.600a4.800 4.800 0 1 0 0-9.600z"),
             Shape(0xFFB9BEC8, "M12.500 24C11 12 16 7 24 7s13 5 11.500 17z"), Shape(0xFF7E57A8, BODY), Shape(0xFFF5F5F5, "M19 36l5 7 5-7 2 1-7 11-7-11z"),

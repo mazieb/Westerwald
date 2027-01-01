@@ -282,7 +282,7 @@ object Placement {
             PlantType.SOLAR -> KwRange(2_000, 100_000, 1_000)
             PlantType.HYDRO -> KwRange(1_000, 10_000, 500)
             PlantType.BIOGAS -> KwRange(1_000, 10_000, 500)
-            PlantType.COAL, PlantType.GAS, PlantType.GEOTHERMAL, PlantType.PUMPED, PlantType.SMR, PlantType.FUSION ->
+            PlantType.COAL, PlantType.GAS, PlantType.GEOTHERMAL, PlantType.PUMPED, PlantType.SMR, PlantType.FUSION, PlantType.SEASONAL ->
                 plantRange(type, StationKind.SUBSTATION)
             // Batterien und ähnliche Speicher brauchen kaum Platz und nützen vor Ort mehr.
             else -> null
@@ -404,9 +404,19 @@ data class Plant(
     val paidMio: Double? = null,
     /** Mittlere Leistung im letzten Jahr, null vor dem ersten Monat. */
     val meanKw: Double? = null,
+    /** Gegend eines Kraftwerks in der Ferne. Null vor Ort und bei Anlagen aus älteren Spielständen. */
+    val region: Region? = null,
+    val deal: Deal = Deal.OWN,
+    /** Fester Preis je MWh und Laufzeit, wenn ein Anbieter liefert. */
+    val priceEur: Int? = null,
+    val contractMonths: Int? = null,
 ) {
+    /** Lebensdauer der Anlage oder Laufzeit des Liefervertrags. */
+    val lifeMonths: Int get() = contractMonths ?: type.lifetimeMonths
     /** Verbleibende Monate bis zum Lebensende, negativ danach. */
-    val remainingMonths: Int get() = type.lifetimeMonths - ageMonths
+    val remainingMonths: Int get() = lifeMonths - ageMonths
+    /** Defekt, und die Reparatur ist deine Sache. Anbieter reparieren selbst. */
+    val needsRepair: Boolean get() = outageMonthsLeft > 0 && deal != Deal.SUPPLIER
 }
 
 enum class LifeRule(val label: String) {
@@ -461,7 +471,12 @@ sealed interface BuildOrder {
     /** Rückbau: die Anlage wird abgerissen. */
     @Serializable data class Decommission(val plantId: Int) : BuildOrder
     @Serializable data class BuildLine(val from: String, val to: String, val capacityKw: Int) : BuildOrder
-    @Serializable data class BuildPlant(val type: PlantType, val stationId: String, val capacityKw: Int, val financing: Financing = Financing.CASH) : BuildOrder
+    @Serializable data class BuildPlant(
+        val type: PlantType, val stationId: String, val capacityKw: Int, val financing: Financing = Financing.CASH,
+        val region: Region? = null, val deal: Deal = Deal.OWN,
+        /** Preis des Anbieters. Steht ab der Unterschrift fest. */
+        val priceEur: Int? = null,
+    ) : BuildOrder
     @Serializable data class UpgradeTransformer(val stationId: String, val addKw: Int) : BuildOrder
     /** Bestehende Leitung verstärken: mehr Kapazität ohne neue Trasse. */
     @Serializable data class UpgradeLine(val lineId: Int, val addKw: Int) : BuildOrder

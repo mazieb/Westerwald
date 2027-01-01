@@ -66,6 +66,11 @@ import io.github.mazieb.westerwald.game.SettlementKind
 import io.github.mazieb.westerwald.game.MonthReport
 import io.github.mazieb.westerwald.game.Placement
 import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.Region
+import io.github.mazieb.westerwald.game.Grade
+import io.github.mazieb.westerwald.game.Home
+import io.github.mazieb.westerwald.game.Deal
+import io.github.mazieb.westerwald.game.TechFit
 import io.github.mazieb.westerwald.game.SavingsPlan
 import io.github.mazieb.westerwald.game.Policy
 import io.github.mazieb.westerwald.game.RejectReason
@@ -89,7 +94,7 @@ enum class Menu(val label: String, val pic: Pic) {
 enum class DialogKind { PLANT, LINE, UPGRADE }
 
 /** Wunsch, einen Bau-Dialog für eine Station zu öffnen. */
-data class BuildRequest(val kind: DialogKind, val stationId: String, val plantType: PlantType? = null, val kw: Int? = null)
+data class BuildRequest(val kind: DialogKind, val stationId: String, val plantType: PlantType? = null, val kw: Int? = null, val region: Region? = null)
 
 /** Zustand eines Netzbauteils für die Statusanzeige. */
 enum class Health(val label: String, val color: Color) {
@@ -232,7 +237,7 @@ private fun stationDetail(st: Station, report: MonthReport?): String {
         if (st.outageMonthsLeft > 0) ", defekt" else ""
 }
 
-/** Baummenü: Reparaturen, Baustellen mit Fortschritt und alles, was sich neu bauen lässt. */
+/** Bauen vor Ort und auf der Deutschlandkarte. */
 @Composable
 fun BuildMenu(
     state: GameState,
@@ -240,14 +245,31 @@ fun BuildMenu(
     onRequest: (BuildRequest) -> Unit,
     onPlace: (BuildOrder) -> RejectReason?,
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
+    sub: Int = 0,
+    onSub: (Int) -> Unit = {},
+) = Column(Modifier.fillMaxSize()) {
+    SubTabs(listOf("Vor Ort", "Deutschland"), sub, onSub, listOf(Pic.HOUSE, Pic.MAP))
+    val infeed = infeedOf(state)
+    Box(Modifier.weight(1f)) {
+        if (sub == 1 && infeed != null) RegionMenu(state, infeed, onRequest) else LocalBuild(state, report, onRequest, onPlace, onRule)
+    }
+}
+
+@Composable
+private fun LocalBuild(
+    state: GameState,
+    report: MonthReport?,
+    onRequest: (BuildRequest) -> Unit,
+    onPlace: (BuildOrder) -> RejectReason?,
+    onRule: (Int, PlantRule) -> Unit,
 ) {
     val substations = state.stations.filter { it.kind == StationKind.SUBSTATION }
     val secondary = state.stations.filter { it.kind == StationKind.SECONDARY }
         .sortedByDescending { report?.transformerUtilization?.get(it.id) ?: 0.0 }
     val broken = buildList<Pair<String, BuildOrder>> {
         state.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }.forEach { add("Trafo ${it.name}" to BuildOrder.RepairStation(it.id)) }
-        state.plants.filter { it.outageMonthsLeft > 0 }.forEach { p ->
-            add("${p.type.label} (${Texts.power(p.capacityKw)}) ${Texts.at(state, p.stationId, p.type)}" to BuildOrder.RepairPlant(p.id))
+        state.plants.filter { it.needsRepair }.forEach { p ->
+            add("${p.type.label} (${Texts.power(p.capacityKw)}) ${Texts.at(state, p)}" to BuildOrder.RepairPlant(p.id))
         }
         state.lines.filter { it.outageMonthsLeft > 0 }.forEach { l ->
             add("Leitung ${state.station(l.from)?.name} – ${state.station(l.to)?.name}" to BuildOrder.RepairLine(l.id))
@@ -332,16 +354,6 @@ fun BuildMenu(
         TreeNode("Vor Ort bauen", Pic.BUILD, "am Umspannwerk. Dach-PV wächst über die Politik", startOpen = true) {
             substations.forEach { uw -> PlantLeaves(state, uw, onRequest) }
         }
-        state.stations.filter { it.kind == StationKind.INFEED }.forEach { st ->
-            TreeNode("Fernkraftwerke", Pic.OFFSHORE, "Offshore-Wind und alles, was hier keinen Platz hat") {
-                Why(
-                    "Sie liefern über deinen Anschluss ans Überlandnetz (${Texts.power(st.transformerKw)}), den sie sich mit dem Zukauf teilen. " +
-                        "Das Netzentgelt für die Lastspitze fällt weiter an, und bei einer Störung im Überlandnetz liefern sie nichts.",
-                    style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
-                )
-                PlantLeaves(state, st, onRequest)
-            }
-        }
         TreeNode("Leitungen", Pic.GRID, "von welcher Station soll sie ausgehen?") {
             (substations + secondary).forEach { st ->
                 val v = if (st.kind == StationKind.SUBSTATION) "110 kV und 20 kV" else "20 kV"
@@ -365,12 +377,18 @@ private fun amount(u: ResourceUse, v: Double) =
 @Composable
 private fun PlantLeaves(state: GameState, st: Station, onRequest: (BuildRequest) -> Unit) {
     val (fits, full) = Ground.offered(state, st.id).partition { Ground.range(state, it, st.id) != null }
-    fits.forEach { type ->
+    val graded = fits.associateWith { Ground.grade(state, it, st.id) }
+    @Composable
+    fun Leaf(type: PlantType) {
         val range = Ground.range(state, type, st.id)!!
         val cost = GameEngine.orderCost(state, BuildOrder.BuildPlant(type, st.id, range.min)) ?: 0.0
         val yield = Ground.newYield(state, type, st.id, range.min)
         val full1 = FullCost.perMwh(state, type, range.min, cost, yield)
-        PlantLeaf(type, state, st.id, cost, yield, full1) { onRequest(BuildRequest(DialogKind.PLANT, st.id, type)) }
+        PlantLeaf(type, graded.getValue(type), state, st.id, cost, yield, full1) { onRequest(BuildRequest(DialogKind.PLANT, st.id, type)) }
+    }
+    fits.filter { graded[it] != Grade.POOR }.sortedBy { graded[it] }.forEach { key(it) { Leaf(it) } }
+    fits.filter { graded[it] == Grade.POOR }.let { poor ->
+        if (poor.isNotEmpty()) TreeNode("Passt hier schlecht (${poor.size})", Pic.WARN, poor.joinToString(", ") { it.label }, tint = Pop.Pink) { poor.forEach { key(it) { Leaf(it) } } }
     }
     if (full.isNotEmpty()) {
         Row(
@@ -381,14 +399,14 @@ private fun PlantLeaves(state: GameState, st: Station, onRequest: (BuildRequest)
             PicIcon(Pic.CROSS, Bp.Warn, size = 12.dp)
             full.forEach { PicIcon(Pic.of(it), Bp.Disabled, size = 20.dp) }
         }
-        Why("Kein Platz mehr für: ${full.joinToString(", ") { it.label }}." + if (st.kind == StationKind.SUBSTATION) " Das geht nur noch als Fernkraftwerk." else "", color = Bp.Warn)
+        Why("Kein Platz mehr für: ${full.joinToString(", ") { it.label }}." + " Schau auf die Deutschlandkarte.", color = Bp.Warn)
     }
 }
 
 /** Eine baubare Anlage: Symbol, Name und darunter Preis, Bauzeit, Stromkosten und Platz. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlantLeaf(type: PlantType, state: GameState, stationId: String, cost: Double, yield: Double, perMwh: Double?, onClick: () -> Unit) {
+private fun PlantLeaf(type: PlantType, grade: Grade, state: GameState, stationId: String, cost: Double, yield: Double, perMwh: Double?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -396,6 +414,8 @@ private fun PlantLeaf(type: PlantType, state: GameState, stationId: String, cost
         PicIcon(Pic.of(type), plantColor(type), size = 32.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(type.label, style = MaterialTheme.typography.bodyMedium)
+            GradeTag(grade)
+            Home.fits[type]?.let { Text(if (type == PlantType.WIND && grade != it.grade) "Die besten Höhen sind vergeben" else it.why, style = MaterialTheme.typography.labelSmall, color = Bp.TextDim) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Fact(Pic.COIN, "ab ${Texts.mio(cost)}", "Baukosten")
                 Fact(Pic.CLOCK, "${type.buildMonths} Mon.", "Bauzeit")
@@ -702,16 +722,17 @@ private fun PlantLifeCard(state: GameState, report: MonthReport?, p: Plant, onPl
     Column(Modifier.fillMaxWidth().background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { PlantName(p) }
-            Fact(Pic.HOURGLASS, status, "Restliche Lebensdauer", color = color, tint = color)
+            Fact(Pic.HOURGLASS, status, if (p.deal == Deal.SUPPLIER) "Restliche Vertragszeit" else "Restliche Lebensdauer", color = color, tint = color)
         }
-        Why(Texts.at(state, st.id, p.type) + if (left < 0) ". Sie fällt oft aus, liefert 25 % weniger und wird bald stillgelegt." else "")
+        if (p.region != null) Text(Texts.at(state, p), style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
+        Why((if (p.region == null) Texts.at(state, p) else "") + if (left < 0) ". Sie fällt oft aus, liefert 25 % weniger und wird bald stillgelegt." else "")
         PlantUsage(state, report, p)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LifeRule.entries.forEach { k ->
+            LifeRule.entries.filter { p.deal != Deal.SUPPLIER || it == LifeRule.ASK || it == LifeRule.EXTEND }.forEach { k ->
                 FilterChip(
                     selected = p.rule.kind == k,
                     onClick = { if (k == LifeRule.REBUILD) dialogForRule = true else onRule(p.id, PlantRule(k)) },
-                    label = { Text(k.label, maxLines = 1) },
+                    label = { Text(if (p.deal != Deal.SUPPLIER) k.label else if (k == LifeRule.ASK) "Auslaufen" else "Verlängern", maxLines = 1) },
                 )
             }
         }
@@ -723,16 +744,16 @@ private fun PlantLifeCard(state: GameState, report: MonthReport?, p: Plant, onPl
             val wait = left - GameEngine.ruleLeadMonths(state, p)
             val what = when (order) {
                 is BuildOrder.Repower -> "Neubau ${order.type.label} (${Texts.power(order.capacityKw)})"
-                is BuildOrder.Extend -> "Revision, +3 Jahre"
+                is BuildOrder.Extend -> if (p.deal == Deal.SUPPLIER) "Vertrag verlängern, +3 Jahre zum neuen Preis" else "Revision, +3 Jahre"
                 else -> "Abbruch"
             }
             // Die Revision hat erst kurz vor dem Lebensende einen Preis.
-            val cost = GameEngine.orderCost(state, order)?.let { ", heute ${Texts.mio(it)}" } ?: ""
+            val cost = GameEngine.orderCost(state, order)?.takeIf { it > 0 }?.let { ", heute ${Texts.mio(it)}" } ?: ""
             Text(
                 "$what$cost, " + if (wait > 0) "in $wait Mon." else "sobald das Geld reicht",
                 style = MaterialTheme.typography.labelSmall, color = Bp.Accent,
             )
-        } else if (left <= 24) {
+        } else if (left <= 24 && p.deal != Deal.SUPPLIER) {
             Text("Oder einmalig jetzt:", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
             Button(onClick = { dialogForRule = false }, modifier = Modifier.fillMaxWidth()) { Text("Neubau planen …", maxLines = 1) }
             listOf("Revision +3 J." to BuildOrder.Extend(p.id), "Abbruch" to BuildOrder.Decommission(p.id)).forEach { (label, o) ->
@@ -1023,6 +1044,11 @@ fun TechMenu(
             "Neue Technik wirkt dauerhaft. Tippe ein Feld an, um mehr zu erfahren, und wische nach links für spätere Technik. Zwei Projekte können gleichzeitig laufen.",
             style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,
         )
+        val best = remember(state) { TechFit.best(state) }
+        if (best.isNotEmpty()) {
+            SectionTitle("Nilay empfiehlt")
+            best.forEach { (t, m) -> TechTip(state, t, m, onResearch) }
+        }
         SectionTitle("Forschung")
         TechTree(state, onResearch)
         SectionTitle("Automatik")

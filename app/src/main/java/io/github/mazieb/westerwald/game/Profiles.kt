@@ -133,7 +133,7 @@ object Profiles {
             if (far && state.station(p.stationId)?.outageMonthsLeft != 0) continue
             when (p.type) {
                 PlantType.SOLAR -> {
-                    val kw = p.capacityKw * Ground.siteYield(state, p.type, p.stationId)
+                    val kw = p.capacityKw * Ground.siteYield(state, p)
                     solarKw += kw
                     if (far) farSolarKw += kw
                 }
@@ -142,7 +142,7 @@ object Profiles {
                     val kw = p.capacityKw * 0.8 * GameEngine.techYield(state, p.type)
                     storages += LoadShift.Store(kw, kw * p.type.storageHours, p.type.storageEfficiency, p.type.label)
                 } else {
-                    val kw = p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type) * Ground.siteYield(state, p.type, p.stationId)
+                    val kw = p.capacityKw * p.type.availability(moy) * GameEngine.techYield(state, p.type) * Ground.siteYield(state, p)
                     otherKw += kw
                     if (p.type.isWind) windKw += kw
                     if (p.type == PlantType.OFFSHORE) offshoreKw += kw

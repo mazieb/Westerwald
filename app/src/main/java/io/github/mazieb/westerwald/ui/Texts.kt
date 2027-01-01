@@ -7,6 +7,9 @@ import io.github.mazieb.westerwald.game.GameState
 import io.github.mazieb.westerwald.game.Ground
 import io.github.mazieb.westerwald.game.Outcome
 import io.github.mazieb.westerwald.game.PlantType
+import io.github.mazieb.westerwald.game.Plant
+import io.github.mazieb.westerwald.game.Region
+import io.github.mazieb.westerwald.game.Deal
 import io.github.mazieb.westerwald.game.RejectReason
 import io.github.mazieb.westerwald.game.Voltage
 
@@ -99,10 +102,17 @@ object Texts {
         else -> "in der Ferne"
     }
 
+    /** Wie oben, mit Region und Beteiligung. */
+    fun at(state: GameState, p: Plant): String = far(p.region, p.deal) ?: at(state, p.stationId, p.type)
+
+    private fun at(state: GameState, o: BuildOrder.BuildPlant): String = far(o.region, o.deal) ?: at(state, o.stationId, o.type)
+
+    private fun far(r: Region?, d: Deal): String? = r?.let { it.place + if (d == Deal.OWN) "" else " (${d.label})" }
+
     fun projectName(o: BuildOrder, state: GameState): String {
         fun st(id: String) = state.station(id)?.name ?: id
         return when (o) {
-            is BuildOrder.BuildPlant -> "${o.type.label} (${power(o.capacityKw)}) ${at(state, o.stationId, o.type)}"
+            is BuildOrder.BuildPlant -> "${o.type.label} (${power(o.capacityKw)}) ${at(state, o)}"
             is BuildOrder.BuildLine -> "Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
             is BuildOrder.UpgradeTransformer -> "Trafo ${st(o.stationId)} +${power(o.addKw)}"
             is BuildOrder.UpgradeLine -> "Leitung ${line(state, o.lineId)} verstärken +${power(o.addKw)}"
@@ -124,7 +134,7 @@ SO GEHT'S
 • Tippe auf Stationen und Leitungen. Mit zwei Fingern zoomst du.
 • Oben findest du die Menüs: Bauen, Netz (Engpässe, Analyse und Zustand), Kosten, Politik und Technik.
 • Kraftwerke und Speicher baust du zentral am Umspannwerk. Große Anlagen kannst du über einen Kredit finanzieren, grüne Technik auch mit Bürgerbeteiligung. In den Ortsnetzen wächst Dach-PV über die Politik.
-• Platz, Wind und Wasser sind hier knapp. Was nicht passt, baust du als Fernkraftwerk, das über das Überlandnetz liefert.
+• Platz, Wind und Wasser sind hier knapp. Unter Bauen › Deutschland findest du Regionen, in denen es besser passt: allein, im Verbund mit anderen Stadtwerken oder über einen Anbieter.
 • Typische Probleme der Energiewende (Dunkelflaute, Mittagsspitze, Engpässe, Akzeptanz) werden erklärt, sobald sie im Spiel auftreten. Nachlesen: Technik › Energiewende verstehen.
 • Kraftwerke altern. Lege unter Bauen › Kraftwerke für jedes eine Regel fest: Revision, Neubau oder Abbruch. Sie gilt, bis du sie änderst.
 • Mit der Zeit siedeln sich Wohngebiete, Gewerbe und Industrie an (bunte Symbole auf der Karte). Das bringt Arbeitsplätze, aber auch Last.
@@ -149,12 +159,12 @@ SO GEHT'S
             is GameEvent.CongestedTransformer -> "Trafo ${st(event.stationId)} ist überlastet"
             is GameEvent.PlantFailed -> {
                 val p = state.plants.firstOrNull { it.id == event.plantId }
-                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} ${at(state, p.stationId, p.type)} ist kaputt. Bitte reparieren!"
+                if (p == null) "Ein Kraftwerk ist ausgefallen" else "${p.type.label} ${at(state, p)} ist kaputt. Bitte reparieren!"
             }
             is GameEvent.LineFailed -> "Leitung ${line(event.lineId) ?: ""} ist kaputt. Bitte reparieren!"
             is GameEvent.TransformerFailed -> "Trafo ${st(event.stationId)} ist kaputt. Bitte reparieren!"
             is GameEvent.ProjectFinished -> when (val o = event.order) {
-                is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) ${at(state, o.stationId, o.type)}"
+                is BuildOrder.BuildPlant -> "Fertig: ${o.type.label} (${power(o.capacityKw)}) ${at(state, o)}"
                 is BuildOrder.BuildLine -> "Fertig: Leitung ${st(o.from)} – ${st(o.to)} (${power(o.capacityKw)})"
                 is BuildOrder.UpgradeTransformer -> "Fertig: Trafo ${st(o.stationId)} +${power(o.addKw)}"
                 is BuildOrder.UpgradeLine -> "Fertig: Leitung ${line(state, o.lineId) } verstärkt +${power(o.addKw)}"

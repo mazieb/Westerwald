@@ -248,7 +248,7 @@ fun GameScreen(
                         state = state,
                         report = report,
                         selection = selection,
-                        onBuildPlant = { selectedStation?.let { request = BuildRequest(DialogKind.PLANT, it.id) } },
+                        onBuildPlant = { selectedStation?.let { if (it.kind == StationKind.INFEED) { sub = 1; menu = Menu.BUILD } else request = BuildRequest(DialogKind.PLANT, it.id) } },
                         onBuildLine = { selectedStation?.let { request = BuildRequest(DialogKind.LINE, it.id) } },
                         onUpgrade = { selectedStation?.let { request = BuildRequest(DialogKind.UPGRADE, it.id) } },
                         onPlace = onPlace,
@@ -262,7 +262,7 @@ fun GameScreen(
                         Column(Modifier.fillMaxSize()) {
                         menu?.let { PageGuide(it, sub, state, report) }
                         Box(Modifier.weight(1f)) { when (menu) {
-                            Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace, onRule = onRule)
+                            Menu.BUILD -> BuildMenu(state, report, onRequest = { request = it }, onPlace = onPlace, onRule = onRule, sub = sub, onSub = { sub = it })
                             Menu.NETWORK -> Column(Modifier.fillMaxSize()) {
                                 SubTabs(listOf("Engpässe", "Analyse", "Zustand"), sub, { sub = it }, listOf(Pic.WARN, Pic.CHART, Pic.CHECK))
                                 Box(Modifier.weight(1f)) {
@@ -310,7 +310,7 @@ fun GameScreen(
                 request = null
             }
             when (r.kind) {
-                DialogKind.PLANT -> BuildPlantDialog(state, st, onDismiss = { request = null }, onConfirm = confirm, initialType = r.plantType, initialKw = r.kw)
+                DialogKind.PLANT -> BuildPlantDialog(state, st, onDismiss = { request = null }, onConfirm = confirm, initialType = r.plantType, initialKw = r.kw, region = r.region)
                 DialogKind.LINE -> BuildLineDialog(state, st, onDismiss = { request = null }, onConfirm = confirm)
                 DialogKind.UPGRADE -> UpgradeTransformerDialog(state, st, onDismiss = { request = null }, onConfirm = confirm)
             }
@@ -369,7 +369,7 @@ private fun Welcome(state: GameState) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Face(p, Mood.HAPPY, size = 48.dp)
                 Column {
-                    Text(p.first, style = MaterialTheme.typography.titleSmall, color = Bp.Text)
+                    NameAndRole(p, Bp.Text, MaterialTheme.typography.titleSmall)
                     Text(p.job, style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
                 }
             }
@@ -645,13 +645,13 @@ private fun SelectionInfo(
             if (st.outageMonthsLeft > 0) {
                 RepairButton(state, BuildOrder.RepairStation(st.id), "Trafo reparieren", onPlace)
             }
-            state.plants.filter { it.stationId == st.id && it.outageMonthsLeft > 0 }.forEach { p ->
+            state.plants.filter { it.stationId == st.id && it.needsRepair }.forEach { p ->
                 RepairButton(state, BuildOrder.RepairPlant(p.id), "${p.type.label} reparieren", onPlace)
             }
             val plants = state.plants.filter { it.stationId == st.id }
             if (plants.isNotEmpty()) {
                 plants.forEach { p ->
-                    PlantName(p, if (st.kind == StationKind.INFEED) " ${Texts.at(state, st.id, p.type)}" else "")
+                    PlantName(p, if (st.kind == StationKind.INFEED) " ${Texts.at(state, p)}" else "")
                     PlantUsage(state, report, p)
                 }
             }

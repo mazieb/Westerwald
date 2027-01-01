@@ -27,7 +27,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import io.github.mazieb.westerwald.game.StationKind
+import io.github.mazieb.westerwald.game.Deal
+import io.github.mazieb.westerwald.game.Deals
+import io.github.mazieb.westerwald.game.FullCost
+import io.github.mazieb.westerwald.game.Region
+import io.github.mazieb.westerwald.game.mwh
 import io.github.mazieb.westerwald.game.Ground
 import io.github.mazieb.westerwald.game.BuildOrder
 import io.github.mazieb.westerwald.game.Economy
@@ -73,13 +85,22 @@ fun BuildPlantDialog(
     onConfirm: (BuildOrder) -> Unit,
     initialType: PlantType? = null,
     initialKw: Int? = null,
+    region: Region? = null,
 ) {
-    val options = PlantType.entries.filter { GameEngine.unlocked(state, it) && Ground.range(state, it, station.id) != null }
+    val far = station.kind == StationKind.INFEED
+    // Ohne Angabe die Gegend, in der diese Technik am besten passt.
+    val place = if (far) region ?: Region.bestFor(initialType ?: PlantType.OFFSHORE).firstOrNull() else null
+    fun rangeOf(t: PlantType, d: Deal) = Ground.range(state, t, station.id, region = place, deal = d)
+    var wish by remember { mutableStateOf(Deal.OWN) }
+    val options = PlantType.entries.filter { t -> GameEngine.unlocked(state, t) && Deal.entries.any { (far || it == Deal.OWN) && rangeOf(t, it) != null } }
     var type by remember { mutableStateOf(initialType?.takeIf { it in options } ?: options.firstOrNull() ?: PlantType.SOLAR) }
-    val range = Ground.range(state, type, station.id) ?: KwRange(0, 0, 1)
+    val deals = Deal.entries.filter { (far || it == Deal.OWN) && rangeOf(type, it) != null }
+    // Ist für eine eigene Anlage zu wenig Platz, bleibt oft noch ein Anteil.
+    val deal = wish.takeIf { it in deals } ?: deals.firstOrNull() ?: Deal.OWN
+    val range = rangeOf(type, deal) ?: KwRange(0, 0, 1)
     var kw by remember { mutableFloatStateOf((initialKw ?: 0).coerceIn(range.min, range.max).toFloat()) }
     var financing by remember { mutableStateOf(Financing.CASH) }
-    val baseOrder = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max))
+    val baseOrder = BuildOrder.BuildPlant(type, station.id, kw.roundToInt().coerceIn(range.min, range.max), region = place, deal = deal)
     val fullCost = GameEngine.orderCost(state, baseOrder) ?: 0.0
     val share = GameEngine.financingShare(financing, type, fullCost)
     val fin = if (share < 0) Financing.CASH else financing
@@ -87,10 +108,11 @@ fun BuildPlantDialog(
     val upfront = fullCost * (1 - GameEngine.financingShare(fin, type, fullCost))
 
     BuildDialog(
-        title = if (station.kind == StationKind.INFEED) "Fernkraftwerk" else "Kraftwerk bei ${station.name}",
+        title = if (far) "Kraftwerk ${place?.place ?: "in der Ferne"}" else "Kraftwerk bei ${station.name}",
         state = state,
         order = order,
         upfrontMio = upfront,
+        confirmLabel = if (deal == Deal.SUPPLIER) "Unterschreiben" else "Bauen",
         onDismiss = onDismiss,
         onConfirm = { onConfirm(order) },
     ) {
@@ -98,19 +120,67 @@ fun BuildPlantDialog(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = type == option, onClick = {
                     type = option
-                    kw = Ground.range(state, option, station.id)!!.min.toFloat()
+                    kw = 0f // rastet auf die kleinste erlaubte Größe
                 })
                 PicIcon(Pic.of(option), plantColor(option), Modifier.padding(end = 10.dp), size = 24.dp)
                 Column {
                     Text(option.label, style = MaterialTheme.typography.bodyLarge)
-                    Why("${Texts.hint(option)}. Platz für ${Texts.power(Ground.freeKw(state, option, station.id))}", style = MaterialTheme.typography.bodySmall)
+                    Why("${Texts.hint(option)}. Platz für ${Texts.power(Ground.freeKw(state, option, station.id, region = place))}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        KwSlider("Leistung", range, kw) { kw = it }
-        PlantCostInfo(state, type, kw.roundToInt(), fullCost, station.id)
-        FinancingPicker(state, type, fullCost, fin) { financing = it }
-        GameEngine.plantCost(state, order)?.let { CostParts(it, station.kind == StationKind.INFEED) }
+        if (far) DealPicker(deal, deals) { d -> wish = d; rangeOf(type, d)?.let { r -> kw = kw.roundToInt().coerceIn(r.min, r.max).toFloat() } }
+        KwSlider("Leistung", range, kw.coerceIn(range.min.toFloat(), range.max.toFloat())) { kw = it }
+        if (deal == Deal.SUPPLIER) SupplyInfo(state, type, order.capacityKw, place)
+        else {
+            PlantCostInfo(state, type, order.capacityKw, fullCost, station.id, region = place)
+            FinancingPicker(state, type, fullCost, fin) { financing = it }
+        }
+        if (deal != Deal.SUPPLIER) GameEngine.plantCost(state, order)?.let { CostParts(it, far) }
+    }
+}
+
+/** Allein, im Verbund oder über einen Anbieter. */
+@Composable
+private fun DealPicker(deal: Deal, deals: List<Deal>, onChange: (Deal) -> Unit) {
+    Text("Wer baut?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Deal.entries.forEach { d ->
+            val ok = d in deals
+            val color = if (!ok) Bp.Disabled else if (d == deal) Bp.Accent else Bp.TextDim
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (d == deal) Bp.SurfaceHigh else Color.Transparent).border(1.dp, color, RoundedCornerShape(8.dp))
+                    .selectable(d == deal, enabled = ok, role = Role.RadioButton) { onChange(d) }.padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                PicIcon(dealPic(d), color, size = 24.dp)
+                Text(d.label, style = MaterialTheme.typography.labelMedium, color = if (ok) Bp.Text else Bp.Disabled, maxLines = 1)
+            }
+        }
+    }
+    Text(
+        when (deal) {
+            Deal.OWN -> "Gehört dir, du steuerst es."
+            Deal.SHARED -> "12 % billiger, 6 Monate länger. Der Verbund steuert."
+            Deal.SUPPLIER -> "Nichts vorab, 5 Jahre fester Preis."
+        },
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Why(deal.text, style = MaterialTheme.typography.bodySmall)
+}
+
+/** Was ein Liefervertrag kostet. */
+@Composable
+private fun SupplyInfo(state: GameState, type: PlantType, kw: Int, region: Region?) {
+    val eur = Deals.priceEur(state, type, region, kw)
+    val yearly = mwh(kw * FullCost.yearlyYield(state, type, region?.fits?.get(type)?.yield ?: 1.0)) * 12 * eur / 1e6
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(Bp.SurfaceHigh, RoundedCornerShape(6.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Fact(Pic.CONTRACT, "$eur €/MWh", "Fester Preis", color = if (eur <= Economy.importPrice(state)) Bp.Ok else Bp.Warn)
+            Fact(Pic.GRID, "${Economy.importPrice(state)} €/MWh", "Zum Vergleich Fernstrom")
+        }
+        Text("Rund ${Texts.mio(yearly)} im Jahr", style = MaterialTheme.typography.bodySmall)
+        Why("Du zahlst jede gelieferte MWh, auch wenn der Strom an der Börse gerade billiger ist. Steigen die Preise, schützt dich der Vertrag.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -210,7 +280,7 @@ fun RebuildDialog(
         PlantCostInfo(state, type, kw.roundToInt(), fullCost, station.id, plant)
         FinancingPicker(state, type, fullCost, fin) { financing = it }
         GameEngine.plantCost(state, order)?.let { CostParts(it) }
-        GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw))?.let { green ->
+        GameEngine.orderCost(state, BuildOrder.BuildPlant(type, station.id, order.capacityKw, region = plant.region, deal = plant.deal))?.let { green ->
             Why(
                 "Zum Vergleich auf der grünen Wiese: ${Texts.mio(green)} (mit Grundstück und neuem Netzanschluss, ohne Abriss).",
                 style = MaterialTheme.typography.bodySmall, color = Bp.TextDim,

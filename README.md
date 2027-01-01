@@ -60,7 +60,7 @@ Die CI führt bis auf die Balance-Tabellen alles bei jedem Push aus. Im Emulator
 | `app/src/main/java/…/ui/` | Oberfläche mit Jetpack Compose: Karte, Menüs, Dialoge |
 | `app/src/main/assets/levels/` | Die Region als JSON |
 | `CHANGELOG.md` | Änderungen je Version, daraus entstehen die Release-Texte |
-| `tools/` | Erzeugt Level aus Overture Maps |
+| `tools/` | Erzeugt Level aus Overture Maps und die Deutschlandkarte aus Natural Earth |
 | `docs/` | [Konzept](docs/KONZEPT.md) und [Technik, Märkte, Quellen](docs/TECHNIK.md) |
 | `fastlane/` | Texte für den App-Store |
 
@@ -91,6 +91,7 @@ Für F-Droid sind die Texte unter `fastlane/` vorbereitet. Eingereicht ist die A
 
 - Code: [GPL-3.0-or-later](LICENSE)
 - Kartendaten: [Overture Maps Foundation](https://overturemaps.org/), überwiegend © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, [ODbL](https://opendatacommons.org/licenses/odbl/). Die Leveldateien sind daraus abgeleitet und stehen ebenfalls unter der ODbL.
+- Deutschlandkarte: [Natural Earth](https://www.naturalearthdata.com/), gemeinfrei.
 - Höhen: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) auf AWS Open Data, u. a. aus SRTM (NASA/USGS) und EU-DEM (Europäische Union, Copernicus). [Alle Quellen](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)
 
 Preise, Bauzeiten und Wirkungen sind für den Spielfluss vereinfacht und keine Prognosen.

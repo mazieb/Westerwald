@@ -136,10 +136,10 @@ data class PlantCosts(
 
         fun of(state: GameState, p: Plant): PlantCosts {
             val expected = p.ageMonths < 12 && p.paidMio != null || p.meanKw == null
-            val kw = if (expected) p.capacityKw * FullCost.yearlyYield(state, p.type, Ground.siteYield(state, p.type, p.stationId)) else p.meanKw!!
+            val kw = if (expected) p.capacityKw * FullCost.yearlyYield(state, p.type, Ground.siteYield(state, p)) else p.meanKw!!
             return PlantCosts(
-                Savings.rateMio(state, p.type, paidMio(state, p)), p.capacityKw / 1000.0 * p.type.upkeepPerMwMonth * Economy.upkeepFactor(state),
-                Economy.marginalParts(state, p.type), mwh(max(1.0, kw)), expected,
+                Savings.rateMio(state, p.type, paidMio(state, p)), Deals.upkeepMio(p) * Economy.upkeepFactor(state),
+                Economy.marginalParts(state, p), mwh(max(1.0, kw)), expected,
             )
         }
     }
@@ -168,6 +168,8 @@ data class SavingStep(
     val co2Tons: Double,
     /** Der Teil des Vorteils vor Abzug der Baukosten, der aus dem CO₂-Preis kommt. */
     val co2Mio: Double,
+    /** Beste Gegend für ein Kraftwerk in der Ferne. */
+    val region: Region? = null,
 )
 
 /** Alle Maßnahmen zusammen. Jede ist so gerechnet, als wären die davor schon umgesetzt, die Summe stimmt also. */
@@ -199,7 +201,7 @@ object Savings {
         val running = state.projects.map { it.order }
         val gone = running.mapNotNull { (it as? BuildOrder.Decommission)?.plantId }.toSet()
         val replaced = running.filterIsInstance<BuildOrder.Repower>().associateBy { it.plantId }
-        val coming = running.filterIsInstance<BuildOrder.BuildPlant>().mapIndexed { i, o -> plant(state, 2_000_000 + i, o.type, o.stationId, o.capacityKw) }
+        val coming = running.filterIsInstance<BuildOrder.BuildPlant>().mapIndexed { i, o -> plant(state, 2_000_000 + i, o.type, o.stationId, o.capacityKw, o.region).copy(deal = o.deal, priceEur = o.priceEur) }
         return state.copy(
             plants = state.plants.filter { it.id !in gone }.map { p ->
                 val new = replaced[p.id]
@@ -211,9 +213,9 @@ object Savings {
         )
     }
 
-    private fun plant(state: GameState, id: Int, type: PlantType, stationId: String, kw: Int): Plant {
+    private fun plant(state: GameState, id: Int, type: PlantType, stationId: String, kw: Int, region: Region? = null): Plant {
         val st = state.station(stationId)
-        return Plant(id, type, stationId, kw, st?.x ?: 0.0, st?.y ?: 0.0)
+        return Plant(id, type, stationId, kw, st?.x ?: 0.0, st?.y ?: 0.0, region = region)
     }
 
     private fun year(s: GameState): Year {
@@ -251,17 +253,18 @@ object Savings {
             // Laufende Baustellen stecken in s schon als fertige Anlagen.
             val ground = s.copy(projects = emptyList())
             for (st in s.stations.filter { it.kind != StationKind.SECONDARY }) for (type in PlantType.entries) {
-                val range = Ground.range(ground, type, st.id) ?: continue
+                val region = if (st.kind == StationKind.INFEED) Region.bestFor(type).firstOrNull { Ground.range(ground, type, st.id, region = it) != null } ?: continue else null
+                val range = Ground.range(ground, type, st.id, region = region) ?: continue
                 if (type.isStorage || !GameEngine.unlocked(state, type) || steps.any { it.type == type && it.stationId == st.id && it.plantId == null }) continue
                 // Fern lohnt der Blick nur auf das, was es hier nicht oder nur schlechter gibt.
                 if (st.kind == StationKind.INFEED && type != PlantType.OFFSHORE && Ground.range(ground, type, s.stations.first { it.kind == StationKind.SUBSTATION }.id) != null) continue
                 val sizes = listOf(0.0, 0.1, 0.25, 0.5).map { (((demand * it - range.min) / range.step).roundToInt() * range.step + range.min).coerceIn(range.min, range.max) }.distinct()
                 for (kw in sizes) {
-                    val cost = GameEngine.orderCost(state, BuildOrder.BuildPlant(type, st.id, kw)) ?: continue
+                    val cost = GameEngine.orderCost(state, BuildOrder.BuildPlant(type, st.id, kw, region = region)) ?: continue
                     if (cost > limit) continue
-                    val next = s.copy(plants = s.plants + plant(s, 3_000_000 + steps.size, type, st.id, kw))
+                    val next = s.copy(plants = s.plants + plant(s, 3_000_000 + steps.size, type, st.id, kw, region))
                     val y = year(next)
-                    out += SavingStep(type, kw, st.id, null, cost, y.mio - now.mio - rateMio(state, type, cost), now.tons - y.tons, now.co2Mio - y.co2Mio) to next
+                    out += SavingStep(type, kw, st.id, null, cost, y.mio - now.mio - rateMio(state, type, cost), now.tons - y.tons, now.co2Mio - y.co2Mio, region) to next
                 }
             }
             return worth(out)
