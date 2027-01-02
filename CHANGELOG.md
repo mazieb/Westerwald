@@ -2,7 +2,18 @@
 
 Die Texte zu jeder Version stehen auch im passenden [GitHub-Release](https://github.com/mazieb/Westerwald/releases). Der Release-Workflow übernimmt sie von hier.
 
-## v0.10.0
+## v0.9.3
+
+**Geändert**
+- Der Betrieb läuft jetzt von allein. Du gibst nur noch die Linie vor:
+  - **Strom einkaufen:** absichern, gemischt oder Tagesmarkt. Je mehr du vorab kaufst, desto weniger schwanken die Kosten.
+  - **Trupps:** Vorsorge, Bereitschaft oder Bauen, dazu eine kleine, normale oder große Mannschaft. Einteilen, ausruhen und einstellen passiert automatisch.
+  - **Reparaturen:** sofort oder erst nach deiner Entscheidung.
+- Aus vier Seiten unter „Betrieb“ sind zwei geworden. Kraftwerke und Speicher stehen auf „Auto“, du kannst jederzeit eingreifen.
+- „Vorspulen“ hält nur noch an, wenn du gebraucht wirst.
+- Der Händlerdienst beim Vorspulen kostet nichts mehr, und den Wartungsvertrag unter „Technik“ ersetzt die neue Vorgabe für Reparaturen.
+
+## v0.9.2
 
 **Neu**
 - Bauen › Deutschland: eine Karte mit elf Regionen von der Nordsee bis zum Alpenvorland. Jede hat eigene Bedingungen für Ertrag, Preis und Platz. Tippe auf eine Technik, und die Karte zeigt, wo sie passt.

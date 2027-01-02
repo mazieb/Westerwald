@@ -41,7 +41,7 @@ enum class Tech(
         "Schalter und Sensoren finden Fehler selbst und versorgen Häuser über Umwege. Erste Ortsnetze werden dafür digitalisiert."),
 
     SMART_METER("Smart Meter und Leitsystem", TechBranch.DIGITAL, TechStage.IN_USE, 0, 2, 1.0, 6, 0, emptyList(),
-        "Schaltet den Wartungsvertrag und Verträge mit Tag- und Nachtpreis frei, senkt die Lastspitze um 3 %.",
+        "Schaltet Verträge mit Tag- und Nachtpreis frei, senkt die Lastspitze um 3 %.",
         "Der Rollout hängt: Ende 2025 hatten erst rund 1,1 von 4,7 Millionen Pflichtfällen ein Gerät. Die Bundesnetzagentur geht gegen säumige Betreiber vor."),
     FORECAST_AI("KI-Prognose und Wartung", TechBranch.DIGITAL, TechStage.IN_USE, 1, 2, 3.0, 12, 0, listOf("SMART_METER"),
         "Bauteile fallen 40 % seltener aus.",

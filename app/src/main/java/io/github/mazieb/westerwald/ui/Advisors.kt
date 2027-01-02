@@ -38,7 +38,6 @@ import io.github.mazieb.westerwald.game.Rules
 import io.github.mazieb.westerwald.game.Society
 import io.github.mazieb.westerwald.game.Tech
 import io.github.mazieb.westerwald.game.Workdays
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -192,7 +191,7 @@ internal fun guide(menu: Menu, sub: Int): Person = when (menu) {
     Menu.COSTS -> if (sub == 3) Person.NILAY else Person.KLARA
     Menu.POLITICS -> Person.OTTO
     Menu.TECH -> Person.NILAY
-    Menu.OPS -> when (sub) { 0 -> Person.KLARA; 3 -> Person.BRUNO; else -> Person.GRETA }
+    Menu.OPS -> Person.GRETA
 }
 
 private fun count(n: Int, one: String, many: String) = if (n == 1) "Ein $one" else "$n $many"
@@ -217,15 +216,9 @@ private fun guideLine(menu: Menu, sub: Int, state: GameState, report: MonthRepor
         }
         Menu.POLITICS -> if (state.zoneOffer) Say("Ein Nachbarort will mitmachen!") else Society.angryTotal(state).let { n -> if (n > 0) Say("${count(n, "Bürger ist", "Bürger sind")} wütend.", mood = if (n >= 4) Mood.ALARMED else Mood.WORRIED) else smallTalk(Person.OTTO, state, report) }
         Menu.TECH -> smallTalk(Person.NILAY, state, report)
-        Menu.OPS -> when (sub) {
-            0 -> Workdays.plan(state).let { p ->
-                if (abs(p.gapKw) <= 0.03 * p.loadKw) Say("Für morgen passt alles.")
-                else if (p.gapKw > 0) Say("Uns fehlen ${Texts.power(p.gapKw)} für morgen.", mood = Mood.WORRIED) else Say("Wir haben ${Texts.power(-p.gapKw)} übrig. Verkaufen?")
-            }
-            1 -> Say("Was soll morgen laufen?")
-            2 -> Say("Billig laden, teuer entladen.")
-            else -> state.ops.teams.count { it.sickDays == 0 && it.fatigue > Workdays.TIRED }.let { n -> if (n > 0) Say("${count(n, "Trupp ist", "Trupps sind")} erschöpft.", mood = Mood.WORRIED) else Say("Die Trupps sind bereit.") }
-        }
+        Menu.OPS -> if (sub == 0) Workdays.traded(state).let { p ->
+            if (p.gapKw > 0.03 * p.loadKw) Say("Morgen fehlen ${Texts.power(p.gapKw)}!", mood = Mood.ALARMED) else Say("Gib die Linie vor, wir machen den Rest.")
+        } else Say("Läuft von allein. Greif nur ein, wenn du willst.")
     }
 }
 

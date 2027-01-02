@@ -44,7 +44,7 @@ object TechFit {
                 val broken = s.stations.count { it.outageMonthsLeft > 0 } + s.lines.count { it.outageMonthsLeft > 0 } + s.plants.count { it.outageMonthsLeft > 0 }
                 if (broken > 0) now("Gerade defekt: $broken Teile") else later("${s.lines.size + s.stations.size} Leitungen und Stationen können ausfallen")
             }
-            Tech.SMART_METER -> now("Grundlage für Tarife und Automatik")
+            Tech.SMART_METER -> now("Grundlage für neue Tarife")
             Tech.ROBOTICS -> if (s.projects.size >= 2) now("${s.projects.size} Baustellen laufen") else later("Lohnt, wenn du viel baust")
             Tech.DYNAMIC_TARIFF -> if (small >= 0.7) now("Ortsnetztrafos: bis ${pct(small)} ausgelastet") else later("Senkt auch das Netzentgelt")
             Tech.DEMAND_RESPONSE -> s.settlements.count { it.kind == SettlementKind.INDUSTRY }.let { if (it > 0) now("$it Industriebetriebe im Gebiet") else later("Wirkt auch im Umland, mehr mit Industrie") }

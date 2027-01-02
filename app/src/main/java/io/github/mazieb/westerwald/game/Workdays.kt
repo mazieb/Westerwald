@@ -1,6 +1,5 @@
 package io.github.mazieb.westerwald.game
 
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -35,8 +34,24 @@ data class Team(
     val power: Double get() = if (!works) 0.0 else skill * if (fatigue > Workdays.TIRED) 0.5 else 1.0
 }
 
+/** Vorgabe für den Handel: So viel vom erwarteten Bedarf wird schon in der Vorwoche zum festen Preis gekauft. */
+enum class TradePlan(val label: String, val share: Double, val short: String, val text: String) {
+    SAFE("Absichern", 0.8, "Viel zum festen Preis, kaum Überraschungen.", "80 % des Bedarfs werden eine Woche vorher gekauft, 3 % über dem üblichen Preis. Dunkelflauten und teure Tage treffen dich kaum."),
+    MIXED("Gemischt", 0.4, "Etwas Sicherheit, etwas Tagespreis.", "40 % des Bedarfs werden eine Woche vorher gekauft, der Rest Tag für Tag."),
+    SPOT("Tagesmarkt", 0.0, "Billig bei Wind und Sonne, teuer bei Flaute.", "Alles wird erst am Vortag gekauft. Das ist oft günstig, aber teure Tage zahlst du voll."),
+}
+
+/** Vorgabe für die Trupps: Worum sie sich zuerst kümmern. Reparaturen gehen immer vor. */
+enum class CrewFocus(val label: String, val short: String, val text: String) {
+    CARE("Vorsorge", "Warten das Netz, damit wenig ausfällt.", "Zwei von drei Trupps warten Netz und Kraftwerke, einer steht bereit. Das senkt den Verschleiß."),
+    HELP("Bereitschaft", "Beheben Störungen sofort.", "Zwei von drei Trupps stehen bereit und beheben viele Störungen noch am selben Tag, einer wartet."),
+    BUILD("Bauen", "Machen Baustellen schneller fertig.", "Zwei von drei Trupps helfen auf Baustellen, einer wartet. Ohne Baustelle arbeiten sie wie bei Vorsorge."),
+}
+
+enum class CrewSize(val label: String, val extra: Int) { SMALL("Klein", -1), NORMAL("Normal", 0), LARGE("Groß", 2) }
+
 enum class StorageMode(val label: String, val text: String) {
-    CYCLE("Tagesgeschäft", "Kauft mittags billig und verkauft abends teuer. Der Füllstand bleibt gleich."),
+    CYCLE("Auto", "Kauft mittags billig und verkauft abends teuer. Der Füllstand bleibt gleich."),
     CHARGE("Laden", "Nimmt den ganzen Tag Strom auf."),
     HOLD("Halten", "Hebt den Vorrat auf."),
     DISCHARGE("Entladen", "Gibt den Vorrat ab."),
@@ -58,8 +73,6 @@ data class DayResult(
     val tradeMio: Double, val fuelMio: Double, val storageMio: Double, val staffMio: Double,
     /** Davon Aufpreis für ungeplante Mengen. */
     val balancingMio: Double,
-    /** Ersparnis gegenüber einem einfachen Betrieb ohne Vorausplanung. */
-    val advantageMio: Double,
     val shortKw: Double = 0.0,
     val notes: List<DayNote> = emptyList(),
 )
@@ -70,10 +83,16 @@ data class Ops(
     /** Nächster Arbeitstag im Monat, 0 bis 19. */
     val day: Int = 0,
     val seed: Long = 0,
+    // Vorgaben, nach denen der Betrieb von allein läuft
+    val trade: TradePlan = TradePlan.MIXED,
+    val focus: CrewFocus = CrewFocus.CARE,
+    val crew: CrewSize = CrewSize.NORMAL,
+    /** Defektes wird sofort repariert, solange Geld da ist. */
+    val repair: Boolean = true,
     /** Kauf (positiv) oder Verkauf (negativ) für den nächsten Tag in kW. */
     val dayAheadKw: Double = 0.0,
     val blocks: List<Block> = emptyList(),
-    /** Fahrplan der regelbaren Kraftwerke: 0, 0,5 oder 1. */
+    /** Eingriffe in den Fahrplan: 0, 0,5 oder 1. Ohne Eintrag läuft das Kraftwerk von allein. */
     val levels: Map<Int, Double> = emptyMap(),
     val running: Set<Int> = emptySet(),
     val modes: Map<Int, StorageMode> = emptyMap(),
@@ -89,14 +108,14 @@ data class Ops(
     val last: DayResult? = null,
     // Summen des laufenden Monats
     val doneDays: Int = 0,
-    val tradeMio: Double = 0.0, val fuelMio: Double = 0.0, val staffMio: Double = 0.0, val advantageMio: Double = 0.0,
+    val tradeMio: Double = 0.0, val fuelMio: Double = 0.0, val staffMio: Double = 0.0,
     val shortMwh: Double = 0.0, val loadMwh: Double = 0.0,
     val runKw: Map<Int, Double> = emptyMap(),
 ) {
     /** Alle Tage des Monats wurden einzeln gespielt. */
     val complete: Boolean get() = doneDays >= Workdays.DAYS
     val paidMio: Double get() = tradeMio + fuelMio + staffMio
-    fun newMonth() = copy(day = 0, doneDays = 0, tradeMio = 0.0, fuelMio = 0.0, staffMio = 0.0, advantageMio = 0.0, shortMwh = 0.0, loadMwh = 0.0, runKw = emptyMap())
+    fun newMonth() = copy(day = 0, doneDays = 0, tradeMio = 0.0, fuelMio = 0.0, staffMio = 0.0, shortMwh = 0.0, loadMwh = 0.0, runKw = emptyMap())
 }
 
 /** Wetter eines Tages, jeweils als Faktor auf den Durchschnitt des Monats. */
@@ -133,8 +152,11 @@ object Workdays {
     const val LONG_FACTOR = 0.55
     const val SELL_FACTOR = 0.9
     const val BLOCK_PREMIUM = 1.03
-    /** Was der Händlerdienst beim Vorspulen je MWh nimmt. */
-    const val SERVICE_EUR = 4.0
+    /** Ab hier bekommt ein Trupp frei, und bis hier erholt er sich. */
+    private const val REST_AT = 60.0
+    private const val READY_AT = 25.0
+    /** Darunter lohnt Wartung nicht mehr. */
+    private const val WORN = 15.0
     const val HIRE_MIO = 0.01
     private const val MAX_LEVEL_EXTRA = 3
     private val NAMES = listOf("Ahorn", "Buche", "Kiefer", "Eiche", "Linde", "Erle", "Esche", "Tanne", "Birke", "Ulme", "Lärche", "Weide")
@@ -198,8 +220,8 @@ object Workdays {
 
     fun nextWeek(state: GameState) = today(state) / WEEK + 1
 
-    /** Preis für einen Wochenblock: erwarteter Mittelwert plus Aufschlag für die Sicherheit. */
-    fun blockPrice(state: GameState): Int = (weekDays(state).map { marketPrice(state, it, forecast(state, it)) }.average() * BLOCK_PREMIUM).roundToInt()
+    /** Preis für einen Wochenblock: der übliche Preis plus Aufschlag für die Sicherheit, egal wie das Wetter wird. */
+    fun blockPrice(state: GameState): Int = (Economy.importPrice(state) * BLOCK_PREMIUM).roundToInt()
 
     private fun weekDays(state: GameState) = nextWeek(state).let { it * WEEK until (it + 1) * WEEK }
 
@@ -246,7 +268,17 @@ object Workdays {
     private fun renewKw(state: GameState, w: Weather) = state.plants.filter { !controllable(it.type) }.sumOf { possibleKw(state, it, w) } + roofKw(state) * w.sun
     private fun roofKw(state: GameState) = state.stations.filter { it.kind == StationKind.SECONDARY && it.outageMonthsLeft == 0 }.sumOf { GameEngine.stationPvKw(state, it.id) }
 
-    fun mode(state: GameState, p: Plant): StorageMode = state.ops.modes[p.id] ?: if (p.type.storageHours <= 12) StorageMode.CYCLE else StorageMode.HOLD
+    /** Hat der Spieler in diese Anlage eingegriffen? */
+    fun manual(state: GameState, p: Plant) = if (p.type.isStorage) state.ops.modes[p.id].let { it != null && it != StorageMode.CYCLE } else p.id in state.ops.levels
+
+    /** Von allein nutzen kleine Speicher den Tag, große die billigen und teuren Tage. */
+    fun mode(state: GameState, p: Plant): StorageMode {
+        state.ops.modes[p.id]?.let { if (it != StorageMode.CYCLE) return it }
+        if (p.type.storageHours <= 12) return StorageMode.CYCLE
+        val usual = Economy.importPrice(state)
+        val price = dayPrice(state)
+        return if (price < p.type.storageEfficiency * usual) StorageMode.CHARGE else if (price > 1.15 * usual) StorageMode.DISCHARGE else StorageMode.HOLD
+    }
     fun capacityMwh(p: Plant): Double = p.capacityKw / 1000.0 * p.type.storageHours
     fun storedMwh(state: GameState, p: Plant): Double = (state.ops.storedMwh[p.id] ?: (capacityMwh(p) / 2)).coerceIn(0.0, capacityMwh(p))
 
@@ -301,13 +333,66 @@ object Workdays {
 
     // ---- Entscheidungen --------------------------------------------------------------------
 
-    fun setDayAhead(state: GameState, kw: Double): GameState = trade(state, plan(state), kw)
+    /** Der Plan, nachdem der Handel gekauft hat, was laut Vorhersage fehlt, oder den Überschuss verkauft hat. */
+    fun traded(state: GameState): DayPlan = plan(state).let { p ->
+        p.copy(dayAheadKw = (p.dayAheadKw + p.gapKw).coerceIn(min(0.0, -p.exportRoomKw - p.blockKw), max(0.0, p.importRoomKw - p.blockKw)))
+    }
 
-    private fun trade(state: GameState, p: DayPlan, kw: Double) =
-        state.copy(ops = state.ops.copy(dayAheadKw = kw.coerceIn(min(0.0, -p.exportRoomKw - p.blockKw), max(0.0, p.importRoomKw - p.blockKw))))
+    fun closeGap(state: GameState): GameState = state.copy(ops = state.ops.copy(dayAheadKw = traded(state).dayAheadKw))
 
-    /** Kauft genau, was laut Vorhersage fehlt, oder verkauft den Überschuss. */
-    fun closeGap(state: GameState): GameState = plan(state).let { trade(state, it, it.dayAheadKw + it.gapKw) }
+    fun setTrade(state: GameState, t: TradePlan) = state.copy(ops = state.ops.copy(trade = t))
+    fun setFocus(state: GameState, f: CrewFocus) = state.copy(ops = state.ops.copy(focus = f))
+    fun setCrew(state: GameState, c: CrewSize) = state.copy(ops = state.ops.copy(crew = c))
+    /** Ein alter Wartungsvertrag aus früheren Spielständen endet mit. */
+    fun setRepair(state: GameState, on: Boolean) = state.copy(ops = state.ops.copy(repair = on), autoRepair = state.autoRepair && on)
+
+    /** Alles, was vor einem Arbeitstag nach den Vorgaben von allein passiert. */
+    fun prepare(state: GameState): GameState {
+        var s = if (state.ops.repair) GameEngine.autopilot(state, always = true).first else state
+        s = schedule(resize(s))
+        // Am Freitag wird für die nächste Woche eingekauft.
+        if (s.ops.day % WEEK == WEEK - 1 && s.ops.trade.share > 0) {
+            val bought = blockKw(s, nextWeek(s))
+            buyBlock(s, (nextWeekGapKw(s) + bought) * s.ops.trade.share - bought).let { s = it }
+        }
+        return closeGap(s)
+    }
+
+    fun crewGoal(state: GameState) = (teamsNeeded(state) + state.ops.crew.extra).coerceIn(1, maxTeams(state))
+
+    /** Je Tag kommt oder geht höchstens ein Trupp. */
+    private fun resize(s: GameState): GameState = (s.ops.teams.size - crewGoal(s)).let { d ->
+        if (d < 0) hire(s) else if (d > 0) dismiss(s, s.ops.teams.minBy { it.skill }.id) else s
+    }
+
+    private fun schedule(s: GameState): GameState {
+        val teams = s.ops.teams
+        val resting = teams.filter { it.sickDays == 0 && (it.fatigue > REST_AT || it.task == TeamTask.REST && it.fatigue >= READY_AT) }
+            .sortedByDescending { it.fatigue }.take(max(1, teams.size / 2)).map { it.id }.toSet()
+        val builds = s.projects.filter { !isRepair(it.order) && it.monthsLeft > 1 }.sortedBy { it.monthsLeft }
+        val grid = TeamTask.GRID.takeIf { s.ops.gridWear > WORN }
+        val plants = TeamTask.PLANTS.takeIf { s.ops.plantWear > WORN && s.plants.isNotEmpty() }
+        val worst = if (s.ops.plantWear > s.ops.gridWear) plants ?: grid else grid ?: plants
+        val focus = if (s.ops.focus == CrewFocus.BUILD && builds.isEmpty()) CrewFocus.CARE else s.ops.focus
+        val turn = when (focus) {
+            CrewFocus.CARE -> listOf(grid ?: plants, plants ?: grid, TeamTask.STANDBY)
+            CrewFocus.HELP -> listOf(TeamTask.STANDBY, worst, TeamTask.STANDBY)
+            CrewFocus.BUILD -> listOf(TeamTask.PROJECT, worst, TeamTask.PROJECT)
+        }
+        val repairs = ArrayDeque(s.projects.filter { isRepair(it.order) }.map { it.id })
+        var i = 0
+        val jobs = teams.filter { it.sickDays == 0 && it.id !in resting }.sortedBy { it.fatigue }.associate { t ->
+            t.id to if (repairs.isNotEmpty()) TeamTask.PROJECT to repairs.removeFirst() else {
+                // Ist nichts zu warten, lernt der Trupp dazu.
+                val task = turn[i++ % turn.size] ?: if (t.skill < 1.2) TeamTask.TRAINING else TeamTask.STANDBY
+                task to if (task == TeamTask.PROJECT) builds.first().id else null
+            }
+        }
+        return s.copy(ops = s.ops.copy(teams = teams.map { t ->
+            val (task, project) = jobs[t.id] ?: ((if (t.id in resting) TeamTask.REST else TeamTask.STANDBY) to null)
+            t.copy(task = task, projectId = project)
+        }))
+    }
 
     fun buyBlock(state: GameState, kw: Double): GameState {
         val week = nextWeek(state)
@@ -317,8 +402,11 @@ object Workdays {
         return state.copy(ops = state.ops.copy(blocks = state.ops.blocks.filter { it.week >= week - 1 } + Block(week, amount, blockPrice(state))))
     }
 
-    fun setLevel(state: GameState, plantId: Int, level: Double) = state.copy(ops = state.ops.copy(levels = state.ops.levels + (plantId to level.coerceIn(0.0, 1.0))))
-    fun setMode(state: GameState, plantId: Int, mode: StorageMode) = state.copy(ops = state.ops.copy(modes = state.ops.modes + (plantId to mode)))
+    /** Ohne Wert läuft die Anlage wieder von allein. */
+    fun setLevel(state: GameState, plantId: Int, level: Double?) =
+        state.copy(ops = state.ops.copy(levels = if (level == null) state.ops.levels - plantId else state.ops.levels + (plantId to level.coerceIn(0.0, 1.0))))
+    fun setMode(state: GameState, plantId: Int, mode: StorageMode?) =
+        state.copy(ops = state.ops.copy(modes = if (mode == null) state.ops.modes - plantId else state.ops.modes + (plantId to mode)))
 
     fun assign(state: GameState, teamId: Int, task: TeamTask, projectId: Int? = null): GameState {
         if (task == TeamTask.PROJECT && state.projects.none { it.id == projectId }) return state
@@ -353,29 +441,29 @@ object Workdays {
 
     // ---- Ablauf eines Tages ----------------------------------------------------------------
 
-    /** Spielt den geplanten Tag. Mit [service] kauft ein Händlerdienst gegen Aufpreis die fehlende Menge. */
-    fun nextDay(state: GameState, random: Random = Random.Default, service: Boolean = false): DayStep {
+    /** Spielt einen Tag nach den Vorgaben. Ohne [auto] gelten nur die schon getroffenen Entscheidungen. */
+    fun nextDay(state: GameState, random: Random = Random.Default, auto: Boolean = true): DayStep {
         if (state.outcome != Outcome.RUNNING) return DayStep(state, stopped = true)
-        var s = if (service) closeGap(state) else state
-        val served = if (service) abs(s.ops.dayAheadKw - state.ops.dayAheadKw) else 0.0
+        var s = if (auto) prepare(state) else state
         val notes = mutableListOf<DayNote>()
         val before = s
         val day = today(s)
-        s = settle(s, actual(s, day), served * SERVICE_EUR)
+        s = settle(s, actual(s, day))
         s = teamwork(s, random, notes)
-        s = faults(s, actual(before, day), random, notes)
-        if (s.has(Tech.SMART_METER) && s.autoRepair) GameEngine.autopilot(s).let { (next, news) -> s = next; news?.let { notes += DayNote(it.title) } }
+        val broken = mutableListOf<String>()
+        s = faults(s, actual(before, day), random, notes, broken)
+        if (broken.isNotEmpty()) {
+            val fixed = auto && s.ops.repair && GameEngine.autopilot(s, always = true).let { (next, _) -> s = next; unattended(s) == 0 }
+            notes += DayNote("Defekt: ${broken.joinToString(", ")}. " + if (fixed) "Die Trupps kümmern sich darum." else if (s.ops.repair) "Für die Reparatur fehlt das Geld." else "Reparatur unter Bauen beauftragen.", !fixed)
+        }
         if (s.ops.last!!.shortKw > 1) notes += DayNote("Strom fehlte: Der Anschluss ans Überlandnetz reichte nicht. Mehr Kraftwerke laufen lassen oder Speicher entladen.", true)
         s = s.copy(ops = s.ops.copy(day = s.ops.day + 1, dayAheadKw = 0.0))
 
         var report: MonthReport? = null
         if (s.ops.complete) {
-            val gain = s.ops.advantageMio
             val r = GameEngine.endMonth(s, random)
-            val item = NewsItem(state.month, NewsIcon.BOLT, if (gain >= 0) NewsTone.GOOD else NewsTone.WARN, "Tagesgeschäft im Monat",
-                String.format(Locale.GERMANY, "Handel, Fahrplan und Speicher brachten %,d € %s als ein Betrieb ohne Planung.", abs(gain * 1e4).roundToInt() * 100, if (gain >= 0) "mehr" else "weniger"))
-            s = r.state.copy(ops = r.state.ops.newMonth(), news = (r.state.news + item).takeLast(Society.NEWS_LIMIT))
-            report = r.report.copy(news = r.report.news + item)
+            s = r.state.copy(ops = r.state.ops.newMonth())
+            report = r.report
         }
         if (s.outcome == Outcome.RUNNING) ahead(before, s, notes)
         s = s.copy(ops = s.ops.copy(last = s.ops.last!!.copy(notes = notes)))
@@ -384,12 +472,12 @@ object Workdays {
 
     /** Spult vor, bis etwas passiert, das eine Entscheidung braucht, höchstens bis zum Monatsende. */
     fun skip(state: GameState, random: Random = Random.Default): DayStep {
-        var step = nextDay(state, random, service = true)
-        while (!step.stopped) step = nextDay(step.state, random, service = true)
+        var step = nextDay(state, random)
+        while (!step.stopped) step = nextDay(step.state, random)
         return step
     }
 
-    private fun settle(s: GameState, w: Weather, serviceEur: Double): GameState {
+    private fun settle(s: GameState, w: Weather): GameState {
         val o = s.ops
         val p = plan(s)
         val load = p.loadKw / p.weather.load * w.load
@@ -407,7 +495,7 @@ object Workdays {
         val blocksEur = if (p.blockKw == 0.0) 0.0 else o.blocks.filter { it.week == today(s) / WEEK }.sumOf { dayMwh(it.kw) * it.eur }
         val dayEur = dayMwh(p.dayAheadKw) * price * if (p.dayAheadKw < 0) SELL_FACTOR else 1.0
         val offEur = dayMwh(imbalance) * price * if (imbalance > 0) SHORT_FACTOR else LONG_FACTOR
-        val tradeEur = blocksEur + dayEur + offEur + serviceEur * dayMwh(1.0)
+        val tradeEur = blocksEur + dayEur + offEur
         val on = thermal.filter { plantKw.getValue(it.id) > 0 }
         val fuelEur = s.plants.filter { !it.type.isStorage }.sumOf { dayMwh(plantKw.getValue(it.id)) * Economy.marginalCost(s, it) } +
             on.filter { it.id !in o.running }.sumOf { startEur(it) }
@@ -418,25 +506,18 @@ object Workdays {
         }
         val staff = teamPayMio(s) * o.teams.size / DAYS
 
-        // Vergleich: Kraftwerke laufen, wenn sie billiger sind als die Börse, der Rest kommt ungeplant aus dem Netz.
-        val cheap = thermal.filter { Economy.marginalCost(s, it) < price }
-        val plainKw = (load - renew - cheap.sumOf { possibleKw(s, it, w) }).coerceIn(-p.exportRoomKw, p.importRoomKw)
-        val plainEur = dayMwh(plainKw) * price * (if (plainKw > 0) SHORT_FACTOR else LONG_FACTOR) +
-            cheap.sumOf { dayMwh(possibleKw(s, it, w)) * Economy.marginalCost(s, it) } +
-            s.plants.filter { !it.type.isStorage && !controllable(it.type) }.sumOf { dayMwh(plantKw.getValue(it.id)) * Economy.marginalCost(s, it) }
         val fuel = (fuelEur - storageEur) / 1e6
         val trade = tradeEur / 1e6
-        val advantage = plainEur / 1e6 - fuel - trade
 
         val result = DayResult(
             today(s), p.priceEur, load, renew, imbalance, trade, fuelEur / 1e6, storageEur / 1e6, staff,
-            dayMwh(abs(imbalance)) * price * (if (imbalance > 0) SHORT_FACTOR - 1 else 1 - LONG_FACTOR) / 1e6, advantage, short,
+            dayMwh(abs(imbalance)) * price * (if (imbalance > 0) SHORT_FACTOR - 1 else 1 - LONG_FACTOR) / 1e6, short,
         )
         return s.copy(
             budgetMio = s.budgetMio - trade - fuel - staff,
             ops = o.copy(
                 last = result, storedMwh = stored, running = on.map { it.id }.toSet(), doneDays = o.doneDays + 1,
-                tradeMio = o.tradeMio + trade, fuelMio = o.fuelMio + fuel, staffMio = o.staffMio + staff, advantageMio = o.advantageMio + advantage,
+                tradeMio = o.tradeMio + trade, fuelMio = o.fuelMio + fuel, staffMio = o.staffMio + staff,
                 shortMwh = o.shortMwh + dayMwh(short), loadMwh = o.loadMwh + dayMwh(load),
                 runKw = plantKw.mapValues { (id, kw) -> (o.runKw[id] ?: 0.0) + kw },
             ),
@@ -464,12 +545,11 @@ object Workdays {
                     s = finishRepair(s, p)
                     done += p.id
                     work -= p.id
-                    notes += DayNote("Repariert: ${name(s, p.order)}. Der Trupp ist wieder frei.", true)
+                    notes += DayNote("Repariert: ${name(s, p.order)}. Der Trupp ist wieder frei.")
                 }
             } else if (p.monthsLeft <= 1) {
                 done += p.id
                 work -= p.id
-                notes += DayNote("Eine Baustelle ist fast fertig, mehr Trupps helfen dort nicht mehr.", true)
             } else if (w >= buildWork(s)) {
                 s = s.copy(projects = s.projects.map { if (it.id == p.id) it.copy(monthsLeft = it.monthsLeft - 1) else it })
                 work[p.id] = w - buildWork(s)
@@ -484,10 +564,10 @@ object Workdays {
                 if (x.sickDays == 0) notes += DayNote("${t.name} ist wieder gesund.")
             } else {
                 x = x.copy(fatigue = (t.fatigue + t.task.strain - if (friday) 28.0 else 0.0).coerceIn(0.0, 100.0), skill = if (t.task == TeamTask.TRAINING) min(1.4, t.skill + 0.012) else t.skill)
-                if (x.fatigue > TIRED && t.fatigue <= TIRED) notes += DayNote("${t.name} ist erschöpft und schafft nur noch die Hälfte. Gib dem Trupp frei.", true)
+                if (x.fatigue > TIRED && t.fatigue <= TIRED) notes += DayNote("${t.name} ist erschöpft und schafft nur noch die Hälfte.")
                 if (t.task != TeamTask.REST && random.nextDouble() < if (t.fatigue > TIRED) 0.08 else 0.004) {
                     x = x.copy(sickDays = 2 + random.nextInt(4))
-                    notes += DayNote("${t.name} ist krank und fällt ${x.sickDays} Tage aus.", true)
+                    notes += DayNote("${t.name} ist krank und fällt ${x.sickDays} Tage aus.")
                 }
             }
             if (x.task == TeamTask.PROJECT && x.projectId !in alive) x.copy(task = TeamTask.STANDBY, projectId = null) else x
@@ -509,10 +589,17 @@ object Workdays {
         else -> "Bauprojekt"
     }
 
+    /** Defekte Teile, um die sich noch niemand kümmert. */
+    private fun unattended(s: GameState): Int {
+        val orders = s.projects.map { it.order }.toSet()
+        return s.stations.count { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED && BuildOrder.RepairStation(it.id) !in orders } +
+            s.lines.count { it.outageMonthsLeft > 0 && BuildOrder.RepairLine(it.id) !in orders } + s.plants.count { it.needsRepair && BuildOrder.RepairPlant(it.id) !in orders }
+    }
+
     /** Verschleiß 50 ist normal, 0 senkt das Risiko auf ein Fünftel, 100 fast auf das Doppelte. */
     fun wearFactor(wear: Double) = 0.2 + 0.016 * wear
 
-    private fun faults(s: GameState, w: Weather, random: Random, notes: MutableList<DayNote>): GameState {
+    private fun faults(s: GameState, w: Weather, random: Random, notes: MutableList<DayNote>, broken: MutableList<String>): GameState {
         val daily = GameEngine.riskFactor(s) / DAYS
         val storm = if (w.storm) 10.0 else 1.0
         val grid = daily * wearFactor(s.ops.gridWear)
@@ -522,7 +609,7 @@ object Workdays {
         fun hit(risk: Double, what: () -> String): Boolean {
             if (random.nextDouble() >= risk) return false
             if (random.nextDouble() >= stays) { notes += DayNote("Störung: ${what()}. Die Bereitschaft hat sie sofort behoben."); return false }
-            notes += DayNote("Defekt: ${what()}. Reparatur beauftragen und einen Trupp einteilen (Betrieb › Personal).", true)
+            broken += what()
             return true
         }
         return s.copy(
@@ -542,11 +629,10 @@ object Workdays {
     private fun ahead(old: GameState, s: GameState, notes: MutableList<DayNote>) {
         val was = forecast(old, today(old))
         val w = forecast(s, today(s))
-        if (w.storm && !was.storm) notes += DayNote("Sturm erwartet: Leitungen fallen leichter aus. Bereitschaft hilft.", true)
+        if (w.storm && !was.storm) notes += DayNote("Sturm erwartet: Leitungen fallen leichter aus. Bereitschaft hilft.")
         if (w.flaute && !was.flaute) notes += DayNote("Dunkelflaute für 3 bis 5 Tage: kaum Wind und Sonne, der Strom wird teuer.", true)
         val usual = Economy.importPrice(s)
         val now = dayPrice(s)
-        if (now >= 1.35 * usual && dayPrice(old) < 1.35 * usual && !w.flaute) notes += DayNote("Teurer Tag: $now €/MWh statt üblicher $usual €.", true)
-        if (now <= 0.7 * usual && dayPrice(old) > 0.7 * usual && s.plants.any { it.type.isStorage }) notes += DayNote("Billiger Tag: $now €/MWh. Gut zum Laden.", true)
+        if (now >= 1.35 * usual && dayPrice(old) < 1.35 * usual && !w.flaute) notes += DayNote("Teurer Tag: $now €/MWh statt üblicher $usual €.")
     }
 }

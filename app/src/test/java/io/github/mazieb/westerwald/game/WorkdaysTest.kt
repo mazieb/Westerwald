@@ -33,7 +33,7 @@ class WorkdaysTest {
         var s = fresh.with(PlantType.GAS to 3000, PlantType.BATTERY to 1000)
         val start = s.budgetMio
         var report: MonthReport? = null
-        while (report == null) Workdays.nextDay(Workdays.closeGap(s), calm).let { s = it.state; report = it.month }
+        while (report == null) Workdays.nextDay(Workdays.closeGap(s), calm, auto = false).let { s = it.state; report = it.month }
         assertEquals(start + report!!.netMio, s.budgetMio, 1e-9)
         assertTrue(report!!.staffMio > 0)
     }
@@ -43,15 +43,12 @@ class WorkdaysTest {
         fun month(plan: (GameState) -> GameState): Double {
             var s = fresh
             var r: MonthReport? = null
-            while (r == null) Workdays.nextDay(plan(s), calm).let { s = it.state; r = it.month }
+            while (r == null) Workdays.nextDay(plan(s), calm, auto = false).let { s = it.state; r = it.month }
             return r!!.netMio
         }
         val careful = month(Workdays::closeGap)
         val lazy = month { it }
         assertTrue("$careful $lazy", careful > lazy + 0.01)
-        var s = fresh
-        while (s.month == 0) s = Workdays.skip(s, calm).state
-        assertTrue("Vorspulen kostet etwas, ist aber besser als nichts tun", s.budgetMio - fresh.budgetMio in lazy..careful)
     }
 
     @Test
@@ -89,11 +86,11 @@ class WorkdaysTest {
         val p = s0.plants.first { it.id == 9000 }
         val before = Workdays.storedMwh(s0, p)
         val drawn = Workdays.dayMwh(-Workdays.storageKw(s0, p))
-        val s1 = Workdays.nextDay(s0, calm).state
+        val s1 = Workdays.nextDay(s0, calm, auto = false).state
         assertTrue(drawn > 0)
         assertEquals(before + drawn * p.type.storageEfficiency, Workdays.storedMwh(s1, p), 1e-6)
         var s = Workdays.setMode(s1, 9000, StorageMode.DISCHARGE)
-        repeat(5) { s = Workdays.nextDay(s, calm).state }
+        repeat(5) { s = Workdays.nextDay(s, calm, auto = false).state }
         assertEquals(0.0, Workdays.storedMwh(s, p), 1e-6)
         assertEquals("Leerer Speicher liefert nichts", 0.0, Workdays.storageKw(s, p), 1e-9)
     }
@@ -103,16 +100,16 @@ class WorkdaysTest {
         val s0 = Workdays.buyBlock(fresh, 2000.0)
         assertEquals(0.0, Workdays.plan(s0).blockKw, 0.0)
         var s = s0
-        repeat(5) { s = Workdays.nextDay(s, calm).state }
+        repeat(5) { s = Workdays.nextDay(s, calm, auto = false).state }
         assertEquals(2000.0, Workdays.plan(s).blockKw, 1e-6)
-        repeat(5) { s = Workdays.nextDay(s, calm).state }
+        repeat(5) { s = Workdays.nextDay(s, calm, auto = false).state }
         assertEquals(0.0, Workdays.plan(s).blockKw, 0.0)
     }
 
     @Test
     fun withoutLinkNobodyTrades() {
         val dark = fresh.copy(stations = fresh.stations.map { if (it.kind == StationKind.INFEED) it.copy(outageMonthsLeft = 1) else it })
-        assertEquals(0.0, Workdays.setDayAhead(dark, 5000.0).ops.dayAheadKw, 0.0)
+        assertEquals(0.0, Workdays.closeGap(dark).ops.dayAheadKw, 0.0)
         assertEquals(0.0, Workdays.plan(dark).importRoomKw, 0.0)
         assertEquals(dark, Workdays.buyBlock(dark, 1000.0))
     }
@@ -123,7 +120,7 @@ class WorkdaysTest {
         val broken = fresh.copy(lines = fresh.lines.map { if (it.id == line.id) it.copy(outageMonthsLeft = 6) else it })
         var s = (GameEngine.place(broken, BuildOrder.RepairLine(line.id)) as PlaceResult.Placed).state
         s = Workdays.assign(s, 1, TeamTask.PROJECT, s.projects.single().id)
-        repeat(3) { s = Workdays.nextDay(s, calm).state }
+        repeat(3) { s = Workdays.nextDay(s, calm, auto = false).state }
         assertEquals(0, s.lines.first { it.id == line.id }.outageMonthsLeft)
         assertTrue(s.projects.isEmpty())
         assertEquals(TeamTask.STANDBY, s.ops.teams.first { it.id == 1 }.task)
@@ -133,7 +130,7 @@ class WorkdaysTest {
     fun workTiresAndMaintenanceHelps() {
         fun play(task: TeamTask): GameState {
             var s = fresh.copy(ops = fresh.ops.copy(teams = listOf(Team(1, "A", task = task))))
-            repeat(15) { s = Workdays.nextDay(s, calm).state }
+            repeat(15) { s = Workdays.nextDay(s, calm, auto = false).state }
             return s
         }
         assertTrue(play(TeamTask.GRID).ops.gridWear < 45 && play(TeamTask.REST).ops.gridWear > 55)
@@ -163,13 +160,7 @@ class WorkdaysTest {
             val rnd = Random(seed)
             var steps = 0
             while (s.month < 11) {
-                // Ein sorgsamer Betrieb: müde Trupps bekommen frei, Defektes wird repariert.
-                if (daily) for (t in s.ops.teams) s = when {
-                    t.fatigue > 65 -> Workdays.assign(s, t.id, TeamTask.REST)
-                    t.task == TeamTask.REST && t.fatigue < 25 -> Workdays.assign(s, t.id, listOf(TeamTask.GRID, TeamTask.PLANTS, TeamTask.STANDBY)[(t.id - 1) % 3])
-                    else -> s
-                }
-                s = GameEngine.repairAll(s)
+                if (!daily) s = GameEngine.repairAll(s)
                 s = if (daily) Workdays.skip(s, rnd).state else GameEngine.endMonth(s, rnd).state
                 steps++
             }
@@ -186,5 +177,81 @@ class WorkdaysTest {
             println("TAGE %-10s Monat: %.2f Mio. Vertrauen %.1f | Tage: %.2f Mio. Vertrauen %.1f, %d Klicks".format(name, a.map { it.first }.average(), a.map { it.second }.average(), b.map { it.first }.average(), b.map { it.second }.average(), b.sumOf { it.third } / 6))
             assertEquals(name, a.map { it.second }.average(), b.map { it.second }.average(), 6.0)
         }
+    }
+
+    private fun GameState.play(months: Int, seed: Int = 1): GameState {
+        var s = this
+        val rnd = Random(seed)
+        while (s.month < month + months) s = Workdays.nextDay(s.copy(budgetMio = 50.0, mayorTrust = 90.0), rnd).state
+        return s
+    }
+
+    /** Ohne einen einzigen Handgriff: kein Strom ungeplant, niemand überarbeitet, nichts bleibt liegen. */
+    @Test
+    fun businessRunsByItself() {
+        for (focus in CrewFocus.entries) for (crew in CrewSize.entries) {
+            var s = Workdays.setCrew(Workdays.setFocus(fresh.with(PlantType.GAS to 2000, PlantType.BATTERY to 1000), focus), crew)
+            val rnd = Random(3)
+            var tired = 0
+            var idle = 0
+            repeat(240) {
+                s = Workdays.nextDay(s.copy(budgetMio = 50.0, mayorTrust = 90.0), rnd).state
+                tired += s.ops.teams.count { it.fatigue > Workdays.TIRED }
+                if (s.lines.any { l -> l.outageMonthsLeft > 0 && s.projects.none { it.order == BuildOrder.RepairLine(l.id) } }) idle++
+            }
+            println("TRUPPS $focus $crew: ${s.ops.teams.size} Trupps, müde $tired, Verschleiß ${s.ops.gridWear.toInt()} und ${s.ops.plantWear.toInt()}")
+            assertEquals(Workdays.crewGoal(s), s.ops.teams.size)
+            assertEquals(0, idle)
+            assertTrue("$focus $crew $tired", tired < 10)
+            if (crew != CrewSize.SMALL) assertTrue("$focus $crew", s.ops.gridWear < 60 && s.ops.plantWear < 60)
+        }
+    }
+
+    @Test
+    fun crewFollowsItsFocus() {
+        fun tasks(f: CrewFocus, s: GameState = fresh.with(PlantType.GAS to 2000)) = Workdays.prepare(Workdays.setFocus(s, f)).ops.teams.map { it.task }
+        assertEquals(1, tasks(CrewFocus.CARE).count { it == TeamTask.STANDBY })
+        assertEquals(2, tasks(CrewFocus.HELP).count { it == TeamTask.STANDBY })
+        assertEquals("Ohne Baustelle wie Vorsorge", tasks(CrewFocus.CARE), tasks(CrewFocus.BUILD))
+        val site = (GameEngine.place(fresh.copy(budgetMio = 50.0), BuildOrder.BuildPlant(PlantType.SOLAR, uw.id, 2000)) as PlaceResult.Placed).state
+        assertEquals(2, tasks(CrewFocus.BUILD, site).count { it == TeamTask.PROJECT })
+        // Reparaturen gehen immer vor und werden von allein beauftragt.
+        val line = fresh.lines.first { it.voltage == Voltage.MV }.id
+        val broken = fresh.copy(lines = fresh.lines.map { if (it.id == line) it.copy(outageMonthsLeft = 6) else it })
+        for (f in CrewFocus.entries) assertEquals(1, tasks(f, broken).count { it == TeamTask.PROJECT })
+        assertTrue(Workdays.prepare(Workdays.setRepair(broken, false)).projects.isEmpty())
+        var s = broken
+        repeat(4) { s = Workdays.nextDay(s, calm).state }
+        assertEquals(0, s.lines.first { it.id == line }.outageMonthsLeft)
+    }
+
+    /** Absichern glättet die Kosten, der Tagesmarkt schwankt stärker. */
+    @Test
+    fun buyingAheadSmoothsTheBill() {
+        fun bill(t: TradePlan): List<Double> = (0 until 8).flatMap { seed ->
+            var s = Workdays.setTrade(Workdays.seeded(GameEngine.start(TestLevels.goldhausen()), seed + 1L).copy(month = 9), t)
+            val out = mutableListOf<Double>()
+            repeat(60) { s = Workdays.nextDay(s.copy(budgetMio = 50.0, mayorTrust = 90.0), calm).state; s.ops.last!!.let { out += it.tradeMio * 1e6 / Workdays.dayMwh(it.loadKw - it.renewKw) } }
+            out.drop(5)
+        }
+        fun spread(x: List<Double>) = x.average().let { m -> kotlin.math.sqrt(x.map { (it - m) * (it - m) }.average()) }
+        val b = TradePlan.entries.associateWith { bill(it) }
+        b.forEach { (t, x) -> println("HANDEL $t: im Schnitt ${x.average().toInt()} €/MWh, Streuung ${spread(x).toInt()}") }
+        assertTrue(spread(b.getValue(TradePlan.SAFE)) < 0.6 * spread(b.getValue(TradePlan.SPOT)))
+        assertEquals(1.0, b.getValue(TradePlan.SAFE).average() / b.getValue(TradePlan.SPOT).average(), 0.1)
+    }
+
+    @Test
+    fun plantsRunByThemselvesUntilYouStepIn() {
+        val s0 = fresh.with(PlantType.GAS to 2000, PlantType.CARNOT to 1000)
+        val gas = s0.plants.first { it.id == 9000 }
+        assertTrue(!Workdays.manual(s0, gas))
+        val off = Workdays.setLevel(s0, gas.id, 0.0)
+        assertTrue(Workdays.manual(off, gas) && Workdays.level(off, gas) == 0.0)
+        assertEquals(s0, Workdays.setLevel(off, gas.id, null))
+        // Ein großer Speicher lädt an billigen und entlädt an teuren Tagen.
+        val store = s0.plants.first { it.id == 9001 }
+        val modes = (0 until 20).flatMap { d -> (0 until 12).map { m -> Workdays.mode(s0.copy(month = m, ops = s0.ops.copy(day = d)), store) } }.toSet()
+        assertTrue("$modes", StorageMode.DISCHARGE in modes && StorageMode.HOLD in modes)
     }
 }

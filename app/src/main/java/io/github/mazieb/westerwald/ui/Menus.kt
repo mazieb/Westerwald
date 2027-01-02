@@ -187,7 +187,7 @@ private fun StatusRow(title: String, detail: String, fraction: Float?, health: H
 // ---- Bauen: Baummenü --------------------------------------------------------------------
 
 @Composable
-private fun TreeNode(title: String, pic: Pic, subtitle: String? = null, tint: Color = Bp.Accent, startOpen: Boolean = false, content: @Composable () -> Unit) {
+internal fun TreeNode(title: String, pic: Pic, subtitle: String? = null, tint: Color = Bp.Accent, startOpen: Boolean = false, content: @Composable () -> Unit) {
     var open by remember { mutableStateOf(startOpen) }
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -1037,7 +1037,6 @@ fun SubTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, pics: 
 fun TechMenu(
     state: GameState,
     onResearch: (Tech) -> RejectReason?,
-    onAutomation: (repair: Boolean, reserveMio: Double) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Why(
@@ -1051,26 +1050,6 @@ fun TechMenu(
         }
         SectionTitle("Forschung")
         TechTree(state, onResearch)
-        SectionTitle("Automatik")
-        Card {
-            if (!state.has(Tech.SMART_METER)) {
-                Text("Wird mit „Smart Meter und Leitsystem“ freigeschaltet.", style = MaterialTheme.typography.bodySmall, color = Bp.TextDim)
-            } else {
-                Why(
-                    "Der Wartungsvertrag repariert Defektes am Monatsanfang, solange die Geldreserve bleibt. Für alte Kraftwerke legst du Regeln unter Bauen › Kraftwerke fest.",
-                    style = MaterialTheme.typography.labelSmall, color = Bp.TextDim,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(state.autoRepair, { onAutomation(!state.autoRepair, state.reserveMio) }, label = { Text("Wartungsvertrag") })
-                }
-                Text("Geldreserve in Mio. €", style = MaterialTheme.typography.labelSmall, color = Bp.TextDim)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0.0, 2.0, 5.0, 10.0).forEach { r ->
-                        FilterChip(state.reserveMio == r, { onAutomation(state.autoRepair, r) }, label = { Text("${r.toInt()}", maxLines = 1) })
-                    }
-                }
-            }
-        }
         SectionTitle("Energiewende (${state.lessons.size} von ${Lessons.all.size})")
         Card {
             if (state.lessons.isEmpty()) {

@@ -148,10 +148,6 @@ class GameViewModel(val level: LevelConfig, private val store: SaveStore? = null
         state = GameEngine.setRule(state, plantId, rule)
     }
 
-    fun setAutomation(repair: Boolean, reserveMio: Double) {
-        state = GameEngine.setAutomation(state, repair, reserveMio)
-    }
-
     fun takeLoan() {
         state = Economy.takeBankLoan(state)
     }

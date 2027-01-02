@@ -110,7 +110,6 @@ fun GameRoute(viewModel: GameViewModel, modifier: Modifier = Modifier) {
         onMeasure = viewModel::measure,
         onZone = viewModel::zone,
         onResearch = viewModel::research,
-        onAutomation = viewModel::setAutomation,
         onRule = viewModel::setRule,
         onLoan = viewModel::takeLoan,
         contracts = ContractActions(viewModel::setFee, viewModel::setContract, viewModel::fairContracts),
@@ -137,7 +136,6 @@ fun GameScreen(
     onMeasure: (Measure) -> RejectReason? = { null },
     onZone: (Boolean) -> Unit = {},
     onResearch: (Tech) -> RejectReason? = { null },
-    onAutomation: (Boolean, Double) -> Unit = { _, _ -> },
     onRule: (Int, PlantRule) -> Unit = { _, _ -> },
     onLoan: () -> Unit = {},
     onNextDay: () -> Unit = {},
@@ -277,8 +275,8 @@ fun GameScreen(
                             }
                             Menu.COSTS -> CostMenu(state, report, history, contracts, onLoan, sub, { sub = it }, plan, onRequest = { request = it }, onPlace = onPlace)
                             Menu.POLITICS -> PoliticsMenu(state, onPolicy, onZone, onMeasure)
-                            Menu.TECH -> TechMenu(state, onResearch, onAutomation)
-                            Menu.OPS -> OpsMenu(state, sub, { sub = it }, decide, onPlace)
+                            Menu.TECH -> TechMenu(state, onResearch)
+                            Menu.OPS -> OpsMenu(state, sub, { sub = it }, decide)
                             null -> Unit
                         } }
                         }

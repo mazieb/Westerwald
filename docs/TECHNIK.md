@@ -99,12 +99,13 @@ Dach-PV gehört den Haushalten. Ihre Einspeisung wird immer abgenommen, mit 60 �
 `Workdays` spielt 20 Arbeitstage je Monat, das Wochenende steckt darin. Jeder Tag steht für ein Zwanzigstel der Monatsenergie.
 
 - **Wetter:** Es steht je Monat fest, der Spieler sieht nur die Vorhersage. Ihr Fehler wächst mit dem Abstand. In 45 % der Wintermonate kommt eine Dunkelflaute von 3 bis 5 Tagen.
-- **Handel:** Der Tagespreis steht am Vortag fest. Fehlender Strom kostet am Ende das 1,35-Fache, überschüssiger bringt das 0,55-Fache. Vorab verkauft gibt es 90 %, ein Wochenblock kostet 3 % Aufschlag.
+- **Handel:** Der Tagespreis steht am Vortag fest. Fehlender Strom kostet am Ende das 1,35-Fache, überschüssiger bringt das 0,55-Fache. Vorab verkauft gibt es 90 %, ein Wochenblock kostet 3 % mehr als der übliche Preis, egal wie das Wetter wird.
 - **Speicher:** Verluste fallen beim Laden an. „Tagesgeschäft“ nutzt den Preisunterschied zwischen Mittag und Abend.
+- **Vorgaben:** `Workdays.prepare` führt vor jedem Tag aus, was der Spieler vorgegeben hat: reparieren, Trupps einstellen und einteilen, freitags 80, 40 oder 0 % des Bedarfs der nächsten Woche kaufen und am Vortag die Lücke schließen. Trupps bekommen ab 60 % Erschöpfung frei. Kraftwerke laufen auf „Auto“, wenn ihr Strom billiger ist als der übliche Zukauf, große Speicher laden an billigen und entladen an teuren Tagen.
 - **Personal:** 40 % des Unterhalts sind Löhne. Beim Tagesspiel werden stattdessen die Trupps bezahlt. Verschleiß verändert das Ausfallrisiko um den Faktor 0,2 bis 1,8.
 - **Monatsende:** Netz, Stimmung und Wachstum rechnet weiter `GameEngine.endMonth`, mit der mittleren Leistung aus dem Fahrplan. Handel, Brennstoff und Löhne sind dann schon bezahlt.
 
-Vorspulen ersetzt den Handel durch einen Dienst für 4 € je MWh. In der Simulation (elf Monate, sieben Kraftwerksparks) liegt es nah am früheren Monatsspiel. Parks mit Speichern verdienen weniger, weil ihr Strom früher nichts kostete, und sehr große Kraftwerke mehr, weil sie Überschuss verkaufen.
+Vorspulen hält nur bei Strommangel, unbezahlbaren Reparaturen, Dunkelflauten und am Monatsende an. In der Simulation (elf Monate, sieben Kraftwerksparks) liegt es nah am früheren Monatsspiel. Parks mit Speichern verdienen weniger, weil ihr Strom früher nichts kostete, und sehr große Kraftwerke mehr, weil sie Überschuss verkaufen.
 
 Das Verhalten der Speicher auf die Lastspitze im Netz rechnet weiter das Monatsmodell, unabhängig von ihrem Füllstand.
 

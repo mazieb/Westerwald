@@ -732,15 +732,15 @@ object GameEngine {
         return s to news
     }
 
-    /** Der Wartungsvertrag repariert Defektes von selbst, ohne die Geldreserve anzutasten. */
-    fun autopilot(state: GameState): Pair<GameState, NewsItem?> {
-        if (!state.has(Tech.SMART_METER) || !state.autoRepair) return state to null
+    /** Repariert Defektes von selbst. Im Monatsspiel macht das der Wartungsvertrag mit Geldreserve, im Tagesspiel ([always]) die Trupps. */
+    fun autopilot(state: GameState, always: Boolean = false): Pair<GameState, NewsItem?> {
+        if (!always && (!state.has(Tech.SMART_METER) || !state.autoRepair)) return state to null
         var s = state
         val done = mutableListOf<String>()
         fun attempt(order: BuildOrder, label: String) {
             if (s.projects.any { it.order == order }) return
             val cost = orderCost(s, order) ?: return
-            if (s.budgetMio - cost < s.reserveMio) return
+            if (!always && s.budgetMio - cost < s.reserveMio) return
             (place(s, order) as? PlaceResult.Placed)?.let { s = it.state; done += label }
         }
         for (st in state.stations.filter { it.outageMonthsLeft > 0 && it.kind != StationKind.INFEED }) attempt(BuildOrder.RepairStation(st.id), "Trafo ${st.name} repariert")

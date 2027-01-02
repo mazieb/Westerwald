@@ -30,6 +30,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -140,24 +141,31 @@ fun BuildPlantDialog(
     }
 }
 
+/** Wenige Möglichkeiten nebeneinander, mit Symbol und Namen. */
+@Composable
+internal fun <T> Choices(items: List<T>, selected: T, label: (T) -> String, pic: (T) -> Pic?, enabled: (T) -> Boolean = { true }, onChange: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEach { d ->
+            val ok = enabled(d)
+            val on = d == selected
+            val color = if (!ok) Bp.Disabled else if (on) Bp.Accent else Bp.TextDim
+            Column(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(if (on) Bp.Accent.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, color, RoundedCornerShape(8.dp))
+                    .selectable(on, enabled = ok, role = Role.RadioButton) { onChange(d) }.padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                pic(d)?.let { PicIcon(it, color, size = 24.dp) }
+                Text(label(d), style = MaterialTheme.typography.labelMedium, color = if (ok) Bp.Text else Bp.Disabled, maxLines = 1)
+            }
+        }
+    }
+}
+
 /** Allein, im Verbund oder über einen Anbieter. */
 @Composable
 private fun DealPicker(deal: Deal, deals: List<Deal>, onChange: (Deal) -> Unit) {
     Text("Wer baut?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Deal.entries.forEach { d ->
-            val ok = d in deals
-            val color = if (!ok) Bp.Disabled else if (d == deal) Bp.Accent else Bp.TextDim
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (d == deal) Bp.SurfaceHigh else Color.Transparent).border(1.dp, color, RoundedCornerShape(8.dp))
-                    .selectable(d == deal, enabled = ok, role = Role.RadioButton) { onChange(d) }.padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                PicIcon(dealPic(d), color, size = 24.dp)
-                Text(d.label, style = MaterialTheme.typography.labelMedium, color = if (ok) Bp.Text else Bp.Disabled, maxLines = 1)
-            }
-        }
-    }
+    Choices(Deal.entries, deal, { it.label }, ::dealPic, { it in deals }, onChange)
     Text(
         when (deal) {
             Deal.OWN -> "Gehört dir, du steuerst es."
